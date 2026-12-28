@@ -258,7 +258,9 @@ fn shape_rtl_line(line: &str) -> String {
     let mut j = 0;
     while j < shaped.len() {
         let c = shaped[j];
-        if is_ltr_strong(c) || (c == '-' && j + 1 < shaped.len() && shaped[j + 1].is_ascii_digit())
+        if is_ltr_strong(c)
+            || (c == '-' && j + 1 < shaped.len() && shaped[j + 1].is_ascii_digit())
+            || (c == '.' && j + 1 < shaped.len() && shaped[j + 1].is_ascii_alphanumeric())
         {
             let start = j;
             j += 1;
@@ -274,7 +276,7 @@ fn shape_rtl_line(line: &str) -> String {
                     }
                     if k < shaped.len()
                         && (is_ltr_strong(shaped[k])
-                            || matches!(shaped[k], '=' | '|' | '+' | '-' | '(')
+                            || matches!(shaped[k], '=' | '|' | '+' | '-' | '/' | '(')
                                 && has_ltr_ahead(&shaped, k))
                     {
                         j = k;

@@ -20,12 +20,19 @@ use crate::ai_hub::{
 use crate::fa_bidi;
 use crate::i18n::{sidebar_is_left, Lang, FIXED_SIDEBAR_SIDE};
 use crate::viewport::{
-    build_contour_image, paint_colorbar, paint_velocity_vectors, FieldKind, FieldSnapshot,
+    build_contour_image, paint_colorbar, paint_mesh_wireframe, paint_velocity_vectors, FieldKind,
+    FieldSnapshot,
 };
 use crate::worker::{
-    export_snapshot_vtu_pvd, run_gui_gci_study, spawn_solver_job, BackendChoice, CaseChoice,
-    PrecondChoice, RunOutcome, RunParams, WorkerMsg,
+    build_case_spec_from_params, build_simple_from_custom_msh, default_custom_bcs_for_patches,
+    export_offline_html_report, export_snapshot_csv, export_snapshot_vtu_pvd, inspect_gmsh_for_gui,
+    is_empty_2d_patch, load_case_spec_json, run_gui_gci_study, save_case_spec_json,
+    spawn_custom_msh_solver_job, spawn_solver_job, BackendChoice, CaseChoice, CustomBcKind,
+    CustomFluidConfig, CustomMshSetup, CustomPatchBc, GuiGciSummary, LoadedMeshInfo, PrecondChoice,
+    RunOutcome, RunParams, WorkerMsg,
 };
+use ok_core::{sha256_file, verify_dataset_source_hash, SourceStatus, ValidationDataset};
+use ok_io::{HtmlReportData, ReportGciInfo, ReportLang, ResidualPoint};
 
 const ICON_RGBA_64: &[u8] = include_bytes!("../../../assets/ok-cfd-icon-64.rgba");
 const ICON_DIM: u32 = 64;
@@ -92,7 +99,82 @@ enum StatusState {
     Ready,
     Running,
     Stopping,
+    Finished {
+        termination: String,
+        iterations: usize,
+        elapsed_ms: f64,
+    },
+    Bilingual {
+        en: String,
+        fa: String,
+    },
+    /// Always unshaped logical text — `status_text()` calls `shape_rtl` at most once.
     Message(String),
+}
+
+#[derive(Debug, Clone)]
+struct VvDatasetRow {
+    name: String,
+    source_status: String,
+    sha_state: String,
+    doi_or_url: String,
+}
+
+fn find_validation_root() -> Option<PathBuf> {
+    let mut candidates = vec![PathBuf::from("validation")];
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join("validation"));
+            candidates.push(dir.join("../../validation"));
+        }
+    }
+    candidates.push(PathBuf::from(r"E:\ok-cfd\validation"));
+    candidates.into_iter().find(|p| p.join("datasets").is_dir())
+}
+
+fn load_vv_matrix() -> Vec<VvDatasetRow> {
+    let Some(val_root) = find_validation_root() else {
+        return Vec::new();
+    };
+    let repo_root = val_root
+        .parent()
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."));
+    let mut paths: Vec<PathBuf> = std::fs::read_dir(val_root.join("datasets"))
+        .ok()
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| p.extension().and_then(|s| s.to_str()) == Some("json"))
+        .collect();
+    paths.sort();
+
+    let mut rows = Vec::new();
+    for p in paths {
+        if let Ok(ds) = ValidationDataset::from_json_file(&p) {
+            let actual = verify_dataset_source_hash(&ds, &repo_root);
+            let sha_state = match (&ds.sha256, &actual) {
+                (Some(exp), Some(act)) if exp.eq_ignore_ascii_case(act) => "MATCH",
+                (Some(_), Some(_)) => "MISMATCH",
+                (Some(_), None) => "FILE_MISSING",
+                (None, _) => "NOT_LOCKED",
+            };
+            let status_label = match ds.source_status {
+                SourceStatus::LockedPrimary if sha_state == "MATCH" => "LOCKED_PRIMARY",
+                SourceStatus::LockedPrimary => "LOCKED_PRIMARY (SHA MISMATCH)",
+                SourceStatus::SecondaryBenchmark => "Unproven (SECONDARY_BENCHMARK)",
+                SourceStatus::PendingPrimarySource => "Unproven (PENDING_PRIMARY_SOURCE)",
+            };
+            rows.push(VvDatasetRow {
+                name: ds.name,
+                source_status: status_label.to_owned(),
+                sha_state: sha_state.to_owned(),
+                doi_or_url: ds.doi_or_url,
+            });
+        }
+    }
+    rows
 }
 
 /// Complete GUI application state.
@@ -106,6 +188,16 @@ pub struct OkGuiApp {
     // Setup state
     case_choice: CaseChoice,
     custom_path: String,
+    loaded_case_summary: Option<String>,
+    loaded_mesh_info: Option<LoadedMeshInfo>,
+    custom_fluid: CustomFluidConfig,
+    custom_patch_bcs: Vec<CustomPatchBc>,
+    last_case_sha256: Option<String>,
+    last_case_source: Option<String>,
+    last_fluid_summary: Option<String>,
+    last_bc_lines: Vec<String>,
+    last_gci_summary: Option<GuiGciSummary>,
+    workbench_error: Option<String>,
     grid_n: usize,
     param_val: f64,
     backend_choice: BackendChoice,
@@ -129,12 +221,17 @@ pub struct OkGuiApp {
     snapshot: Option<FieldSnapshot>,
     field_kind: FieldKind,
     show_vectors: bool,
+    show_wireframe: bool,
     smooth_contour: bool,
     contour_tex: Option<TextureHandle>,
     contour_dirty: bool,
     contour_vmin: f64,
     contour_vmax: f64,
     contour_label: &'static str,
+
+    // V&V Matrix drawer state
+    vv_drawer_open: bool,
+    vv_entries: Vec<VvDatasetRow>,
 
     // AI & Agent Hub drawer state
     ai_hub_open: bool,
@@ -152,6 +249,70 @@ pub struct OkGuiApp {
     byok_busy: bool,
     byok_rx: Option<Receiver<AiWorkerMsg>>,
     pending_tool: Option<PendingToolCall>,
+}
+
+/// Format the live iteration counter shown in the top bar, status line, and stale-contour banner.
+#[must_use]
+pub fn format_iter_label(cur_iter: usize, max_iters: usize) -> String {
+    format!("iter {cur_iter} / {max_iters}")
+}
+
+/// Format the stale-contour banner displayed over a previous snapshot while solving a new case.
+#[must_use]
+pub fn format_stale_contour_banner(
+    lang: Lang,
+    prev_case: &str,
+    cur_iter: usize,
+    max_iters: usize,
+) -> String {
+    let it_lbl = format_iter_label(cur_iter, max_iters);
+    lang.t(
+        &format!("Previous view ({prev_case}) — solving new case...  {it_lbl}"),
+        &format!("نمای قبلی — در حال حل کیس جدید... ({prev_case})  {it_lbl}"),
+    )
+}
+
+/// Format the completed solve status line (shapes Persian **exactly once**, preventing `هدش ارگمه`).
+#[must_use]
+pub fn format_finished_status(
+    lang: Lang,
+    termination_raw: &str,
+    iterations: usize,
+    elapsed_ms: f64,
+) -> String {
+    let en = format!(
+        "{} | {} iters | {:.1} ms",
+        Lang::termination_raw_en(termination_raw),
+        iterations,
+        elapsed_ms
+    );
+    let fa = format!(
+        "{} | {} تکرار | {:.1} ms",
+        Lang::termination_raw_fa(termination_raw),
+        iterations,
+        elapsed_ms
+    );
+    lang.t(&en, &fa)
+}
+
+/// Format requested vs effective tolerance so `Converged` never contradicts the slider value.
+#[must_use]
+pub fn format_tol_label(tol_req: f64, tol_eff: f64) -> String {
+    if (tol_req - tol_eff).abs() <= 1e-12 * tol_req.abs().max(1.0) {
+        format!("tol={tol_eff:.1e}")
+    } else {
+        format!("tol_req={tol_req:.1e} tol_eff={tol_eff:.1e}")
+    }
+}
+
+/// Format the Tier 3 footer inside the `V&V Matrix` window with proper Persian wrapping/BiDi.
+#[must_use]
+pub fn format_vv_tier3_footer(lang: Lang) -> String {
+    lang.t_wrap(
+        "Tier 3 (OpenFOAM): run `ok-cfd validate-tier2` to probe PATH/WSL (BLOCKED when absent).",
+        "لایه Tier 3 (OpenFOAM): برای بررسی PATH و WSL از دستور ok-cfd validate-tier2 استفاده کنید (در صورت نبودن: BLOCKED).",
+        60,
+    )
 }
 
 impl OkGuiApp {
@@ -193,6 +354,16 @@ impl OkGuiApp {
             exe_path,
             case_choice: CaseChoice::Poiseuille2D,
             custom_path: String::new(),
+            loaded_case_summary: None,
+            loaded_mesh_info: None,
+            custom_fluid: CustomFluidConfig::default(),
+            custom_patch_bcs: Vec::new(),
+            last_case_sha256: None,
+            last_case_source: None,
+            last_fluid_summary: None,
+            last_bc_lines: Vec::new(),
+            last_gci_summary: None,
+            workbench_error: None,
             grid_n: 16,
             param_val: 100.0,
             backend_choice: BackendChoice::GpuFirst,
@@ -212,12 +383,15 @@ impl OkGuiApp {
             snapshot: None,
             field_kind: FieldKind::VelocityMag,
             show_vectors: true,
+            show_wireframe: false,
             smooth_contour: true,
             contour_tex: None,
             contour_dirty: false,
             contour_vmin: 0.0,
             contour_vmax: 1.0,
             contour_label: "|u| [m/s]",
+            vv_drawer_open: false,
+            vv_entries: Vec::new(),
             ai_hub_open: false,
             ai_tab: AiTab::McpConnect,
             mcp_workspace_root: default_ws,
@@ -237,8 +411,7 @@ impl OkGuiApp {
     }
 
     fn live_iter_label(&self) -> String {
-        let cur = self.latest_iter.unwrap_or(0);
-        format!("iter {cur} / {}", self.max_iterations)
+        format_iter_label(self.latest_iter.unwrap_or(0), self.max_iterations)
     }
 
     fn status_text(&self) -> String {
@@ -254,6 +427,12 @@ impl OkGuiApp {
                 self.lang
                     .t(&format!("Stopping — {it}"), &format!("در حال توقف — {it}"))
             }
+            StatusState::Finished {
+                termination,
+                iterations,
+                elapsed_ms,
+            } => format_finished_status(self.lang, termination, *iterations, *elapsed_ms),
+            StatusState::Bilingual { en, fa } => self.lang.t(en, fa),
             StatusState::Message(s) => match self.lang {
                 Lang::En => s.clone(),
                 Lang::Fa => fa_bidi::shape_rtl(s),
@@ -275,7 +454,9 @@ impl OkGuiApp {
                 "case_id": case_id,
                 "grid_n": self.grid_n,
                 "param": self.param_val,
-                "tolerance": 10.0_f64.powf(self.residual_tol_exp),
+                "tolerance": o.tol_effective,
+                "tol_requested": o.tol_requested,
+                "tol_effective": o.tol_effective,
                 "iterations": o.iterations,
                 "converged": o.converged,
                 "termination": o.termination,
@@ -317,11 +498,12 @@ impl OkGuiApp {
                         }
                     }
                     WorkerMsg::Finished { snapshot, outcome } => {
-                        let term = self.lang.termination_label(&outcome.termination);
-                        self.status_state = StatusState::Message(format!(
-                            "{} | {} iters | {:.1} ms",
-                            term, outcome.iterations, outcome.elapsed_ms
-                        ));
+                        // Store raw unshaped status fields so switching EN/FA never double-shapes.
+                        self.status_state = StatusState::Finished {
+                            termination: outcome.termination.clone(),
+                            iterations: outcome.iterations,
+                            elapsed_ms: outcome.elapsed_ms,
+                        };
                         self.snapshot = Some(*snapshot);
                         self.outcome = Some(outcome);
                         self.contour_dirty = true;
@@ -350,6 +532,7 @@ impl OkGuiApp {
                             "{clean} ({})",
                             summary.json_path.display()
                         ));
+                        self.last_gci_summary = Some(summary);
                     }
                     Err(e) => {
                         self.status_state = StatusState::Message(format!("GCI error: {e}"));
@@ -401,6 +584,147 @@ impl OkGuiApp {
         if self.running {
             return;
         }
+        let tol = 10.0_f64.powf(self.residual_tol_exp);
+        let custom_path_trim = self.custom_path.trim().to_owned();
+        let is_msh_custom = matches!(self.case_choice, CaseChoice::CustomFile)
+            && custom_path_trim.to_ascii_lowercase().ends_with(".msh");
+
+        if is_msh_custom {
+            let msh_path = PathBuf::from(&custom_path_trim);
+            if self.loaded_mesh_info.is_none() {
+                match inspect_gmsh_for_gui(&msh_path) {
+                    Ok((snap, info)) => {
+                        self.custom_patch_bcs = default_custom_bcs_for_patches(&info.patches);
+                        self.last_case_sha256 = sha256_file(&msh_path).ok();
+                        self.snapshot = Some(snap);
+                        self.loaded_mesh_info = Some(info);
+                        self.workbench_error = None;
+                    }
+                    Err(e) => {
+                        self.workbench_error = Some(e);
+                        return;
+                    }
+                }
+            }
+            let Some(info) = &self.loaded_mesh_info else {
+                return;
+            };
+            // Pre-validate patch BCs and fluid properties before spawning worker.
+            let mesh_check = ok_mesh::gmsh::parse_gmsh_v41_file(&info.path);
+            let mesh = match mesh_check {
+                Ok(m) => m,
+                Err(e) => {
+                    self.workbench_error = Some(e.to_string());
+                    return;
+                }
+            };
+            let case_name = info
+                .path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("custom_msh")
+                .to_owned();
+            match build_simple_from_custom_msh(
+                &mesh,
+                &info.path,
+                &self.custom_fluid,
+                &self.custom_patch_bcs,
+                self.max_iterations,
+                tol,
+                &case_name,
+            ) {
+                Ok((_cfg, _bcs, _spec, bc_lines)) => {
+                    self.workbench_error = None;
+                    self.last_case_source = Some(info.path.display().to_string());
+                    self.last_case_sha256 = sha256_file(&info.path).ok();
+                    self.last_fluid_summary = Some(if self.custom_fluid.solve_energy {
+                        format!(
+                            "rho={} kg/m^3, mu={} Pa.s, cp={} J/(kg.K), k={} W/(m.K) (energy=ON)",
+                            self.custom_fluid.rho,
+                            self.custom_fluid.mu,
+                            self.custom_fluid.cp,
+                            self.custom_fluid.k
+                        )
+                    } else {
+                        format!(
+                            "rho={} kg/m^3, mu={} Pa.s (energy=OFF)",
+                            self.custom_fluid.rho, self.custom_fluid.mu
+                        )
+                    });
+                    self.last_bc_lines = bc_lines;
+                }
+                Err(e) => {
+                    self.workbench_error = Some(e.clone());
+                    self.status_state = StatusState::Message(e);
+                    return;
+                }
+            }
+
+            let cancel = Arc::new(AtomicBool::new(false));
+            let (tx, rx) = mpsc::channel();
+            self.history.clear();
+            self.outcome = None;
+            self.latest_iter = Some(0);
+            self.running = true;
+            self.status_state = StatusState::Running;
+            self.cancel_flag = Some(Arc::clone(&cancel));
+            self.rx = Some(rx);
+
+            let params = RunParams {
+                case_choice: self.case_choice,
+                custom_path: Some(info.path.clone()),
+                grid_n: self.grid_n,
+                param: self.param_val,
+                backend_choice: self.backend_choice,
+                max_threads: self.max_threads,
+                precond_choice: self.precond_choice,
+                max_iterations: self.max_iterations,
+                residual_tol: tol,
+            };
+            let setup = CustomMshSetup {
+                mesh_path: info.path.clone(),
+                fluid: self.custom_fluid.clone(),
+                patch_bcs: self.custom_patch_bcs.clone(),
+            };
+            spawn_custom_msh_solver_job(params, setup, cancel, tx);
+            return;
+        }
+
+        // Capture provenance metadata for preset / .json solves for offline HTML report.
+        if !matches!(self.case_choice, CaseChoice::CustomFile) {
+            let params_tmp = RunParams {
+                case_choice: self.case_choice,
+                custom_path: None,
+                grid_n: self.grid_n,
+                param: self.param_val,
+                backend_choice: self.backend_choice,
+                max_threads: self.max_threads,
+                precond_choice: self.precond_choice,
+                max_iterations: self.max_iterations,
+                residual_tol: tol,
+            };
+            let spec = build_case_spec_from_params(&params_tmp, "generated_structured");
+            self.last_case_source = Some(format!(
+                "built-in preset {:?} (N={}, param={})",
+                self.case_choice, self.grid_n, self.param_val
+            ));
+            self.last_case_sha256 = Some(ok_core::sha256_hex(
+                format!("{:?}:{}:{}", self.case_choice, self.grid_n, self.param_val).as_bytes(),
+            ));
+            self.last_fluid_summary = Some(format!(
+                "rho={} kg/m^3, mu={} Pa.s, cp={} J/(kg.K), k={} W/(m.K)",
+                spec.fluid.density_kg_m3,
+                spec.fluid.dynamic_viscosity_pa_s,
+                spec.fluid.specific_heat_j_kg_k,
+                spec.fluid.thermal_conductivity_w_m_k
+            ));
+            self.last_bc_lines = spec
+                .boundaries
+                .iter()
+                .map(|b| format!("{} -> {:?}", b.patch_name, b.kind))
+                .collect();
+        }
+
         let cancel = Arc::new(AtomicBool::new(false));
         let (tx, rx) = mpsc::channel();
         self.history.clear();
@@ -413,10 +737,10 @@ impl OkGuiApp {
 
         let params = RunParams {
             case_choice: self.case_choice,
-            custom_path: if self.custom_path.trim().is_empty() {
+            custom_path: if custom_path_trim.is_empty() {
                 None
             } else {
-                Some(PathBuf::from(self.custom_path.trim()))
+                Some(PathBuf::from(custom_path_trim))
             },
             grid_n: self.grid_n,
             param: self.param_val,
@@ -424,7 +748,7 @@ impl OkGuiApp {
             max_threads: self.max_threads,
             precond_choice: self.precond_choice,
             max_iterations: self.max_iterations,
-            residual_tol: 10.0_f64.powf(self.residual_tol_exp),
+            residual_tol: tol,
         };
         spawn_solver_job(params, cancel, tx);
     }
@@ -457,10 +781,10 @@ impl OkGuiApp {
             let (tx, rx) = mpsc::channel();
             self.gci_running = true;
             self.gci_rx = Some(rx);
-            self.status_state = StatusState::Message(self.lang.t(
-                "Running 3-grid GCI study...",
-                "در حال اجرای مطالعه سه-مش GCI...",
-            ));
+            self.status_state = StatusState::Bilingual {
+                en: "Running 3-grid GCI study...".to_owned(),
+                fa: "در حال اجرای مطالعه سه-مش GCI...".to_owned(),
+            };
             std::thread::spawn(move || {
                 let res = run_gui_gci_study(case, param, base_n, &path);
                 let _ = tx.send(res);
@@ -485,6 +809,192 @@ impl OkGuiApp {
             let msg = match export_snapshot_vtu_pvd(&snap, &path, also_pvd) {
                 Ok(p) => format!("Exported {}", p.display()),
                 Err(e) => format!("Export failed: {e}"),
+            };
+            self.status_state = StatusState::Message(msg);
+        }
+    }
+
+    fn trigger_export_csv(&mut self) {
+        let Some(snap) = self.snapshot.clone() else {
+            return;
+        };
+        if let Some(path) = rfd::FileDialog::new()
+            .set_file_name("ok_cfd_results.csv")
+            .add_filter("CSV Table", &["csv"])
+            .save_file()
+        {
+            let msg = match export_snapshot_csv(&snap, &path) {
+                Ok((main_p, prof_p)) => {
+                    format!("CSV exported: {} + {}", main_p.display(), prof_p.display())
+                }
+                Err(e) => format!("CSV export failed: {e}"),
+            };
+            self.status_state = StatusState::Message(msg);
+        }
+    }
+
+    fn trigger_export_html_report(&mut self) {
+        let Some(snap) = self.snapshot.clone() else {
+            return;
+        };
+        if let Some(path) = rfd::FileDialog::new()
+            .set_file_name("ok_cfd_report.html")
+            .add_filter("Offline HTML Report", &["html"])
+            .save_file()
+        {
+            let q = snap.mesh.inspect_quality();
+            let max_u = snap
+                .ux
+                .iter()
+                .zip(snap.uy.iter())
+                .map(|(&u, &v)| (u * u + v * v).sqrt())
+                .fold(0.0_f64, f64::max);
+            let hist: Vec<ResidualPoint> = self
+                .history
+                .iter()
+                .map(|p| ResidualPoint {
+                    iter: p.iter,
+                    res_u: p.res_u,
+                    res_v: p.res_v,
+                    res_p: p.res_p,
+                    res_t: p.res_t,
+                    mass_imbalance: p.mass_imbalance,
+                })
+                .collect();
+            let (nu_val, xr_val) = if let Some(o) = &self.outcome {
+                let nu = o
+                    .qoi_summary
+                    .split_whitespace()
+                    .find_map(|tok| tok.strip_prefix("Nu_hot="))
+                    .and_then(|s| s.parse::<f64>().ok());
+                let xr = o
+                    .qoi_summary
+                    .split_whitespace()
+                    .find_map(|tok| tok.strip_prefix("xr/H="))
+                    .and_then(|s| s.parse::<f64>().ok());
+                (nu, xr)
+            } else {
+                (None, None)
+            };
+            let gci_info = self.last_gci_summary.as_ref().map(|g| ReportGciInfo {
+                case_name: g.case_name.clone(),
+                param_label: g.param_label.clone(),
+                grids: g.grids,
+                observed_order_p: g.observed_order_p,
+                gci_fine_percent: g.gci_fine_percent,
+                json_path: g.json_path.display().to_string(),
+            });
+            let data = match &self.outcome {
+                Some(o) => HtmlReportData {
+                    lang: match self.lang {
+                        Lang::En => ReportLang::En,
+                        Lang::Fa => ReportLang::Fa,
+                    },
+                    release_label: "v0.9.5-beta".to_owned(),
+                    internal_version: ok_core::OK_VERSION.to_owned(),
+                    title: format!("OK (ok-cfd) — {}", o.case_name),
+                    case_name: o.case_name.clone(),
+                    case_source: self
+                        .last_case_source
+                        .clone()
+                        .unwrap_or_else(|| snap.case_label.clone()),
+                    case_sha256: self
+                        .last_case_sha256
+                        .clone()
+                        .unwrap_or_else(|| "N/A".to_owned()),
+                    backend_used: o.backend_used.clone(),
+                    fluid_summary: self
+                        .last_fluid_summary
+                        .clone()
+                        .unwrap_or_else(|| "See case configuration".to_owned()),
+                    bc_lines: self.last_bc_lines.clone(),
+                    mesh_n_cells: snap.mesh.n_cells,
+                    mesh_n_nodes: snap.mesh.n_nodes(),
+                    mesh_n_internal_faces: snap.mesh.n_internal_faces,
+                    mesh_n_boundary_faces: snap.mesh.n_boundary_faces,
+                    mesh_quality_status: q.status.as_str().to_owned(),
+                    mesh_max_non_orth_deg: q.max_non_orthogonality_deg,
+                    mesh_max_skewness: q.max_skewness,
+                    mesh_max_aspect_ratio: q.max_aspect_ratio,
+                    mesh_gauss_closure_err: q.max_gauss_closure_error,
+                    iterations: o.iterations,
+                    elapsed_ms: o.elapsed_ms,
+                    termination: o.termination.clone(),
+                    verification: o.verification.clone(),
+                    validation: o.validation.clone(),
+                    res_u: o.res_u,
+                    res_v: o.res_v,
+                    res_p: o.res_p,
+                    res_t: self.history.last().map(|p| p.res_t).filter(|&v| v > 0.0),
+                    tol_requested: o.tol_requested,
+                    tol_effective: o.tol_effective,
+                    mass_imbalance: o.mass_imbalance,
+                    max_u,
+                    qoi_summary: o.qoi_summary.clone(),
+                    y_plus_min: o.y_plus_min,
+                    y_plus_max: o.y_plus_max,
+                    nu_value: nu_val,
+                    xr_over_h: xr_val,
+                    history: hist,
+                    gci: gci_info,
+                },
+                None => HtmlReportData {
+                    lang: match self.lang {
+                        Lang::En => ReportLang::En,
+                        Lang::Fa => ReportLang::Fa,
+                    },
+                    release_label: "v0.9.5-beta".to_owned(),
+                    internal_version: ok_core::OK_VERSION.to_owned(),
+                    title: format!("OK (ok-cfd) — {} (Preview)", snap.case_label),
+                    case_name: snap.case_label.clone(),
+                    case_source: self
+                        .last_case_source
+                        .clone()
+                        .unwrap_or_else(|| snap.case_label.clone()),
+                    case_sha256: self
+                        .last_case_sha256
+                        .clone()
+                        .unwrap_or_else(|| "N/A".to_owned()),
+                    backend_used: "Mesh Inspector (Not Run)".to_owned(),
+                    fluid_summary: self
+                        .last_fluid_summary
+                        .clone()
+                        .unwrap_or_else(|| "Not solved yet".to_owned()),
+                    bc_lines: self.last_bc_lines.clone(),
+                    mesh_n_cells: snap.mesh.n_cells,
+                    mesh_n_nodes: snap.mesh.n_nodes(),
+                    mesh_n_internal_faces: snap.mesh.n_internal_faces,
+                    mesh_n_boundary_faces: snap.mesh.n_boundary_faces,
+                    mesh_quality_status: q.status.as_str().to_owned(),
+                    mesh_max_non_orth_deg: q.max_non_orthogonality_deg,
+                    mesh_max_skewness: q.max_skewness,
+                    mesh_max_aspect_ratio: q.max_aspect_ratio,
+                    mesh_gauss_closure_err: q.max_gauss_closure_error,
+                    iterations: 0,
+                    elapsed_ms: 0.0,
+                    termination: "NotRun".to_owned(),
+                    verification: "Unproven".to_owned(),
+                    validation: "Unproven".to_owned(),
+                    res_u: 0.0,
+                    res_v: 0.0,
+                    res_p: 0.0,
+                    res_t: None,
+                    tol_requested: 10.0_f64.powf(self.residual_tol_exp),
+                    tol_effective: 10.0_f64.powf(self.residual_tol_exp),
+                    mass_imbalance: 0.0,
+                    max_u,
+                    qoi_summary: format!("cells={}", snap.mesh.n_cells),
+                    y_plus_min: None,
+                    y_plus_max: None,
+                    nu_value: None,
+                    xr_over_h: None,
+                    history: hist,
+                    gci: gci_info,
+                },
+            };
+            let msg = match export_offline_html_report(&data, &path) {
+                Ok(p) => format!("HTML report saved: {}", p.display()),
+                Err(e) => format!("HTML report failed: {e}"),
             };
             self.status_state = StatusState::Message(msg);
         }
@@ -545,12 +1055,393 @@ impl OkGuiApp {
         spawn_approved_tool(req, pending, tx);
     }
 
+    fn trigger_open_case(&mut self) {
+        if let Some(path) = rfd::FileDialog::new()
+            .add_filter("OK-CFD Case JSON", &["json"])
+            .pick_file()
+        {
+            match load_case_spec_json(&path) {
+                Ok((spec, sha)) => {
+                    self.case_choice = CaseChoice::CustomFile;
+                    self.custom_path = path.display().to_string();
+                    self.max_iterations = (spec.solver.max_iterations as usize).clamp(50, 10000);
+                    self.residual_tol_exp =
+                        spec.solver.residual_tolerance.log10().clamp(-9.0, -3.0);
+                    self.workbench_error = None;
+                    self.loaded_mesh_info = None;
+                    self.custom_patch_bcs.clear();
+                    self.last_case_sha256 = Some(sha.clone());
+                    self.last_case_source = Some(path.display().to_string());
+                    self.last_fluid_summary = Some(format!(
+                        "rho={} kg/m^3, mu={} Pa.s, cp={} J/(kg.K), k={} W/(m.K)",
+                        spec.fluid.density_kg_m3,
+                        spec.fluid.dynamic_viscosity_pa_s,
+                        spec.fluid.specific_heat_j_kg_k,
+                        spec.fluid.thermal_conductivity_w_m_k
+                    ));
+                    self.last_bc_lines = spec
+                        .boundaries
+                        .iter()
+                        .map(|b| format!("{} -> {:?}", b.patch_name, b.kind))
+                        .collect();
+                    let short_sha = &sha[..sha.len().min(12)];
+                    self.loaded_case_summary = Some(format!(
+                        "{} | {:?} | {} BCs | sha={short_sha} | mesh={}",
+                        spec.case_name,
+                        spec.flow_regime,
+                        spec.boundaries.len(),
+                        spec.mesh_path
+                    ));
+                    self.status_state =
+                        StatusState::Message(format!("Case loaded: {}", spec.case_name));
+                }
+                Err(e) => {
+                    self.workbench_error = Some(e);
+                }
+            }
+        }
+    }
+
+    fn trigger_save_case(&mut self) {
+        if let Some(path) = rfd::FileDialog::new()
+            .set_file_name("ok_cfd_case.json")
+            .add_filter("OK-CFD Case JSON", &["json"])
+            .save_file()
+        {
+            let params = RunParams {
+                case_choice: self.case_choice,
+                custom_path: None,
+                grid_n: self.grid_n,
+                param: self.param_val,
+                backend_choice: self.backend_choice,
+                max_threads: self.max_threads,
+                precond_choice: self.precond_choice,
+                max_iterations: self.max_iterations,
+                residual_tol: 10.0_f64.powf(self.residual_tol_exp),
+            };
+            let spec_res = if let Some(info) = &self.loaded_mesh_info {
+                let mesh =
+                    ok_mesh::gmsh::parse_gmsh_v41_file(&info.path).map_err(|e| e.to_string());
+                mesh.and_then(|m| {
+                    let cname = info
+                        .path
+                        .file_stem()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("custom_msh");
+                    build_simple_from_custom_msh(
+                        &m,
+                        &info.path,
+                        &self.custom_fluid,
+                        &self.custom_patch_bcs,
+                        self.max_iterations,
+                        10.0_f64.powf(self.residual_tol_exp),
+                        cname,
+                    )
+                    .map(|(_, _, s, _)| s)
+                })
+            } else {
+                let mesh_ref = if self.custom_path.to_ascii_lowercase().ends_with(".msh") {
+                    self.custom_path.clone()
+                } else {
+                    "meshes/poiseuille_2d_medium.msh".to_owned()
+                };
+                Ok(build_case_spec_from_params(&params, &mesh_ref))
+            };
+            match spec_res.and_then(|spec| save_case_spec_json(&spec, &path)) {
+                Ok(()) => {
+                    self.workbench_error = None;
+                    self.loaded_case_summary = Some(format!("Saved: {}", path.display()));
+                    self.status_state =
+                        StatusState::Message(format!("Case saved: {}", path.display()));
+                }
+                Err(e) => {
+                    self.workbench_error = Some(e);
+                }
+            }
+        }
+    }
+
+    fn trigger_load_msh(&mut self) {
+        if let Some(path) = rfd::FileDialog::new()
+            .add_filter("Gmsh v4.1 Mesh", &["msh"])
+            .pick_file()
+        {
+            match inspect_gmsh_for_gui(&path) {
+                Ok((snap, info)) => {
+                    self.case_choice = CaseChoice::CustomFile;
+                    self.custom_path = path.display().to_string();
+                    self.status_state = StatusState::Message(format!(
+                        "MeshLoaded | {} cells | quality={}",
+                        info.n_cells, info.quality_status
+                    ));
+                    self.snapshot = Some(snap);
+                    self.contour_dirty = true;
+                    self.show_wireframe = true;
+                    self.workbench_error = None;
+                    self.loaded_case_summary = None;
+                    self.custom_patch_bcs = default_custom_bcs_for_patches(&info.patches);
+                    self.last_case_sha256 = sha256_file(&path).ok();
+                    self.last_case_source = Some(path.display().to_string());
+                    self.loaded_mesh_info = Some(info);
+                }
+                Err(e) => {
+                    self.workbench_error = Some(e);
+                }
+            }
+        }
+    }
+
+    fn draw_vv_drawer(&mut self, ctx: &egui::Context) {
+        let l = self.lang;
+        let mut open = self.vv_drawer_open;
+        egui::Window::new(l.t(
+            "V&V Matrix (Tier 2 / Tier 3)",
+            "ماتریس راستی‌آزمایی و اعتبارسنجی V&V",
+        ))
+        .open(&mut open)
+        .default_width(620.0)
+        .default_height(470.0)
+        .min_width(480.0)
+        .min_height(340.0)
+        .show(ctx, |ui| {
+            if ui.small_button(l.t("Refresh", "بروزرسانی")).clicked() {
+                self.vv_entries = load_vv_matrix();
+            }
+            ui.separator();
+            if self.vv_entries.is_empty() {
+                ui.label(l.t(
+                    "No validation/datasets/*.json found relative to working directory.",
+                    "فایل‌های validation/datasets/*.json یافت نشد.",
+                ));
+            } else {
+                egui::ScrollArea::vertical()
+                    .id_salt("vv_matrix_scroll")
+                    .auto_shrink([false, false])
+                    .max_height(310.0)
+                    .show(ui, |ui| {
+                        for (idx, row) in self.vv_entries.iter().enumerate() {
+                            ui.push_id(idx, |ui| {
+                                ui.label(RichText::new(&row.name).strong().small());
+                                let status_color = if row.source_status == "LOCKED_PRIMARY" {
+                                    Color32::from_rgb(110, 225, 145)
+                                } else {
+                                    Color32::from_rgb(245, 200, 110)
+                                };
+                                ui.label(
+                                    RichText::new(format!(
+                                        "status={} | sha256={}",
+                                        row.source_status, row.sha_state
+                                    ))
+                                    .monospace()
+                                    .small()
+                                    .color(status_color),
+                                );
+                                ui.label(RichText::new(&row.doi_or_url).small().weak());
+                                ui.add_space(4.0);
+                                ui.separator();
+                            });
+                        }
+                    });
+            }
+            ui.add_space(6.0);
+            ui.separator();
+            ui.label(
+                RichText::new(format_vv_tier3_footer(l))
+                    .small()
+                    .color(Color32::from_rgb(200, 210, 225)),
+            );
+        });
+        self.vv_drawer_open = open;
+    }
+
     fn draw_sidebar(&mut self, ui: &mut egui::Ui) {
         let l = self.lang;
         ui.heading(l.t("Simulation Setup", "تنظیمات شبیه‌سازی"));
         ui.separator();
 
         ui.label(RichText::new(l.t("Case / Mesh", "کیس / مش")).strong());
+        ui.horizontal_wrapped(|ui| {
+            if ui.small_button(l.t("Open Case", "باز کردن کیس")).clicked() {
+                self.trigger_open_case();
+            }
+            if ui.small_button(l.t("Save Case", "ذخیره کیس")).clicked() {
+                self.trigger_save_case();
+            }
+            if ui
+                .small_button(l.t("Load .msh", "بارگذاری فایل .msh"))
+                .clicked()
+            {
+                self.trigger_load_msh();
+            }
+        });
+        if let Some(err) = &self.workbench_error {
+            let msg = l.t_wrap(
+                &format!("Workbench Error: {err}"),
+                &format!("خطای فایل کیس/مش: {err}"),
+                34,
+            );
+            ui.label(
+                RichText::new(msg)
+                    .small()
+                    .color(Color32::from_rgb(255, 115, 115)),
+            );
+        }
+        if let Some(summary) = &self.loaded_case_summary {
+            ui.label(
+                RichText::new(summary)
+                    .monospace()
+                    .small()
+                    .color(Color32::from_rgb(130, 220, 165)),
+            );
+        }
+        if let Some(info) = &self.loaded_mesh_info {
+            let patches_s = info.patches.join(", ");
+            let stats = format!(
+                "cells={} | nodes={} | faces={}i/{}b | q={} | non_orth={:.1} deg | skew={:.2e} | gauss={:.2e} | patches=[{patches_s}]",
+                info.n_cells,
+                info.n_nodes,
+                info.n_internal_faces,
+                info.n_boundary_faces,
+                info.quality_status,
+                info.max_non_orth_deg,
+                info.max_skewness,
+                info.gauss_closure_err
+            );
+            ui.label(
+                RichText::new(stats)
+                    .monospace()
+                    .small()
+                    .color(Color32::from_rgb(155, 210, 255)),
+            );
+            let empty_patches: Vec<&str> = info
+                .patches
+                .iter()
+                .map(String::as_str)
+                .filter(|p| is_empty_2d_patch(p))
+                .collect();
+            egui::Frame::new()
+                .fill(Color32::from_rgb(22, 30, 42))
+                .corner_radius(4.0)
+                .inner_margin(egui::Margin::same(6))
+                .show(ui, |ui| {
+                    ui.label(
+                        RichText::new(l.t("Custom BC Editor (.msh)", "ویرایشگر شرایط مرزی (.msh)"))
+                            .small()
+                            .strong()
+                            .color(Color32::from_rgb(130, 215, 255)),
+                    );
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("rho:").small());
+                        ui.add(
+                            egui::DragValue::new(&mut self.custom_fluid.rho)
+                                .speed(1.0)
+                                .range(-1.0..=1e6),
+                        );
+                        ui.label(RichText::new("mu:").small());
+                        ui.add(
+                            egui::DragValue::new(&mut self.custom_fluid.mu)
+                                .speed(1e-4)
+                                .range(-1.0..=1e4)
+                                .max_decimals(6),
+                        );
+                    });
+                    ui.checkbox(
+                        &mut self.custom_fluid.solve_energy,
+                        l.t("Solve Energy (T)", "حل انرژی (T)"),
+                    );
+                    if self.custom_fluid.solve_energy {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("cp:").small());
+                            ui.add(
+                                egui::DragValue::new(&mut self.custom_fluid.cp)
+                                    .speed(10.0)
+                                    .range(-1.0..=1e6),
+                            );
+                            ui.label(RichText::new("k:").small());
+                            ui.add(
+                                egui::DragValue::new(&mut self.custom_fluid.k)
+                                    .speed(0.05)
+                                    .range(-1.0..=1e4),
+                            );
+                        });
+                    }
+                    ui.separator();
+                    let solve_energy = self.custom_fluid.solve_energy;
+                    for (idx, bc) in self.custom_patch_bcs.iter_mut().enumerate() {
+                        ui.push_id(("custom_bc_row", idx), |ui| {
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    RichText::new(&bc.patch_name).monospace().small().strong(),
+                                );
+                                egui::ComboBox::from_id_salt(("bc_kind", idx))
+                                    .width(86.0)
+                                    .selected_text(bc.kind.label())
+                                    .show_ui(ui, |ui| {
+                                        for k in CustomBcKind::ALL {
+                                            ui.selectable_value(&mut bc.kind, k, k.label());
+                                        }
+                                    });
+                            });
+                            match bc.kind {
+                                CustomBcKind::Inlet => {
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.label(RichText::new("u:").small());
+                                        ui.add(egui::DragValue::new(&mut bc.u).speed(0.01));
+                                        ui.label(RichText::new("v:").small());
+                                        ui.add(egui::DragValue::new(&mut bc.v).speed(0.01));
+                                        if solve_energy {
+                                            let tv = bc.temp_k.get_or_insert(293.15);
+                                            ui.label(RichText::new("T[K]:").small());
+                                            ui.add(egui::DragValue::new(tv).speed(1.0));
+                                        }
+                                    });
+                                }
+                                CustomBcKind::Outlet => {
+                                    ui.horizontal(|ui| {
+                                        ui.label(RichText::new("p [Pa]:").small());
+                                        ui.add(
+                                            egui::DragValue::new(&mut bc.gauge_pressure).speed(0.1),
+                                        );
+                                    });
+                                }
+                                CustomBcKind::Wall => {
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.label(RichText::new("u_w:").small());
+                                        ui.add(egui::DragValue::new(&mut bc.wall_u).speed(0.01));
+                                        if solve_energy {
+                                            ui.checkbox(
+                                                &mut bc.wall_is_fixed_temp,
+                                                l.t("T_w", "دمای ثابت"),
+                                            );
+                                            if bc.wall_is_fixed_temp {
+                                                let tv = bc.temp_k.get_or_insert(300.0);
+                                                ui.add(egui::DragValue::new(tv).speed(1.0));
+                                            }
+                                        }
+                                    });
+                                }
+                                CustomBcKind::Symmetry => {
+                                    ui.label(RichText::new("zero-flux symmetry").small().weak());
+                                }
+                            }
+                        });
+                        ui.separator();
+                    }
+                    if !empty_patches.is_empty() {
+                        ui.label(
+                            RichText::new(l.t(
+                                &format!("Auto 2D empty (Symmetry): {}", empty_patches.join(", ")),
+                                &format!(
+                                    "صفحات جانبی 2D (خودکار Symmetry): {}",
+                                    empty_patches.join(", ")
+                                ),
+                            ))
+                            .small()
+                            .weak(),
+                        );
+                    }
+                });
+        }
         egui::ComboBox::from_id_salt("case_combo")
             .selected_text(match self.case_choice {
                 CaseChoice::Poiseuille2D => l.case_label("poiseuille"),
@@ -616,6 +1507,22 @@ impl OkGuiApp {
                         .pick_file()
                     {
                         self.custom_path = p.display().to_string();
+                        if p.extension()
+                            .and_then(|s| s.to_str())
+                            .is_some_and(|e| e.eq_ignore_ascii_case("msh"))
+                        {
+                            if let Ok((snap, info)) = inspect_gmsh_for_gui(&p) {
+                                self.custom_patch_bcs =
+                                    default_custom_bcs_for_patches(&info.patches);
+                                self.last_case_sha256 = sha256_file(&p).ok();
+                                self.last_case_source = Some(p.display().to_string());
+                                self.snapshot = Some(snap);
+                                self.contour_dirty = true;
+                                self.show_wireframe = true;
+                                self.workbench_error = None;
+                                self.loaded_mesh_info = Some(info);
+                            }
+                        }
                     }
                 }
             });
@@ -752,7 +1659,7 @@ impl OkGuiApp {
         ui.separator();
         ui.label(RichText::new(l.t("Export", "خروجی‌گیری")).strong());
         let has_snap = self.snapshot.is_some();
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if ui
                 .add_enabled(has_snap, egui::Button::new(".vtu"))
                 .clicked()
@@ -770,6 +1677,21 @@ impl OkGuiApp {
                 .clicked()
             {
                 self.trigger_gci_dialog();
+            }
+            if ui
+                .add_enabled(has_snap, egui::Button::new(l.t("Export CSV", "خروجی CSV")))
+                .clicked()
+            {
+                self.trigger_export_csv();
+            }
+            if ui
+                .add_enabled(
+                    has_snap,
+                    egui::Button::new(l.t("HTML Report", "گزارش HTML")),
+                )
+                .clicked()
+            {
+                self.trigger_export_html_report();
             }
         });
 
@@ -800,7 +1722,7 @@ impl OkGuiApp {
     fn draw_verdict_strip(&self, ui: &mut egui::Ui) {
         let l = self.lang;
         ui.horizontal_wrapped(|ui| {
-            let (term_raw, verif_raw, valid_raw, backend, res_str, mass_str, qoi) =
+            let (term_raw, verif_raw, valid_raw, backend, res_str, tol_str, mass_str, qoi) =
                 match &self.outcome {
                     Some(o) => (
                         o.termination.as_str(),
@@ -808,6 +1730,7 @@ impl OkGuiApp {
                         o.validation.as_str(),
                         o.backend_used.as_str(),
                         format!("u={:.1e} v={:.1e} p={:.1e}", o.res_u, o.res_v, o.res_p),
+                        format_tol_label(o.tol_requested, o.tol_effective),
                         format!("{:.2e}", o.mass_imbalance),
                         o.qoi_summary.as_str(),
                     ),
@@ -817,6 +1740,7 @@ impl OkGuiApp {
                         "Unproven",
                         self.adapter_label.as_str(),
                         "-".to_owned(),
+                        format!("tol={:.1e}", 10.0_f64.powf(self.residual_tol_exp)),
                         "-".to_owned(),
                         "-",
                     ),
@@ -856,7 +1780,7 @@ impl OkGuiApp {
                 "مقایسه با جداول تجربی اولیه قفل‌شده (تا پیش از قفل شدن: اثبات‌نشده).",
             ));
             ui.label(
-                RichText::new(format!("{res_str} | mass={mass_str} | {qoi}"))
+                RichText::new(format!("{res_str} | {tol_str} | mass={mass_str} | {qoi}"))
                     .monospace()
                     .small(),
             );
@@ -901,6 +1825,7 @@ impl OkGuiApp {
                 self.contour_dirty = true;
             }
             ui.checkbox(&mut self.show_vectors, l.t("Vectors", "بردارهای سرعت"));
+            ui.checkbox(&mut self.show_wireframe, l.t("Mesh", "شبکه مش"));
             if ui
                 .checkbox(&mut self.smooth_contour, l.t("Smooth", "نرم‌سازی کانتور"))
                 .changed()
@@ -964,6 +1889,9 @@ impl OkGuiApp {
                 Stroke::new(1.0_f32, Color32::from_gray(110)),
                 egui::StrokeKind::Outside,
             );
+            if self.show_wireframe {
+                paint_mesh_wireframe(&painter, plot_rect, snap);
+            }
             if self.show_vectors {
                 paint_velocity_vectors(&painter, plot_rect, snap);
             }
@@ -981,10 +1909,11 @@ impl OkGuiApp {
 
             if self.running {
                 let prev_case = snap.case_label.as_str();
-                let it_lbl = self.live_iter_label();
-                let banner_text = l.t(
-                    &format!("Previous view ({prev_case}) — solving new case...  {it_lbl}"),
-                    &format!("نمای قبلی — در حال حل کیس جدید... ({prev_case})  {it_lbl}"),
+                let banner_text = format_stale_contour_banner(
+                    l,
+                    prev_case,
+                    self.latest_iter.unwrap_or(0),
+                    self.max_iterations,
                 );
                 let font_id = egui::FontId::proportional(13.0);
                 let galley =
@@ -1358,7 +2287,8 @@ impl eframe::App for OkGuiApp {
         egui::TopBottomPanel::top("ok_top").show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.heading(
-                    RichText::new("OK · ok-cfd v0.9.2").color(Color32::from_rgb(120, 195, 255)),
+                    RichText::new("OK · ok-cfd v0.9.5-beta")
+                        .color(Color32::from_rgb(120, 195, 255)),
                 );
                 ui.label(RichText::new("|").weak());
                 ui.label(
@@ -1389,6 +2319,14 @@ impl eframe::App for OkGuiApp {
                     if ai_btn.clicked() {
                         self.ai_hub_open = !self.ai_hub_open;
                     }
+                    let vv_btn =
+                        ui.selectable_label(self.vv_drawer_open, l.t("V&V Matrix", "ماتریس V&V"));
+                    if vv_btn.clicked() {
+                        self.vv_drawer_open = !self.vv_drawer_open;
+                        if self.vv_drawer_open && self.vv_entries.is_empty() {
+                            self.vv_entries = load_vv_matrix();
+                        }
+                    }
                 });
             });
         });
@@ -1397,7 +2335,7 @@ impl eframe::App for OkGuiApp {
         debug_assert!(sidebar_is_left(l) && FIXED_SIDEBAR_SIDE == "LEFT");
         egui::SidePanel::left("ok_side")
             .resizable(false)
-            .exact_width(296.0)
+            .exact_width(328.0)
             .show(ctx, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     self.draw_sidebar(ui);
@@ -1414,6 +2352,9 @@ impl eframe::App for OkGuiApp {
 
         if self.ai_hub_open {
             self.draw_ai_hub(ctx);
+        }
+        if self.vv_drawer_open {
+            self.draw_vv_drawer(ctx);
         }
     }
 }
@@ -1436,8 +2377,8 @@ fn badge(ui: &mut egui::Ui, key: &str, val: &str, bg: Color32) -> egui::Response
 /// Launch the interactive desktop GUI (`eframe` + `wgpu`).
 pub fn run_gui() -> Result<(), String> {
     let mut viewport = egui::ViewportBuilder::default()
-        .with_title("OK (ok-cfd v0.9.2) — Unified CFD Studio")
-        .with_inner_size([1320.0, 820.0])
+        .with_title("OK (ok-cfd v0.9.5-beta) — Offline Student CFD Workbench")
+        .with_inner_size([1340.0, 840.0])
         .with_min_inner_size([960.0, 640.0]);
     if let Ok(icon) = load_window_icon() {
         viewport = viewport.with_icon(Arc::new(icon));
@@ -1541,13 +2482,101 @@ pub fn run_smoke_test() -> Result<(), String> {
                 );
                 let out_vtu = temp_dir.join("smoke.vtu");
                 let pvd = export_snapshot_vtu_pvd(&snapshot, &out_vtu, true)?;
+                let out_csv = temp_dir.join("smoke.csv");
+                let (csv_main, csv_prof) = export_snapshot_csv(&snapshot, &out_csv)?;
+                let out_html = temp_dir.join("smoke_report_fa.html");
+                let q = snapshot.mesh.inspect_quality();
+                let max_u = snapshot
+                    .ux
+                    .iter()
+                    .zip(snapshot.uy.iter())
+                    .map(|(&u, &v)| (u * u + v * v).sqrt())
+                    .fold(0.0_f64, f64::max);
+                let sample_report = HtmlReportData {
+                    lang: ReportLang::Fa,
+                    release_label: "v0.9.5-beta".to_owned(),
+                    internal_version: ok_core::OK_VERSION.to_owned(),
+                    title: format!("گزارش تست دود: {}", outcome.case_name),
+                    case_name: outcome.case_name.clone(),
+                    case_source: "smoke_test_poiseuille_2d".to_owned(),
+                    case_sha256: ok_core::sha256_hex(b"smoke_test_poiseuille_2d"),
+                    backend_used: outcome.backend_used.clone(),
+                    fluid_summary: "rho=1 kg/m^3, mu=0.01 Pa.s".to_owned(),
+                    bc_lines: vec![
+                        "inlet -> Inlet (u=1, v=0)".to_owned(),
+                        "outlet -> Outlet (p=0 Pa)".to_owned(),
+                    ],
+                    mesh_n_cells: snapshot.mesh.n_cells,
+                    mesh_n_nodes: snapshot.mesh.n_nodes(),
+                    mesh_n_internal_faces: snapshot.mesh.n_internal_faces,
+                    mesh_n_boundary_faces: snapshot.mesh.n_boundary_faces,
+                    mesh_quality_status: q.status.as_str().to_owned(),
+                    mesh_max_non_orth_deg: q.max_non_orthogonality_deg,
+                    mesh_max_skewness: q.max_skewness,
+                    mesh_max_aspect_ratio: q.max_aspect_ratio,
+                    mesh_gauss_closure_err: q.max_gauss_closure_error,
+                    iterations: outcome.iterations,
+                    elapsed_ms: outcome.elapsed_ms,
+                    termination: outcome.termination.clone(),
+                    verification: outcome.verification.clone(),
+                    validation: outcome.validation.clone(),
+                    res_u: outcome.res_u,
+                    res_v: outcome.res_v,
+                    res_p: outcome.res_p,
+                    res_t: None,
+                    tol_requested: outcome.tol_requested,
+                    tol_effective: outcome.tol_effective,
+                    mass_imbalance: outcome.mass_imbalance,
+                    max_u,
+                    qoi_summary: outcome.qoi_summary.clone(),
+                    y_plus_min: None,
+                    y_plus_max: None,
+                    nu_value: None,
+                    xr_over_h: None,
+                    history: vec![
+                        ResidualPoint {
+                            iter: 1,
+                            res_u: 1.0,
+                            res_v: 0.5,
+                            res_p: 1.0,
+                            res_t: 0.0,
+                            mass_imbalance: 1e-1,
+                        },
+                        ResidualPoint {
+                            iter: outcome.iterations.max(2),
+                            res_u: outcome.res_u,
+                            res_v: outcome.res_v,
+                            res_p: outcome.res_p,
+                            res_t: 0.0,
+                            mass_imbalance: outcome.mass_imbalance,
+                        },
+                    ],
+                    gci: None,
+                };
+                export_offline_html_report(&sample_report, &out_html)?;
+                let html_txt = std::fs::read_to_string(&out_html)
+                    .map_err(|e| format!("read smoke html failed: {e}"))?;
+                if html_txt.contains("http://")
+                    || html_txt.contains("https://")
+                    || !html_txt.contains("dir=\"rtl\"")
+                    || !html_txt.contains("<svg")
+                    || !html_txt.contains("SHA256")
+                {
+                    return Err("Offline HTML report smoke verification failed".to_owned());
+                }
                 println!(
-                    "GUI_SMOKE_EXPORT=PASS vtu={} pvd={}",
+                    "GUI_SMOKE_EXPORT=PASS vtu={} pvd={} csv={} profile={} html={}",
                     out_vtu.display(),
-                    pvd.display()
+                    pvd.display(),
+                    csv_main.display(),
+                    csv_prof.display(),
+                    out_html.display()
                 );
                 let _ = std::fs::remove_file(&out_vtu);
                 let _ = std::fs::remove_file(&pvd);
+                let _ = std::fs::remove_file(&csv_main);
+                let _ = std::fs::remove_file(&csv_prof);
+                let _ = std::fs::remove_file(&out_html);
                 finished_ok = true;
                 break;
             }

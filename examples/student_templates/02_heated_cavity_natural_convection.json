@@ -1,0 +1,52 @@
+{
+  "schema_version": "1.0",
+  "case_name": "student_02_heated_cavity_natural_convection",
+  "flow_regime": "ThermalBoussinesq",
+  "fluid": {
+    "density_kg_m3": 1.0,
+    "dynamic_viscosity_pa_s": 0.008426149773176359,
+    "specific_heat_j_kg_k": 1.0,
+    "thermal_conductivity_w_m_k": 0.011867816581938534
+  },
+  "mesh_path": "../cases/meshes/poiseuille_2d_medium.msh",
+  "boundaries": [
+    {
+      "patch_name": "inlet",
+      "kind": {
+        "type": "NoSlipWall",
+        "temperature_k": 301.0
+      }
+    },
+    {
+      "patch_name": "outlet",
+      "kind": {
+        "type": "NoSlipWall",
+        "temperature_k": 300.0
+      }
+    },
+    {
+      "patch_name": "top_wall",
+      "kind": {
+        "type": "NoSlipWall",
+        "heat_flux_w_m2": 0.0
+      }
+    },
+    {
+      "patch_name": "bottom_wall",
+      "kind": {
+        "type": "NoSlipWall",
+        "heat_flux_w_m2": 0.0
+      }
+    }
+  ],
+  "solver": {
+    "max_iterations": 3000,
+    "residual_tolerance": 1e-6,
+    "velocity_urf": 0.55,
+    "pressure_urf": 0.25,
+    "energy_urf": 0.85,
+    "gravity_m_s2": [0.0, -1.0, 0.0],
+    "thermal_expansion_1_k": 1.0,
+    "reference_temperature_k": 300.5
+  }
+}

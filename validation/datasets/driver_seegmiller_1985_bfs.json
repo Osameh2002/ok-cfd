@@ -1,0 +1,17 @@
+{
+  "name": "2D Backward-Facing Step (Driver & Seegmiller 1985 / NASA TMR 2DBFS)",
+  "reference_citation": "Driver, D. M., & Seegmiller, H. L. (1985). Features of a Reattaching Turbulent Shear Layer in Divergent Channel Flow. AIAA Journal, 23(2), 163-171. Referenced by TMBWG/NASA TMR Backward-Facing Step case (https://tmbwg.github.io/turbmodels/).",
+  "doi_or_url": "https://doi.org/10.2514/3.8890",
+  "source_status": "PENDING_PRIMARY_SOURCE",
+  "source_file": null,
+  "sha256": null,
+  "re_or_ra": {
+    "kind": "Re_H",
+    "values": [36000.0]
+  },
+  "quantities": ["xr_over_H"],
+  "license_note": "Copyrighted AIAA Journal (1985) paper. Archive primary experimental tables/uncertainty bounds (or public NASA TMR/TMBWG dataset) with SHA256 provenance before changing source_status to LOCKED_PRIMARY.",
+  "notes": "No primary raw xr/H table or uncertainty file is currently locked on E:\\ok-cfd. scalar_refs intentionally left empty to prevent memorized/fabricated reference values.",
+  "scalar_refs": [],
+  "profiles": []
+}

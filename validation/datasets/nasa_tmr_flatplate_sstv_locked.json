@@ -1,0 +1,25 @@
+{
+  "name": "2D Flat Plate Incompressible SST/SST-V Grid Convergence (NASA TMR / TMBWG)",
+  "reference_citation": "NASA Langley Turbulence Modeling Resource (maintained by TMBWG), Incompressible SST/SST-V Flat Plate Verification Case (Re_L=5e6, L=2.0, x=0.970084071), FUN3D / SC-Tetra / GHOST convergence table.",
+  "doi_or_url": "https://tmbwg.github.io/turbmodels/FlatPlate_validation/cf_incomp_results_sstv.dat",
+  "source_status": "LOCKED_PRIMARY",
+  "source_file": "validation/datasets/raw/FlatPlate_validation__cf_incomp_results_sstv.dat",
+  "sha256": "65bbdbae974af5297db4387d67f2f9ac8d3c46750815d684e108a52e850647b9",
+  "re_or_ra": {
+    "kind": "Re_L",
+    "values": [5000000.0]
+  },
+  "quantities": ["Cf_at_x_0.970084"],
+  "license_note": "U.S. Government public-domain benchmark archive hosted on TMBWG / NASA Langley TMR (https://tmbwg.github.io/turbmodels/flatplate_val.html). Retrieved 2026-12-28.",
+  "notes": "Finest-grid (N=208896) FUN3D incompressible SST/SST-V reference Cf at x=0.970084071 (Re_x=2.4252e6 for Re_L=5e6, L=2.0). Additional raw tables archived under validation/datasets/raw/ (cf_K-S.dat, u+y+.dat, cf_as_function_of_x.dat, cf_plate_sstv.dat, flatplate_u+y+_sstv.dat).",
+  "scalar_refs": [
+    {
+      "param": 5000000.0,
+      "quantity": "Cf_at_x_0.970084",
+      "value": 0.002717360621,
+      "tolerance_pct": 10.0,
+      "source_location": "FUN3D incompressible SST/SST-V N=208896 row in FlatPlate_validation__cf_incomp_results_sstv.dat"
+    }
+  ],
+  "profiles": []
+}

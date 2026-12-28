@@ -1,0 +1,47 @@
+{
+  "schema_version": "1.0",
+  "case_name": "student_03_backward_step_turbulent",
+  "flow_regime": "TurbulentKOmegaSst",
+  "fluid": {
+    "density_kg_m3": 1.0,
+    "dynamic_viscosity_pa_s": 0.00002777777777777778,
+    "specific_heat_j_kg_k": 1005.0,
+    "thermal_conductivity_w_m_k": 0.026
+  },
+  "mesh_path": "../cases/meshes/poiseuille_2d_medium.msh",
+  "boundaries": [
+    {
+      "patch_name": "inlet",
+      "kind": {
+        "type": "VelocityInlet",
+        "velocity_m_s": [1.0, 0.0, 0.0]
+      }
+    },
+    {
+      "patch_name": "outlet",
+      "kind": {
+        "type": "PressureOutlet",
+        "gauge_pressure_pa": 0.0
+      }
+    },
+    {
+      "patch_name": "bottom_wall",
+      "kind": {
+        "type": "NoSlipWall"
+      }
+    },
+    {
+      "patch_name": "top_wall",
+      "kind": {
+        "type": "NoSlipWall"
+      }
+    }
+  ],
+  "solver": {
+    "max_iterations": 2500,
+    "residual_tolerance": 1e-5,
+    "velocity_urf": 0.45,
+    "pressure_urf": 0.2,
+    "turbulence_urf": 0.4
+  }
+}

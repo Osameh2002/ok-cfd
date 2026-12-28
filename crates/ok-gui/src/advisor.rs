@@ -80,7 +80,9 @@ pub fn backend_explanation(
             &format!(
                 "Smart routing: ~{est} cells < 50,000 -> CPU (f64, AMG) avoids GPU launch overhead."
             ),
-            &format!("انتخاب هوشمند: مش {est} سلولی (< 50,000) روی CPU (f64, AMG) سریع‌تر است."),
+            &format!(
+                "انتخاب هوشمند: مش {est} سلولی (کمتر از 50,000) روی CPU (f64, AMG) سریع‌تر است."
+            ),
             34,
         );
     }

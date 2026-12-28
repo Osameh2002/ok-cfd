@@ -45,6 +45,22 @@ path = "../../tests/frozen/phase6b_v1_contract.rs"
 name = "phase7_unified_ai_contract"
 path = "../../tests/frozen/phase7_unified_ai_contract.rs"
 
+[[test]]
+name = "phase9_validation_ai_hardening"
+path = "../../tests/frozen/phase9_validation_ai_hardening.rs"
+
+[[test]]
+name = "phase10_workbench_validation"
+path = "../../tests/frozen/phase10_workbench_validation.rs"
+
+[[test]]
+name = "phase11_v1_readiness"
+path = "../../tests/frozen/phase11_v1_readiness.rs"
+
+[[test]]
+name = "phase12_student_workbench"
+path = "../../tests/frozen/phase12_student_workbench.rs"
+
 [features]
 default = ["gpu", "gui"]
 gpu = ["ok-linalg/gpu", "ok-solver/gpu", "ok-mcp/gpu"]

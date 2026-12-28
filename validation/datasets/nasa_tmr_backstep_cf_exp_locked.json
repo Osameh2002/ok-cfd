@@ -1,0 +1,54 @@
+{
+  "name": "2D Backward-Facing Step Experimental Cf (Driver & Seegmiller via NASA TMR / TMBWG)",
+  "reference_citation": "Driver, D. M., & Seegmiller, H. L. (1985). Features of a Reattaching Turbulent Shear Layer in Divergent Channel Flow. AIAA Journal, 23(2), 163-171. Raw bottom-wall Cf(x/H) data archived from public TMBWG / NASA Langley Turbulence Modeling Resource.",
+  "doi_or_url": "https://tmbwg.github.io/turbmodels/Backstep_validation/cf.exp.dat",
+  "source_status": "LOCKED_PRIMARY",
+  "source_file": "validation/datasets/raw/Backstep_validation__cf.exp.dat",
+  "sha256": "cd9b6434b7956bc58e859de6af654cd7f891e25303babf1dd8633d6c58f74276",
+  "re_or_ra": {
+    "kind": "Re_H",
+    "values": [36000.0]
+  },
+  "quantities": ["cf_bottom_wall_vs_x_over_H", "xr_over_H"],
+  "license_note": "U.S. Government public-domain experimental dataset hosted on TMBWG / NASA Langley TMR (https://tmbwg.github.io/turbmodels/backstep_val.html). Retrieved 2026-12-28.",
+  "notes": "Verbatim profile transcribed from validation/datasets/raw/Backstep_validation__cf.exp.dat. Scalar xr_over_H=6.278657 is linearly interpolated from bracketing raw points (5.882, -0.22e-3) and (7.090, +0.45e-3).",
+  "scalar_refs": [
+    {
+      "param": 36000.0,
+      "quantity": "xr_over_H",
+      "value": 6.27865671641791,
+      "tolerance_pct": 10.0,
+      "source_location": "linear interpolation of Cf=0 between x/H=5.882 (cf=-0.22e-3) and x/H=7.090 (cf=+0.45e-3) in Backstep_validation__cf.exp.dat"
+    }
+  ],
+  "profiles": [
+    {
+      "param": 36000.0,
+      "quantity": "cf_bottom_wall_vs_x_over_H",
+      "x_label": "x/H",
+      "y_label": "Cf",
+      "points": [
+        [-3.956, 0.00288],
+        [-1.804, 0.00285],
+        [-0.804, 0.00311],
+        [0.484, 0.00009],
+        [1.804, -0.00011],
+        [2.804, -0.00052],
+        [3.804, -0.00102],
+        [4.804, -0.00082],
+        [5.882, -0.00022],
+        [7.09, 0.00045],
+        [7.978, 0.00102],
+        [9.196, 0.00118],
+        [11.196, 0.00154],
+        [13.196, 0.00173],
+        [16.196, 0.00191],
+        [20.196, 0.00202],
+        [24.136, 0.00204],
+        [28.13, 0.00205],
+        [32.196, 0.00212],
+        [35.994, 0.0023]
+      ]
+    }
+  ]
+}

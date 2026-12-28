@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "OK CFD Tier 2 Validation Dataset",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "reference_citation",
+    "doi_or_url",
+    "source_status",
+    "sha256",
+    "re_or_ra",
+    "quantities",
+    "license_note"
+  ],
+  "properties": {
+    "name": { "type": "string", "minLength": 1 },
+    "reference_citation": { "type": "string", "minLength": 1 },
+    "doi_or_url": { "type": "string", "minLength": 1 },
+    "source_status": {
+      "type": "string",
+      "enum": ["LOCKED_PRIMARY", "SECONDARY_BENCHMARK", "PENDING_PRIMARY_SOURCE"]
+    },
+    "source_file": { "type": ["string", "null"] },
+    "sha256": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "re_or_ra": {
+      "type": "object",
+      "required": ["kind", "values"],
+      "properties": {
+        "kind": { "type": "string" },
+        "Pr": { "type": "number" },
+        "values": {
+          "type": "array",
+          "items": { "type": "number" },
+          "minItems": 1
+        }
+      }
+    },
+    "quantities": {
+      "type": "array",
+      "items": { "type": "string" },
+      "minItems": 1
+    },
+    "license_note": { "type": "string", "minLength": 1 },
+    "notes": { "type": ["string", "null"] },
+    "scalar_refs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["param", "quantity", "value"],
+        "properties": {
+          "param": { "type": "number" },
+          "quantity": { "type": "string" },
+          "value": { "type": "number" },
+          "tolerance_pct": { "type": "number", "exclusiveMinimum": 0 },
+          "source_location": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "profiles": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["param", "quantity", "x_label", "y_label", "points"],
+        "properties": {
+          "param": { "type": "number" },
+          "quantity": { "type": "string" },
+          "x_label": { "type": "string" },
+          "y_label": { "type": "string" },
+          "points": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": { "type": "number" },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          }
+        }
+      }
+    }
+  }
+}

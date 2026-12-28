@@ -187,7 +187,81 @@ pub fn build_contour_image(
     )
 }
 
-/// Draw velocity arrow glyphs over the contour rect using GPU-batched `egui::Painter`.
+/// Draw cell-boundary wireframe lines over the contour viewport (`n_cells <= 4000`).
+pub fn paint_mesh_wireframe(painter: &Painter, plot_rect: Rect, snap: &FieldSnapshot) {
+    if snap.mesh.n_cells > 4000 {
+        return;
+    }
+    let dx = (snap.x_max - snap.x_min).max(1e-12);
+    let dy = (snap.y_max - snap.y_min).max(1e-12);
+    let stroke = Stroke::new(0.7_f32, Color32::from_rgba_unmultiplied(235, 240, 250, 125));
+    let m = &snap.mesh;
+    let map = |nid: usize| {
+        let sx = plot_rect.left() + ((m.nodes_x[nid] - snap.x_min) / dx) as f32 * plot_rect.width();
+        let sy =
+            plot_rect.bottom() - ((m.nodes_y[nid] - snap.y_min) / dy) as f32 * plot_rect.height();
+        Pos2::new(sx, sy)
+    };
+    for c in 0..m.n_cells {
+        let nids = m.cell_node_ids(c);
+        // Extruded 2D hex cells store bottom/top ring nodes; draw only edges whose Z lies near min Z.
+        let mut z_min = f64::INFINITY;
+        for &nid in nids {
+            z_min = z_min.min(m.nodes_z[nid]);
+        }
+        let ring: Vec<Pos2> = nids
+            .iter()
+            .copied()
+            .filter(|&nid| (m.nodes_z[nid] - z_min).abs() < 1e-6)
+            .map(map)
+            .collect();
+        if ring.len() >= 3 {
+            for i in 0..ring.len() {
+                painter.line_segment([ring[i], ring[(i + 1) % ring.len()]], stroke);
+            }
+        }
+    }
+}
+
+/// Select cell indices distributed uniformly across physical `(x, y)` space using a
+/// `cols x rows` occupancy grid (picks the cell closest to each occupied bin center so
+/// stretched meshes such as `BFS` never stack arrows into dense vertical columns).
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub fn select_uniform_vector_indices(
+    x: &[f64],
+    y: &[f64],
+    x_min: f64,
+    x_max: f64,
+    y_min: f64,
+    y_max: f64,
+    cols: usize,
+    rows: usize,
+) -> Vec<usize> {
+    let n = x.len().min(y.len());
+    let c_n = cols.max(1);
+    let r_n = rows.max(1);
+    if n == 0 {
+        return Vec::new();
+    }
+    let dx = (x_max - x_min).max(1e-12);
+    let dy = (y_max - y_min).max(1e-12);
+    let mut best: Vec<Option<(usize, f64)>> = vec![None; c_n * r_n];
+    for i in 0..n {
+        let fx = ((x[i] - x_min) / dx).clamp(0.0, 0.999_999) * c_n as f64;
+        let fy = ((y[i] - y_min) / dy).clamp(0.0, 0.999_999) * r_n as f64;
+        let bx = (fx.floor() as usize).min(c_n - 1);
+        let by = (fy.floor() as usize).min(r_n - 1);
+        let d2 = (fx - (bx as f64 + 0.5)).powi(2) + (fy - (by as f64 + 0.5)).powi(2);
+        let slot = &mut best[by * c_n + bx];
+        if slot.is_none_or(|(_, prev)| d2 < prev) {
+            *slot = Some((i, d2));
+        }
+    }
+    best.into_iter().flatten().map(|(idx, _)| idx).collect()
+}
+
+/// Draw velocity arrow glyphs over the contour rect with uniform physical `(x, y)` spacing.
 pub fn paint_velocity_vectors(painter: &Painter, plot_rect: Rect, snap: &FieldSnapshot) {
     let dx = (snap.x_max - snap.x_min).max(1e-12);
     let dy = (snap.y_max - snap.y_min).max(1e-12);
@@ -198,12 +272,22 @@ pub fn paint_velocity_vectors(painter: &Painter, plot_rect: Rect, snap: &FieldSn
         .map(|(&u, &v)| (u * u + v * v).sqrt())
         .fold(1e-12_f64, f64::max);
 
-    let step = (snap.mesh.n_cells / 240).max(1);
-    let max_len = plot_rect.width().min(plot_rect.height()) * 0.055;
+    let cols = (plot_rect.width() / 28.0).round().clamp(6.0, 28.0) as usize;
+    let rows = (plot_rect.height() / 28.0).round().clamp(4.0, 14.0) as usize;
+    let indices = select_uniform_vector_indices(
+        &snap.mesh.cell_centers_x,
+        &snap.mesh.cell_centers_y,
+        snap.x_min,
+        snap.x_max,
+        snap.y_min,
+        snap.y_max,
+        cols,
+        rows,
+    );
+    let max_len = (plot_rect.width() / cols as f32).min(plot_rect.height() / rows as f32) * 0.85;
     let stroke = Stroke::new(1.1_f32, Color32::from_rgba_unmultiplied(245, 248, 255, 210));
 
-    let mut c = 0;
-    while c < snap.mesh.n_cells {
+    for c in indices {
         let u = snap.ux[c];
         let v = snap.uy[c];
         let mag = (u * u + v * v).sqrt();
@@ -222,7 +306,6 @@ pub fn paint_velocity_vectors(painter: &Painter, plot_rect: Rect, snap: &FieldSn
             painter.line_segment([p1, p1 - dir * head + perp * head * 0.5], stroke);
             painter.line_segment([p1, p1 - dir * head - perp * head * 0.5], stroke);
         }
-        c += step;
     }
 }
 

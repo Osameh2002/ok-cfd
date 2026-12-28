@@ -9,6 +9,7 @@ pub mod error;
 pub mod gci;
 pub mod provenance;
 pub mod schema;
+pub mod validation;
 
 pub use error::CoreError;
 pub use gci::{
@@ -22,6 +23,16 @@ pub use provenance::{
 pub use schema::{
     BoundaryConditionSpec, BoundaryKind, CaseSpec, FlowRegime, FluidProperties, SolverConfig,
     SCHEMA_VERSION,
+};
+pub use validation::{
+    compare_code_to_code_scalar, compare_curve_in_overlap, compare_profile, compare_profile_entry,
+    compare_scalar_entry, compute_error_metrics, log_law_u_plus, parse_backstep_exp_cf_curve,
+    parse_backstep_exp_cf_reattachment, parse_backstep_exp_cp_bottom_curve,
+    parse_tmr_flatplate_cf_zone, parse_tmr_flatplate_fun3d_finest_cf,
+    parse_tmr_flatplate_uplus_yplus, percent_error, schlichting_cf_turbulent,
+    verify_dataset_source_hash, white_cf_turbulent, CurveOverlapMetrics, ErrorMetrics,
+    ProfileComparisonResult, ProfileRef, ScalarComparisonResult, ScalarRef, SourceStatus,
+    Tier2Verdict, ValidationDataset,
 };
 
 /// Package version reported across CLI and provenance outputs.

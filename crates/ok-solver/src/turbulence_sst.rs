@@ -1059,6 +1059,169 @@ impl SstSolver {
         }
         None
     }
+
+    /// Extract signed bottom-wall `(x/H, Cf)` and `(x/H, Cp)` profiles along `wall_bottom`
+    /// (`y < 1e-6`). `Cp` is referenced to the earliest upstream floor pressure `p_ref` on the
+    /// bottom wall (or `p(x_min)` when the inlet begins at `x/H > -4`), so the chosen station is
+    /// returned explicitly alongside both curves.
+    #[must_use]
+    pub fn bfs_bottom_wall_cf_cp(
+        mesh: &Mesh,
+        rho: f64,
+        mu: f64,
+        u_ref: f64,
+        sol: &SstSolution,
+    ) -> (Vec<[f64; 2]>, Vec<[f64; 2]>, Option<f64>) {
+        let Some(patch) = mesh.patches.iter().find(|p| p.name == "wall_bottom") else {
+            return (Vec::new(), Vec::new(), None);
+        };
+        let q_dyn = 0.5 * rho * u_ref * u_ref;
+        let mut raw_rows: Vec<(f64, f64, f64)> = Vec::new();
+        for f in patch.start..patch.end {
+            if mesh.face_centers_y[f] >= 1e-6 {
+                continue;
+            }
+            let c = mesh.owner[f];
+            let area = mesh.face_area_mag[f].max(1e-30);
+            let nx = mesh.face_areas_x[f] / area;
+            let ny = mesh.face_areas_y[f] / area;
+            let nz = mesh.face_areas_z[f] / area;
+            let dn = ((mesh.face_centers_x[f] - mesh.cell_centers_x[c]) * nx
+                + (mesh.face_centers_y[f] - mesh.cell_centers_y[c]) * ny
+                + (mesh.face_centers_z[f] - mesh.cell_centers_z[c]) * nz)
+                .abs()
+                .max(1e-30);
+            let mu_w = sst_wall_effective_mu(rho, mu, sol.k.values[c], dn);
+            let tau_w = mu_w * sol.flow.velocity.x[c] / dn;
+            let cf = if q_dyn > 0.0 { tau_w / q_dyn } else { 0.0 };
+            raw_rows.push((mesh.face_centers_x[f], cf, sol.flow.pressure.values[c]));
+        }
+        raw_rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let p_ref_station = raw_rows.first().map(|r| r.0);
+        let p_ref = raw_rows.first().map_or(0.0, |r| r.2);
+        let cf_pts = raw_rows.iter().map(|&(x, cf, _)| [x, cf]).collect();
+        let cp_pts = raw_rows
+            .iter()
+            .map(|&(x, _, p)| {
+                [
+                    x,
+                    if q_dyn > 0.0 {
+                        (p - p_ref) / q_dyn
+                    } else {
+                        0.0
+                    },
+                ]
+            })
+            .collect();
+        (cf_pts, cp_pts, p_ref_station)
+    }
+
+    /// Extract the full `(x, Cf)` profile along a flat solid wall patch (sorted by `x`).
+    #[must_use]
+    pub fn wall_cf_profile(
+        mesh: &Mesh,
+        patch_name: &str,
+        rho: f64,
+        mu: f64,
+        u_inf: f64,
+        sol: &SstSolution,
+    ) -> Vec<[f64; 2]> {
+        let Some(patch) = mesh.patches.iter().find(|p| p.name == patch_name) else {
+            return Vec::new();
+        };
+        let q_dyn = 0.5 * rho * u_inf * u_inf;
+        let mut pts = Vec::with_capacity(patch.face_count());
+        for f in patch.start..patch.end {
+            let c = mesh.owner[f];
+            let area = mesh.face_area_mag[f].max(1e-30);
+            let nx = mesh.face_areas_x[f] / area;
+            let ny = mesh.face_areas_y[f] / area;
+            let nz = mesh.face_areas_z[f] / area;
+            let dn = ((mesh.face_centers_x[f] - mesh.cell_centers_x[c]) * nx
+                + (mesh.face_centers_y[f] - mesh.cell_centers_y[c]) * ny
+                + (mesh.face_centers_z[f] - mesh.cell_centers_z[c]) * nz)
+                .abs()
+                .max(1e-30);
+            let mu_w = sst_wall_effective_mu(rho, mu, sol.k.values[c], dn);
+            let tau_w = mu_w * sol.flow.velocity.x[c].abs() / dn;
+            let cf = if q_dyn > 0.0 { tau_w / q_dyn } else { 0.0 };
+            pts.push([mesh.face_centers_x[f], cf]);
+        }
+        pts.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        pts
+    }
+
+    /// Extract the wall-normal `(log10(y+), u+)` profile at the streamwise station nearest `x_target`
+    /// along `patch_name` for comparison against NASA TMR `flatplate_u+y+_sstv.dat`.
+    #[must_use]
+    pub fn wall_normal_u_plus_y_plus(
+        mesh: &Mesh,
+        patch_name: &str,
+        x_target: f64,
+        rho: f64,
+        mu: f64,
+        sol: &SstSolution,
+    ) -> Option<(f64, Vec<[f64; 2]>)> {
+        let patch = mesh.patches.iter().find(|p| p.name == patch_name)?;
+        let mut best_f = None;
+        let mut best_dx = f64::INFINITY;
+        for (f, &fx) in mesh
+            .face_centers_x
+            .iter()
+            .enumerate()
+            .take(patch.end)
+            .skip(patch.start)
+        {
+            let dx = (fx - x_target).abs();
+            if dx < best_dx {
+                best_dx = dx;
+                best_f = Some(f);
+            }
+        }
+        let f0 = best_f?;
+        let x0 = mesh.face_centers_x[f0];
+        let y0 = mesh.face_centers_y[f0];
+        let c0 = mesh.owner[f0];
+        let area = mesh.face_area_mag[f0].max(1e-30);
+        let nx = mesh.face_areas_x[f0] / area;
+        let ny = mesh.face_areas_y[f0] / area;
+        let nz = mesh.face_areas_z[f0] / area;
+        let dn = ((x0 - mesh.cell_centers_x[c0]) * nx
+            + (y0 - mesh.cell_centers_y[c0]) * ny
+            + (mesh.face_centers_z[f0] - mesh.cell_centers_z[c0]) * nz)
+            .abs()
+            .max(1e-30);
+        let mu_w = sst_wall_effective_mu(rho, mu, sol.k.values[c0], dn);
+        let tau_w = (mu_w * sol.flow.velocity.x[c0].abs() / dn).max(1e-30);
+        let u_tau = (tau_w / rho).sqrt().max(1e-30);
+
+        // Estimate column half-width from nearest distinct x coordinate on the patch.
+        let mut min_col_gap = f64::INFINITY;
+        for &fx in mesh.face_centers_x.iter().take(patch.end).skip(patch.start) {
+            let gap = (fx - x0).abs();
+            if gap > 1e-12 && gap < min_col_gap {
+                min_col_gap = gap;
+            }
+        }
+        let x_tol = if min_col_gap.is_finite() {
+            0.49 * min_col_gap
+        } else {
+            1e-6
+        };
+        let mut pts = Vec::new();
+        for c in 0..mesh.n_cells {
+            if (mesh.cell_centers_x[c] - x0).abs() <= x_tol {
+                let y = (mesh.cell_centers_y[c] - y0).abs().max(1e-15);
+                let yp = rho * u_tau * y / mu;
+                let up = sol.flow.velocity.x[c].abs() / u_tau;
+                if yp > 0.0 && yp.is_finite() && up.is_finite() {
+                    pts.push([yp.log10(), up]);
+                }
+            }
+        }
+        pts.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        (!pts.is_empty()).then_some((x0, pts))
+    }
 }
 
 fn scalar_fixed(bcs: &[ScalarBoundaryCondition], pid: usize) -> Option<f64> {

@@ -1,0 +1,47 @@
+{
+  "name": "2D Differentially Heated Square Cavity (De Vahl Davis 1983)",
+  "reference_citation": "De Vahl Davis, G. (1983). Natural Convection of Air in a Square Cavity: A Bench Mark Numerical Solution. International Journal for Numerical Methods in Fluids, 3(3), 249-264. Baseline Nu_avg values cited from local docs/VV_PLAN.md.",
+  "doi_or_url": "https://doi.org/10.1002/fld.1650030305",
+  "source_status": "SECONDARY_BENCHMARK",
+  "source_file": "docs/VV_PLAN.md",
+  "sha256": "ff05c09c32bf00af5388363d09f4bf56c579e06bdfd76a7e75aebadf446fc680",
+  "re_or_ra": {
+    "kind": "Ra",
+    "Pr": 0.71,
+    "values": [1000.0, 10000.0, 100000.0, 1000000.0]
+  },
+  "quantities": ["Nu_avg"],
+  "license_note": "Copyrighted Wiley IJNMF (1983) paper. Only the 4 scalar Nu_avg benchmark summary numbers already stored in docs/VV_PLAN.md are referenced here as SECONDARY_BENCHMARK; primary journal table PDF is not stored on disk, so verdict remains Unproven (SECONDARY_BENCHMARK) until primary source verification.",
+  "notes": "SHA256 matches local E:\\ok-cfd\\docs\\VV_PLAN.md (lines 35-38). Comparator computes % error honestly without claiming Validated.",
+  "scalar_refs": [
+    {
+      "param": 1000.0,
+      "quantity": "Nu_avg",
+      "value": 1.118,
+      "tolerance_pct": 5.0,
+      "source_location": "docs/VV_PLAN.md:35"
+    },
+    {
+      "param": 10000.0,
+      "quantity": "Nu_avg",
+      "value": 2.243,
+      "tolerance_pct": 5.0,
+      "source_location": "docs/VV_PLAN.md:36"
+    },
+    {
+      "param": 100000.0,
+      "quantity": "Nu_avg",
+      "value": 4.519,
+      "tolerance_pct": 5.0,
+      "source_location": "docs/VV_PLAN.md:37"
+    },
+    {
+      "param": 1000000.0,
+      "quantity": "Nu_avg",
+      "value": 8.8,
+      "tolerance_pct": 5.0,
+      "source_location": "docs/VV_PLAN.md:38"
+    }
+  ],
+  "profiles": []
+}

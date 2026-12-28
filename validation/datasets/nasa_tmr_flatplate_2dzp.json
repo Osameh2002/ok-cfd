@@ -1,0 +1,17 @@
+{
+  "name": "Turbulent Zero-Pressure-Gradient Flat Plate (NASA TMR 2DZP)",
+  "reference_citation": "NASA Langley Turbulence Modeling Resource (maintained by TMBWG), 2D Zero Pressure Gradient Flat Plate Verification/Validation Case (2DZP), k-omega SST.",
+  "doi_or_url": "https://tmbwg.github.io/turbmodels/flatplate.html",
+  "source_status": "PENDING_PRIMARY_SOURCE",
+  "source_file": null,
+  "sha256": null,
+  "re_or_ra": {
+    "kind": "Re_L",
+    "values": [5000000.0]
+  },
+  "quantities": ["Cf_vs_Re_x", "U_plus_vs_y_plus"],
+  "license_note": "U.S. Government public domain (NASA Langley TMR) / TMBWG open benchmark archive (https://github.com/TMBWG/turbmodels). Record exact archived file URL, retrieval date, and SHA256 before promoting to LOCKED_PRIMARY.",
+  "notes": "Primary TMR CFL3D/FUN3D Cf(Re_x) and U+(y+) data files are not yet archived on E:\\ok-cfd. Classic textbook correlations (Schlichting/White/log-law) are provided separately as secondary analytical sanity checks only and never yield Validated.",
+  "scalar_refs": [],
+  "profiles": []
+}

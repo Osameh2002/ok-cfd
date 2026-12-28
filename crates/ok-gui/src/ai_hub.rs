@@ -17,7 +17,7 @@ use serde_json::{json, Value};
 
 /// Strict anti-hallucination system prompt embedded into every BYOK Copilot session.
 pub const ANTI_HALLUCINATION_SYSTEM_PROMPT: &str = "\
-You are OK-CFD Copilot inside ok-cfd v0.9.2. Follow these rules strictly:\n\
+You are OK-CFD Copilot inside ok-cfd v1.0.0-rc1. Follow these rules strictly:\n\
 1. NEVER fabricate, guess, or extrapolate numerical CFD results, residuals, Nu, Cf, xr/H, or GCI values.\n\
 2. Cite numbers ONLY from the attached live simulation snapshot JSON or actual tool outputs.\n\
 3. Keep Numerical Verification ('verified') strictly distinct from Experimental Validation ('validated'). \
@@ -523,6 +523,123 @@ pub fn execute_local_tool(
     }
 }
 
+/// Parse OpenAI-compatible `tool_calls[].function.arguments` supporting BOTH JSON string
+/// (OpenAI / OpenRouter / DeepSeek / Gemini) and direct JSON object (Ollama / local servers).
+pub fn parse_tool_arguments(raw: &Value) -> Result<Value, String> {
+    match raw {
+        Value::Object(_) => Ok(raw.clone()),
+        Value::Null => Ok(json!({})),
+        Value::String(s) => {
+            let trimmed = s.trim();
+            if trimmed.is_empty() {
+                return Ok(json!({}));
+            }
+            let parsed: Value = serde_json::from_str(trimmed)
+                .map_err(|e| format!("Invalid tool arguments JSON string: {e}"))?;
+            match parsed {
+                Value::Object(_) => Ok(parsed),
+                other => Err(format!(
+                    "Tool arguments must decode to a JSON object, got {other}"
+                )),
+            }
+        }
+        other => Err(format!(
+            "Unsupported tool arguments type (expected string or object): {other}"
+        )),
+    }
+}
+
+/// Return `true` when `base_url` points to a local Ollama endpoint (default port `11434`).
+#[must_use]
+pub fn is_local_ollama_url(base_url: &str) -> bool {
+    let low = base_url.trim().to_ascii_lowercase();
+    for prefix in [
+        "http://127.0.0.1:11434",
+        "http://localhost:11434",
+        "http://[::1]:11434",
+        "https://127.0.0.1:11434",
+        "https://localhost:11434",
+    ] {
+        if low == prefix || low.starts_with(&format!("{prefix}/")) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Sanitize the FULL error body BEFORE truncating so partial API key prefixes never leak.
+fn sanitize_and_excerpt(body: &str, api_key: &str, max_chars: usize) -> String {
+    let cleaned = sanitize_secret(body, api_key)
+        .replace(['\r', '\n', '\t'], " ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    if cleaned.chars().count() <= max_chars {
+        cleaned
+    } else {
+        let mut out: String = cleaned.chars().take(max_chars).collect();
+        out.push_str("...");
+        out
+    }
+}
+
+/// Classify HTTP error codes (`401`, `403`, `404`, `429`, `5xx`, etc.) into concise bilingual
+/// messages with full API-key sanitization.
+#[must_use]
+pub fn classify_http_status(status: u16, body: &str, api_key: &str) -> String {
+    let excerpt = sanitize_and_excerpt(body, api_key, 200);
+    let base = match status {
+        401 | 403 => format!(
+            "HTTP {status} — کلید API نامعتبر یا فاقد مجوز است / Unauthorized or invalid API key."
+        ),
+        404 => "HTTP 404 — نشانی endpoint یا نام مدل یافت نشد / Endpoint or model not found (check Base URL and Model).".to_owned(),
+        429 => "HTTP 429 — محدودیت نرخ یا سهمیه تمام شده است / Rate limit or quota exceeded; retry shortly.".to_owned(),
+        500..=599 => format!(
+            "HTTP {status} — خطای موقت سرور سرویس‌دهنده / Provider server error ({status})."
+        ),
+        _ => format!("HTTP {status} — خطای درخواست / HTTP request error ({status})."),
+    };
+    let full = if excerpt.is_empty() {
+        base
+    } else {
+        format!("{base} Detail: {excerpt}")
+    };
+    sanitize_secret(&full, api_key)
+}
+
+/// Convert a `ureq::Error` into a short, clear bilingual message with zero API-key leakage.
+#[must_use]
+pub fn format_http_error(err: ureq::Error, base_url: &str, api_key: &str) -> String {
+    match err {
+        ureq::Error::Status(code, resp) => {
+            let body = resp.into_string().unwrap_or_default();
+            classify_http_status(code, &body, api_key)
+        }
+        ureq::Error::Transport(transport) => {
+            let raw = transport.to_string();
+            let low = raw.to_ascii_lowercase();
+            let is_timeout = low.contains("timed out")
+                || low.contains("timeout")
+                || transport.kind() == ureq::ErrorKind::Io && low.contains("deadline");
+            let msg = if is_timeout {
+                format!(
+                    "زمان انتظار پاسخ سرور به پایان رسید (timeout) / Request timed out ({base_url})."
+                )
+            } else if is_local_ollama_url(base_url) {
+                format!(
+                    "سرور محلی Ollama در دسترس نیست (آفلاین). سرویس Ollama را اجرا کنید (`ollama serve`) / Local Ollama server is offline ({base_url})."
+                )
+            } else {
+                format!(
+                    "اتصال به سرور برقرار نشد ({base_url}) / Server unreachable or offline. Detail: {}",
+                    sanitize_and_excerpt(&raw, api_key, 160)
+                )
+            };
+            sanitize_secret(&msg, api_key)
+        }
+    }
+}
+
 /// Call an OpenAI-compatible `/chat/completions` endpoint once, never leaking `api_key`.
 pub fn post_chat_completion(req: &ByokRequest) -> Result<Value, String> {
     if req.requires_key && req.api_key.is_empty() {
@@ -550,17 +667,19 @@ pub fn post_chat_completion(req: &ByokRequest) -> Result<Value, String> {
     let agent = ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(10))
         .timeout_read(Duration::from_secs(45))
+        .timeout_write(Duration::from_secs(15))
+        .timeout(Duration::from_secs(60))
         .build();
 
     let mut http = agent.post(&url).set("Content-Type", "application/json");
+    // Omit Authorization header entirely when API key is empty (required for keyless local Ollama).
     if !req.api_key.is_empty() {
         http = http.set("Authorization", &format!("Bearer {}", req.api_key.as_str()));
     }
 
-    let resp = http.send_json(payload).map_err(|err| {
-        let raw = format!("HTTP request failed: {err}");
-        sanitize_secret(&raw, req.api_key.as_str())
-    })?;
+    let resp = http
+        .send_json(payload)
+        .map_err(|err| format_http_error(err, &req.base_url, req.api_key.as_str()))?;
 
     resp.into_json::<Value>().map_err(|err| {
         let raw = format!("Invalid JSON response: {err}");
@@ -599,9 +718,15 @@ pub fn run_byok_turn(req: &mut ByokRequest, tx: &Sender<AiWorkerMsg>) {
                 let first = &calls[0];
                 let call_id = first["id"].as_str().unwrap_or("call_1").to_owned();
                 let fn_name = first["function"]["name"].as_str().unwrap_or("").to_owned();
-                let args_val = match &first["function"]["arguments"] {
-                    Value::String(s) => serde_json::from_str(s).unwrap_or_else(|_| json!({})),
-                    other => other.clone(),
+                let args_val = match parse_tool_arguments(&first["function"]["arguments"]) {
+                    Ok(v) => v,
+                    Err(err) => {
+                        let _ = tx.send(AiWorkerMsg::Error(sanitize_secret(
+                            &err,
+                            req.api_key.as_str(),
+                        )));
+                        return;
+                    }
                 };
                 if is_heavy_tool(&fn_name) {
                     let _ = tx.send(AiWorkerMsg::NeedsApproval(PendingToolCall {

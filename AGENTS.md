@@ -27,8 +27,11 @@
   - `cargo tree --format "{p} ({l})"`
 - Run Python scripts (such as hooks) via the verified `uv` Python binary: `C:/Users/winte/AppData/Roaming/uv/python/cpython-3.14-windows-x86_64-none/python.exe`.
 
-## 5. End-of-Phase QA Bundle & Permanent Cleanup Policy
+## 5. End-of-Phase QA Bundle, Auto Shortcut Sync & Permanent Cleanup Policy
 At the close of every release/update or phase:
-1. Inside `E:\ok-cfd\qa_artifacts\current\`, keep **only the latest report folder** (e.g., `v0.9.2_report.txt` and optional flat bundle zip verified with `tar -tf`; delete older `phase_*` / previous release report directories).
-2. Inside `E:\ok-cfd\dist\`, after confirming the new version build succeeds, **delete all older version directories** so only **one current version folder** (e.g., `dist\v0.9.2\`) plus the **stable shortcut target `dist\current\`** remain.
-3. Clear temporary files in `E:\ok-cfd\tmp\` and remove obsolete binaries in `E:\ok-cfd\target\release\` (preserving the active build outputs and active regression suite `tests/frozen/*.rs`).
+1. **Mandatory post-build sync (`scripts/deploy_current.ps1`):** After every successful new build, run **`scripts/deploy_current.ps1`** (e.g., `.\scripts\deploy_current.ps1 -VersionDir "dist\v0.9.3-rc1" -ReleaseLabel "v0.9.3-rc1"`) so that:
+   - `E:\ok-cfd\dist\current\` is synced with the latest `ok-cfd.exe`, `ok-cfd-icon.ico`, `LICENSE*`, `README.md`, and `SHA256SUMS.txt`.
+   - Both Windows shortcuts **`Desktop\OK CFD.lnk`** and **`%APPDATA%\Microsoft\Windows\Start Menu\Programs\OK CFD.lnk`** are rewritten with fixed target `E:\ok-cfd\dist\current\ok-cfd.exe`, `WorkingDirectory = E:\ok-cfd\dist\current`, `IconLocation = E:\ok-cfd\dist\current\ok-cfd-icon.ico,0`, and updated `Description`.
+   - The Windows shell icon cache is refreshed (`ie4uinit.exe -show`).
+   - **`SHA256(dist\current\ok-cfd.exe) == SHA256(dist\<release>\ok-cfd.exe)`** is verified and recorded alongside a readback of both `.lnk` files' properties.
+2. **Cleanup policy:** Delete older `dist\v*\`, obsolete `qa_artifacts\*`, and contents of `tmp\*` so only the current `dist\<release>\`, `dist\current\`, and `qa_artifacts\current\` (containing the latest report and optional flat bundle zip verified with `tar -tf`) remain. Remove obsolete binaries in `E:\ok-cfd\target\release\` while preserving the active build outputs and active regression suite `tests/frozen/*.rs`.

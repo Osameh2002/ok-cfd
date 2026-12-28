@@ -1,4 +1,12 @@
-//! Clean-Room ParaView XML UnstructuredGrid (`.vtu`) writer.
+//! Clean-Room ParaView XML UnstructuredGrid (`.vtu`), collection (`.pvd`), CSV, and offline
+//! printable HTML report writers.
+
+pub mod export;
+
+pub use export::{
+    profile_csv_path, render_offline_html_report, write_csv_with_profile,
+    write_offline_html_report, HtmlReportData, ReportGciInfo, ReportLang, ResidualPoint,
+};
 
 use std::fs::File;
 use std::io::{BufWriter, Write};

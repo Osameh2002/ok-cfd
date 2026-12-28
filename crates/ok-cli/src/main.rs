@@ -5,14 +5,18 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 mod gci_cmd;
+mod validation_cmd;
 
 use clap::{Parser, Subcommand};
 use ok_core::{sha256_hex, CaseSpec, RunVerdict, OK_LICENSE, OK_VERSION, SCHEMA_VERSION};
-use ok_io::{write_vtu, CellField};
+use ok_io::{
+    write_csv_with_profile, write_offline_html_report, write_vtu, CellField, HtmlReportData,
+    ReportLang, ResidualPoint,
+};
 use ok_linalg::{configure_max_threads, ComputeBackend, Preconditioner};
 use ok_mesh::gmsh::parse_gmsh_v41_file;
 use ok_mesh::{generate_rect_2d, Mesh, MeshQualityStatus};
-use ok_solver::{BackendOptions, SimpleSolver};
+use ok_solver::{BackendOptions, SimpleSolver, SolveProgress};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -84,6 +88,15 @@ enum Commands {
         /// Cap `rayon` CPU worker threads (keeps desktop responsive in GPU-First mode).
         #[arg(long)]
         max_threads: Option<usize>,
+        /// Optional destination `.csv` path (writes `<path>` and companion `<stem>_profile.csv`).
+        #[arg(long)]
+        csv: Option<PathBuf>,
+        /// Optional destination self-contained offline printable `.html` report path.
+        #[arg(long)]
+        report_html: Option<PathBuf>,
+        /// Language for `--report-html` (`en` or `fa`).
+        #[arg(long, default_value = "en")]
+        lang: String,
     },
     /// Run an automated 3-grid ASME V&V 20 / Roache GCI study and write JSON + Markdown reports.
     Gci {
@@ -122,6 +135,36 @@ enum Commands {
     GpuInfo,
     /// Launch the bilingual 100% GPU-rendered desktop Studio GUI.
     Gui,
+    /// Audit Tier 2 validation datasets (`validation/datasets/*.json`) and Tier 3 OpenFOAM availability.
+    ValidateTier2 {
+        /// Path to the `validation/` directory.
+        #[arg(long, default_value = "validation")]
+        validation_dir: PathBuf,
+        /// Execute De Vahl Davis (`Ra=1e3..1e6`) comparison against `docs/VV_PLAN.md` secondary values.
+        #[arg(long, default_value_t = false)]
+        run_dvd: bool,
+        /// De Vahl Davis mesh profile (`benchmark` uses stretched `64x64, beta=1.8` for `Ra>=1e5`; `uniform` strictly uses `--dvd-n`).
+        #[arg(long, default_value = "benchmark")]
+        dvd_profile: String,
+        /// Alias flag enabling stretched boundary-layer meshes for De Vahl Davis `Ra>=1e5`.
+        #[arg(long, default_value_t = false)]
+        dvd_stretched: bool,
+        /// Optional explicit mesh size `N` for De Vahl Davis (never silently overridden).
+        #[arg(long)]
+        dvd_n: Option<usize>,
+        /// Optional explicit tanh stretching factor `beta` (`0.0` = uniform).
+        #[arg(long)]
+        dvd_beta: Option<f64>,
+        /// Execute the turbulent flat-plate `k-omega SST` solver and compare `Cf_sim` against White/Schlichting and locked NASA TMR data (aligned at `Re_unit=5e6`).
+        #[arg(long, default_value_t = false)]
+        run_flatplate: bool,
+        /// Execute the Backward-Facing Step `k-omega SST` solver (`Re_H=36000`) and compare `xr/H` against locked Driver & Seegmiller raw experimental data (`6.2787`).
+        #[arg(long, default_value_t = false)]
+        run_bfs: bool,
+        /// Base grid parameter `N` for `--run-bfs`.
+        #[arg(long, default_value_t = 18)]
+        bfs_n: usize,
+    },
     /// Display engine version, Clean-Room license, and workspace module status.
     Version,
 }
@@ -224,7 +267,20 @@ fn main() -> ExitCode {
             backend,
             gpu_first,
             max_threads,
-        } => run_solve_case(case_file, out, log_every, backend, gpu_first, max_threads),
+            csv,
+            report_html,
+            lang,
+        } => run_solve_case(
+            case_file,
+            out,
+            log_every,
+            backend,
+            gpu_first,
+            max_threads,
+            csv,
+            report_html,
+            lang,
+        ),
         Commands::Gci {
             case,
             grids,
@@ -265,14 +321,35 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         }
+        Commands::ValidateTier2 {
+            validation_dir,
+            run_dvd,
+            dvd_profile,
+            dvd_stretched,
+            dvd_n,
+            dvd_beta,
+            run_flatplate,
+            run_bfs,
+            bfs_n,
+        } => validation_cmd::run_validate_tier2(
+            validation_dir,
+            run_dvd,
+            dvd_profile,
+            dvd_stretched,
+            dvd_n,
+            dvd_beta,
+            run_flatplate,
+            run_bfs,
+            bfs_n,
+        ),
         Commands::Version => {
             println!("ok-cfd {OK_VERSION}");
             println!("license: {OK_LICENSE} (Clean-Room)");
             println!("schema_version: {SCHEMA_VERSION}");
             println!(
-                "phase: 8 / v0.9.2 (OK Brand Icon, Persistent Windows Shortcut, GitHub Rebuild; builds on Phase 7 v0.9.1)"
+                "phase: 12 / v0.9.5-beta (Offline Student Workbench: Custom BC Editor, CSV+HTML Reports, Honest BFS O1/O2 Curves; builds on Phase 11 v1.0.0-rc1, Phase 10 v0.9.4-rc1, Phase 9 v0.9.3-rc1, Phase 8 v0.9.2, Phase 7 v0.9.1)"
             );
-            println!("release_target: v0.9.2 (internal crate version 0.1.0 kept for frozen Phase 0 contract)");
+            println!("release_target: v0.9.5-beta (internal crate version 0.1.0 kept for frozen Phase 0 contract)");
             println!("modules:");
             println!("  ok-core   : implemented (schema, sha256, gci 2D/3D)");
             println!(
@@ -332,6 +409,7 @@ fn run_gpu_info() -> ExitCode {
     }
 }
 
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 fn run_solve_case(
     case_file: PathBuf,
     out: PathBuf,
@@ -339,6 +417,9 @@ fn run_solve_case(
     backend_raw: String,
     gpu_first: bool,
     max_threads: Option<usize>,
+    csv_out: Option<PathBuf>,
+    report_html_out: Option<PathBuf>,
+    report_lang_raw: String,
 ) -> ExitCode {
     let t0 = Instant::now();
     let backend = match ComputeBackend::parse(&backend_raw) {
@@ -347,6 +428,10 @@ fn run_solve_case(
             eprintln!("FAILED: {err}");
             return ExitCode::FAILURE;
         }
+    };
+    let report_lang = match report_lang_raw.trim().to_ascii_lowercase().as_str() {
+        "fa" | "persian" | "rtl" => ReportLang::Fa,
+        _ => ReportLang::En,
     };
     let effective_threads = max_threads.or(if gpu_first { Some(2) } else { None });
     let (active_threads, thread_note) = configure_max_threads(effective_threads);
@@ -397,6 +482,21 @@ fn run_solve_case(
         gpu_first,
         max_threads: effective_threads,
     };
+    let mut history: Vec<ResidualPoint> = Vec::new();
+    let mut progress_cb = |p: SolveProgress| {
+        if report_html_out.is_some()
+            && (p.iter == 1 || p.iter % 5 == 0 || p.iter == cfg.max_iterations)
+        {
+            history.push(ResidualPoint {
+                iter: p.iter,
+                res_u: p.res_u,
+                res_v: p.res_v,
+                res_p: p.res_p,
+                res_t: p.res_t,
+                mass_imbalance: p.mass_imbalance,
+            });
+        }
+    };
     let (sol, report, p_iters, backend_used) = match SimpleSolver::solve_with_options(
         &mesh,
         &bcs,
@@ -404,7 +504,11 @@ fn run_solve_case(
         Preconditioner::Amg,
         backend_opts,
         None,
-        None,
+        if report_html_out.is_some() {
+            Some(&mut progress_cb)
+        } else {
+            None
+        },
         &spec.case_name,
         &digest,
     ) {
@@ -414,6 +518,20 @@ fn run_solve_case(
             return ExitCode::FAILURE;
         }
     };
+    if report_html_out.is_some()
+        && history
+            .last()
+            .is_none_or(|last| last.iter != report.iterations)
+    {
+        history.push(ResidualPoint {
+            iter: report.iterations,
+            res_u: report.res_u,
+            res_v: report.res_v,
+            res_p: report.res_p,
+            res_t: report.res_t,
+            mass_imbalance: report.mass_imbalance,
+        });
+    }
     println!("[backend] {backend_used} (pressure_iters={p_iters})");
 
     let mut fields: Vec<CellField<'_>> = vec![
@@ -440,7 +558,98 @@ fn run_solve_case(
         return ExitCode::FAILURE;
     }
 
+    if let Some(csv_path) = &csv_out {
+        match write_csv_with_profile(
+            &mesh,
+            &sol.velocity.x,
+            &sol.velocity.y,
+            &sol.pressure.values,
+            sol.temperature.as_ref().map(|t| t.values.as_slice()),
+            csv_path,
+        ) {
+            Ok((main_p, prof_p)) => {
+                println!("exported_csv: {}", main_p.display());
+                println!("exported_csv_profile: {}", prof_p.display());
+            }
+            Err(err) => {
+                eprintln!("FAILED: CSV export error: {err}");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
+
     let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    if let Some(html_path) = &report_html_out {
+        let q = mesh.inspect_quality();
+        let max_u = sol
+            .velocity
+            .x
+            .iter()
+            .zip(sol.velocity.y.iter())
+            .map(|(&u, &v)| (u * u + v * v).sqrt())
+            .fold(0.0_f64, f64::max);
+        let bc_lines: Vec<String> = spec
+            .boundaries
+            .iter()
+            .map(|b| format!("{} -> {:?}", b.patch_name, b.kind))
+            .collect();
+        let fluid_summary = format!(
+            "rho={} kg/m^3, mu={} Pa.s, cp={} J/(kg.K), k={} W/(m.K)",
+            spec.fluid.density_kg_m3,
+            spec.fluid.dynamic_viscosity_pa_s,
+            spec.fluid.specific_heat_j_kg_k,
+            spec.fluid.thermal_conductivity_w_m_k
+        );
+        let report_data = HtmlReportData {
+            lang: report_lang,
+            release_label: "v0.9.5-beta".to_owned(),
+            internal_version: OK_VERSION.to_owned(),
+            title: format!("CFD Report: {}", spec.case_name),
+            case_name: spec.case_name.clone(),
+            case_source: format!("{} (mesh: {})", case_file.display(), mesh_path.display()),
+            case_sha256: digest.clone(),
+            backend_used: backend_used.clone(),
+            fluid_summary,
+            bc_lines,
+            mesh_n_cells: mesh.n_cells,
+            mesh_n_nodes: mesh.n_nodes(),
+            mesh_n_internal_faces: mesh.n_internal_faces,
+            mesh_n_boundary_faces: mesh.n_boundary_faces,
+            mesh_quality_status: q.status.as_str().to_owned(),
+            mesh_max_non_orth_deg: q.max_non_orthogonality_deg,
+            mesh_max_skewness: q.max_skewness,
+            mesh_max_aspect_ratio: q.max_aspect_ratio,
+            mesh_gauss_closure_err: q.max_gauss_closure_error,
+            iterations: report.iterations,
+            elapsed_ms,
+            termination: format!("{:?}", report.termination),
+            verification: format!("{:?}", report.verdict.verification),
+            validation: format!("{:?}", report.verdict.validation),
+            res_u: report.res_u,
+            res_v: report.res_v,
+            res_p: report.res_p,
+            res_t: sol.temperature.as_ref().map(|_| report.res_t),
+            tol_requested: cfg.residual_tolerance,
+            tol_effective: cfg.residual_tolerance,
+            mass_imbalance: report.mass_imbalance,
+            max_u,
+            qoi_summary: format!("cells={} max_u={max_u:.5}", mesh.n_cells),
+            y_plus_min: None,
+            y_plus_max: None,
+            nu_value: None,
+            xr_over_h: None,
+            history,
+            gci: None,
+        };
+        match write_offline_html_report(&report_data, html_path) {
+            Ok(p) => println!("exported_html_report: {}", p.display()),
+            Err(err) => {
+                eprintln!("FAILED: HTML report export error: {err}");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
+
     println!("case_name: {}", spec.case_name);
     println!("sha256: {digest}");
     println!("mesh: {}", mesh_path.display());

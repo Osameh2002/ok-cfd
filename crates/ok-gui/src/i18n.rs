@@ -48,20 +48,42 @@ impl Lang {
         }
     }
 
-    /// Localized label for solver termination status.
+    /// Unshaped English label for solver termination status.
+    #[must_use]
+    pub fn termination_raw_en(raw: &str) -> &str {
+        match raw {
+            "NotRun" => "NotRun",
+            "Running" => "Running",
+            "Converged" => "Converged",
+            "Stopped" => "Stopped",
+            "MaxIterationsReached" => "MaxIters",
+            "NumericalFailure" => "NumericalFailure",
+            "Diverged" => "Diverged",
+            "MeshLoaded" => "MeshLoaded",
+            other => other,
+        }
+    }
+
+    /// Unshaped logical Persian label for solver termination status (never pre-shaped).
+    #[must_use]
+    pub fn termination_raw_fa(raw: &str) -> &str {
+        match raw {
+            "NotRun" => "اجرا نشده",
+            "Running" => "در حال اجرا",
+            "Converged" => "همگرا شده",
+            "Stopped" => "متوقف شده",
+            "MaxIterationsReached" => "سقف تکرار",
+            "NumericalFailure" => "خطای عددی",
+            "Diverged" => "واگرا شده",
+            "MeshLoaded" => "مش بارگذاری شد",
+            other => other,
+        }
+    }
+
+    /// Localized label for solver termination status (shapes Persian exactly once).
     #[must_use]
     pub fn termination_label(self, raw: &str) -> String {
-        match raw {
-            "NotRun" => self.t("NotRun", "اجرا نشده"),
-            "Running" => self.t("Running", "در حال اجرا"),
-            "Converged" => self.t("Converged", "همگرا شده"),
-            "Stopped" => self.t("Stopped", "متوقف شده"),
-            "MaxIterationsReached" => self.t("MaxIters", "سقف تکرار"),
-            "NumericalFailure" => self.t("NumericalFailure", "خطای عددی"),
-            "Diverged" => self.t("Diverged", "واگرا شده"),
-            "MeshLoaded" => self.t("MeshLoaded", "مش بارگذاری شد"),
-            other => other.to_owned(),
-        }
+        self.t(Self::termination_raw_en(raw), Self::termination_raw_fa(raw))
     }
 
     /// Localized label for verification / validation status badges.

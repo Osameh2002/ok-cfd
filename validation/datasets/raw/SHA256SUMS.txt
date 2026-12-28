@@ -1,0 +1,10 @@
+# Retrieved from public TMBWG / NASA Langley Turbulence Modeling Resource (U.S. Gov public domain / open archive)
+# Retrieval date: 2026-12-28 14:51:09 +03:30
+cd9b6434b7956bc58e859de6af654cd7f891e25303babf1dd8633d6c58f74276  Backstep_validation__cf.exp.dat  592B  https://tmbwg.github.io/turbmodels/Backstep_validation/cf.exp.dat
+2b3ec9f8d8025b958d6ddcf6767daaf3c93083d45ef350a8cf9c4b46f93a882a  Backstep_validation__cp.expnew.dat  2087B  https://tmbwg.github.io/turbmodels/Backstep_validation/cp.expnew.dat
+a56bd2d16818456af015b13839f0a991b4b85bfa6c18242e7c331a2c7a4d40e8  FlatPlate__SST__cf_plate_sstv.dat  32816B  https://tmbwg.github.io/turbmodels/FlatPlate/SST/cf_plate_sstv.dat
+4a5bf0bcd8a3888bd313d67fd4a78f5cbde826fa0b00c62ac68d342197a534b2  FlatPlate__SST__flatplate_u+y+_sstv.dat  23881B  https://tmbwg.github.io/turbmodels/FlatPlate/SST/flatplate_u+y+_sstv.dat
+97d01033550468819a0f081fee37fc1836ff12a4ad8318f0a80cdc847625a8e2  FlatPlate_validation__cf_as_function_of_x.dat  183312B  https://tmbwg.github.io/turbmodels/FlatPlate_validation/cf_as_function_of_x.dat
+65bbdbae974af5297db4387d67f2f9ac8d3c46750815d684e108a52e850647b9  FlatPlate_validation__cf_incomp_results_sstv.dat  986B  https://tmbwg.github.io/turbmodels/FlatPlate_validation/cf_incomp_results_sstv.dat
+bafbaf7fa7969a945a5ad0935ca90c320ab72f14ba5a08474abffa61356bba2d  FlatPlate_validation__cf_K-S.dat  4224B  https://tmbwg.github.io/turbmodels/FlatPlate_validation/cf_K-S.dat
+314dc0b5e4aa666ee88ac507eeda8cbeaacc1279057d10430748231264277bcb  FlatPlate_validation__u+y+.dat  137104B  https://tmbwg.github.io/turbmodels/FlatPlate_validation/u+y+.dat

@@ -1,0 +1,17 @@
+{
+  "name": "Lid-Driven Cavity (Ghia, Ghia & Shin 1982)",
+  "reference_citation": "Ghia, U., Ghia, K. N., & Shin, C. T. (1982). High-Re solutions for incompressible flow using the Navier-Stokes equations and a multigrid method. Journal of Computational Physics, 48(3), 387-411.",
+  "doi_or_url": "https://doi.org/10.1016/0021-9991(82)90058-4",
+  "source_status": "PENDING_PRIMARY_SOURCE",
+  "source_file": null,
+  "sha256": null,
+  "re_or_ra": {
+    "kind": "Re",
+    "values": [100.0, 400.0, 1000.0]
+  },
+  "quantities": ["u_centerline_vs_y", "v_centerline_vs_x"],
+  "license_note": "Copyrighted Elsevier JCP (1982) paper. Do not redistribute scanned PDF. Transcribe exact centerline tables directly from primary source with page/table provenance and SHA256 before changing source_status to LOCKED_PRIMARY.",
+  "notes": "No primary raw table is currently stored on E:\\ok-cfd. Profiles array intentionally left empty to prevent memorized/fabricated values.",
+  "scalar_refs": [],
+  "profiles": []
+}
