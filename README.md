@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/release-v1.0.0--rc2-0EA5E9?style=flat-square" alt="Release v1.0.0-rc2" />
+  <img src="https://img.shields.io/badge/release-v1.0.0--rc3-0EA5E9?style=flat-square" alt="Release v1.0.0-rc3" />
   <img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-22C55E?style=flat-square" alt="License MIT OR Apache-2.0" />
   <img src="https://img.shields.io/badge/offline-100%25%20%7C%20~9%20MB%20ZIP-0284C7?style=flat-square" alt="100% Offline ~9 MB ZIP" />
   <img src="https://img.shields.io/badge/Rust-x86__64--pc--windows--gnu-F97316?style=flat-square&logo=rust&logoColor=white" alt="Rust" />
@@ -11,13 +11,13 @@
   <img src="https://img.shields.io/badge/Tier%202%20Validation-Partial%20%28BFS%20OutOfTolerance%29-D97706?style=flat-square" alt="Tier 2 Validation: Partial" />
 </p>
 
-**OK (`ok-cfd` `v1.0.0-rc2` — Student Edition)** is a **100% offline, ~9 MB self-contained ZIP, Clean-Room, single-binary** CAD/CFD workbench written in **Rust** (`f64` conservation core), dual-licensed under **`MIT OR Apache-2.0`**. Built so mechanical engineering students and researchers—especially on slow or restricted internet connections and everyday laptops—can solve real fluid mechanics and heat transfer coursework (*White / Incropera / Çengel*) inside a familiar **SolidWorks / AutoCAD-style interface** (5-step Ribbon, left FeatureManager Model Tree, interactive CAD viewport with zoom/pan/fit/probe/boundary-picking/mesh-quality heatmap/RK2 streamlines/discrete contour bands/cut-line rake, parametric sweep drawer, and dual `CAD Dark` / `Engineering Light` themes) without downloading gigabytes of proprietary or cracked software. Every release ZIP now ships **self-contained** with `ok-cfd.exe`, `docs/VV_PLAN.md`, **`FULL_PACKAGE_SHA256.txt`**, **6 solved `.okproj` v1 offline labs (`SHA256`-checked)**, **printable Persian/English HTML handbooks**, **starter templates**, and **locked NASA TMR / TMBWG raw `.dat` reference files**—so extracting into any folder works immediately with **zero `FILE_MISSING`** and no Git repository.
+**OK (`ok-cfd` `v1.0.0-rc3` — Student Edition)** is a **100% offline, ~9 MB self-contained ZIP, Clean-Room, single-binary** CAD/CFD workbench written in **Rust** (`f64` conservation core), dual-licensed under **`MIT OR Apache-2.0`**. Built so mechanical engineering students and researchers—especially on slow or restricted internet connections and everyday laptops—can solve real fluid mechanics, heat transfer, and aerodynamics coursework (*White / Incropera / Çengel / Anderson*) inside a familiar **SolidWorks / AutoCAD-style interface** (5-step Ribbon, left FeatureManager Model Tree, interactive CAD viewport with zoom/pan/fit/probe/boundary-picking/mesh-quality heatmap/RK2 streamlines/discrete contour bands/cut-line rake, parametric sweep drawer, **NACA 4-Digit `C-grid` Airfoil polar module**, and dual `CAD Dark` / `Engineering Light` themes) without downloading gigabytes of proprietary or cracked software. Every release ZIP now ships **self-contained** with `ok-cfd.exe`, `docs/VV_PLAN.md`, **`FULL_PACKAGE_SHA256.txt`**, **`examples/airfoil/`**, **6 solved `.okproj` v1 offline labs (`SHA256`-checked)**, **printable Persian/English HTML handbooks**, **starter templates**, and **locked NASA TMR / TMBWG raw `.dat` reference files**—so extracting into any folder works immediately with **zero `FILE_MISSING`** and no Git repository.
 
-> **Honest Scope (`v1.0.0-rc2` — Student Edition):** *Educational / Student CFD Workbench (`2D Planar`, `2D Axisymmetric`, basic `3D` hexahedral laminar/steady, `Boussinesq`, `k-ω SST`, transient `PIMPLE/BDF2`). **NOT** certified for safety-critical or industrial multi-physics design.*
+> **Honest Scope (`v1.0.0-rc3` — Student Edition):** *Educational / Student CFD Workbench (`2D Planar`, `2D Axisymmetric`, basic `3D` hexahedral laminar/steady, `Boussinesq`, `k-ω SST`, transient `PIMPLE/BDF2`, `NACA 4-Digit C-grid`). **NOT** certified for safety-critical or industrial multi-physics design.*
 >
-> **Release Versioning Note (`v1.0.0-rc2` / `internal binary version 0.1.0`):** The internal Cargo/CLI binary version string intentionally remains **`0.1.0`** to preserve the frozen Phase 0 contract test (`tests/frozen/phase0_contract.rs` asserts `ok-cfd 0.1.0`). CLI metadata reports `release_target: v1.0.0-rc2` (preserving `v0.9.1` in the `phase:` lineage string for compatibility with `phase7_unified_ai_contract.rs`).
+> **Release Versioning Note (`v1.0.0-rc3` / `internal binary version 0.1.0`):** The internal Cargo/CLI binary version string intentionally remains **`0.1.0`** to preserve the frozen Phase 0 contract test (`tests/frozen/phase0_contract.rs` asserts `ok-cfd 0.1.0`). CLI metadata reports `release_target: v1.0.0-rc3` (preserving `v0.9.1` in the `phase:` lineage string for compatibility with `phase7_unified_ai_contract.rs`).
 >
-> **One Self-Contained Download (`ok-cfd-v1.0.0-rc2-windows-x64.zip`, ~9 MB):** Bundles **CPU (`f64`, `AMG`, `rayon`) + GPU (`wgpu` Vulkan/DX12) + SolidWorks/AutoCAD-Style Bilingual Desktop CFD Workbench (`OK` emblem) + CLI + MCP + `docs/` + `examples/` + `validation/`**:
+> **One Self-Contained Download (`ok-cfd-v1.0.0-rc3-windows-x64.zip`, ~9 MB):** Bundles **CPU (`f64`, `AMG`, `rayon`) + GPU (`wgpu` Vulkan/DX12) + SolidWorks/AutoCAD-Style Bilingual Desktop CFD Workbench (`OK` emblem) + CLI + MCP + `docs/` + `examples/` + `validation/`**:
 > - **Double-click (no arguments) or `OK CFD.lnk`:** detaches its own empty console (`FreeConsole`) and opens the **Offline Student CFD Workbench** GUI with the custom **Vortex & Streamlines `OK` icon**.
 > - **With subcommands (`run`, `gci`, `validate-tier2`, `mcp`, `validate`, `inspect-mesh`, `export-vtu`, `gpu-info`, `version`, `--smoke-test`):** stays natively on the Windows console subsystem for reliable `stdio` MCP pipes and PowerShell/CMD capture.
 > - **Smart Backend Routing:** In `--backend auto` (with or without `--gpu-first`), meshes with `n_cells < 50_000` run on fast **`CPU (f64, AMG)`**; meshes with `n_cells >= 50_000` route to **`GPU-Resident Jacobi-PCG` (`f32` VRAM + `f64` refinement)**. Pass `--backend gpu` to force GPU on any mesh. All CPU paths and GPU fallbacks default to **`AMG`**.
@@ -69,9 +69,25 @@
 | `crates/ok-gui` | Unified `eframe`/`egui 0.31.1` + `wgpu 24.0.5` modular SolidWorks/AutoCAD-style CFD Workbench (`ui/{theme,ribbon,model_tree,status_bar,viewport_panel,charts,drawers}.rs`, extracted **`worker_parametric.rs`**, dual `CAD Dark` / `Engineering Light` themes with WCAG `>= 7:1` contrast, 24 Clean-Room `egui::Painter` vector icons, 5-step Ribbon with **`2D Planar` / `2D Axisymmetric`** switch & **`Pipe (Hagen-Poiseuille)`** preset, fixed-`LEFT` FeatureManager Model Tree, interactive CAD viewport, `Advanced Settings`, `Geometry Builder`, `Vortex Shedding`, `Custom BC Editor` with **`Axis`**, `XY Plots`, CSV/HTML/VTU/PVD export, `V&V Matrix`, `Smart Advisor`, `AI & Agents` Hub) | Implemented |
 | `crates/ok-cli` | Unified `ok-cfd.exe` (`gui` on double-click via `FreeConsole`, `validate`, `validate-tier2`, `inspect-mesh`, `export-vtu`, `run --csv --report-html --lang`, `gci`, `mcp`, `gpu-info`, `version`, `--smoke-test`) + `windres` PE icon embedding | Implemented |
 
-## What's New (`v0.9.5-beta` → `v1.0.0-rc2`)
+## What's New (`v0.9.5-beta` → `v1.0.0-rc3`)
 
-### New in `v1.0.0-rc2` (Phase 19 — Standalone `VV_PLAN` Fix, Fluent-Grade Post-Processing & Parametric Sweep)
+### New in `v1.0.0-rc3` (Phase 20 — `NACA 4-Digit` `C-grid` Airfoil Module, Wind-Axis Polar & Audit Closures)
+- **Seamless `NACA 4-Digit` `C-grid` Mesher (`crates/ok-mesh/src/airfoil.rs`):** Supports any valid `MPTT` code (`0012`, `2412`, `4412`, etc.) with exact closed trailing-edge thickness (`-0.1036·s⁴`), blended cosine+linear chord clustering, wake-slit shared vertex IDs (ordinary internal FVM faces — zero cyclic BCs!), `R_far = 10c`, `L_wake = 12c`, `β = 4.5` default, Gauss closure **`8.88e-16`**, `max_sk = 0.37..0.39`.
+- **Wind-Axis Aerodynamics Analyzer (`crates/ok-solver/src/aerodynamics.rs`):** Exact pressure + viscous decomposition projected onto wind axes at `α`: `Cl`, `Cd = Cd_p + Cd_v`, `L/D`, quarter-chord pitching moment **`Cm,c/4`** (nose-up positive), and sorted upper/lower **`Cp(x/c)`** + **`Cf(x/c)`** distributions (zero impact on legacy bluff-body `phase14`/`phase16` force integration).
+- **CLI `ok-cfd airfoil` + `examples/airfoil/` + GUI Drawer (`ui/airfoil_panel.rs`):** Supports both `Laminar` and `k-ω SST` (`O2(Venkatakrishnan)`), single `α` or `--polar -4,0,2,4,6` (negative angles via `allow_hyphen_values`), exporting `airfoil_polar.csv`, `airfoil_cp.csv`, and 100% offline FA/EN HTML reports with inline `-Cp(x/c)`, `Cl(α)`, `Cd(α)`, `L/D(α)` `<svg>` charts (`SecondaryTheory`, zero `http://`/`https://`, no `xmlns`).
+- **Live Laminar Verification (`Re = 500`, `36×20×14` `C-grid`, `SecondaryTheory`):**
+
+| Airfoil | `α [deg]` | `iters` / `conv` / `mass` | `Cl` | `Cd` (`Cd_p` / `Cd_v`) | `Cm,c/4` | `L/D` |
+| --- | ---: | --- | ---: | --- | ---: | ---: |
+| `NACA 0012` | `0.0°` | `329` / `true` / `2.88e-13` | **`0.00000`** | `0.20717` (`0.07019` / `0.13698`) | **`0.00000`** | `0.000` |
+| `NACA 0012` | `+4.0°` | `355` / `true` / `8.28e-14` | **`+0.23090`** | `0.21957` (`0.08583` / `0.13375`) | `-0.00273` | `+1.052` |
+| `NACA 0012` | `-4.0°` | `352` / `true` / `5.34e-14` | **`-0.23091`** | `0.21957` (`0.08583` / `0.13375`) | `+0.00273` | `-1.052` |
+| `NACA 2412` | `0.0°` | `333` / `true` / `8.12e-14` | **`+0.06217`** | `0.21003` (`0.07344` / `0.13659`) | **`-0.02379`** | `+0.296` |
+
+  *(Anti-symmetry error `0.001%` on `Cl`, `0.000%` on `Cd`; monotonic lift slope `dCl/dα = 3.1914 rad⁻¹` vs inviscid thin-airfoil `2π = 6.2832` — `SecondaryTheory`, zero fabricated wind-tunnel data.)*
+- **Phase 19 Audit Closures & `app.rs` Ceiling:** Kept **`app.rs` at `97,011` bytes** (below `97,963 B` ceiling) by moving `format_iter_label`/`format_finished_status`/`format_tol_label` to `status_bar.rs` with `pub use` re-exports. Verified raw `sweep_summary.csv` linear scaling on `Poiseuille` (`u_in = 0.5/1.0/2.0` → `dP = 5.97/12.09/24.82`, `f = 9.55/4.84/2.48 ≈ 96/Re_Dh`).
+
+### Previous Milestone (`v1.0.0-rc2` Phase 19 — Standalone `VV_PLAN` Fix, Fluent-Grade Post-Processing & Parametric Sweep)
 - **Zero `FILE_MISSING` Standalone Package + `FULL_PACKAGE_SHA256.txt`:** `scripts/deploy_current.ps1` now bundles `docs/VV_PLAN.md` into `dist\v1.0.0-rc2\docs\`, `dist\current\docs\`, and the release ZIP so standalone `validate-tier2` reports **`sha256=MATCH`** on `De Vahl Davis` and both `LOCKED_PRIMARY` datasets (**zero `FILE_MISSING`**). Alongside the 6-line root `SHA256SUMS.txt`, **`FULL_PACKAGE_SHA256.txt`** records the `SHA256` digest of every single file inside the package.
 - **Professional Post-Processing (`crates/ok-gui/src/postproc.rs`, zero new deps):**
   - **RK2 (Midpoint) `Streamlines`** with fast spatial grid lookup, inlet-perpendicular + interior recirculation/wake seeding (revealing cavities and BFS eddies), and theme-aware rendering (`CAD Dark` / `Engineering Light`).
@@ -234,12 +250,16 @@ See [assets/screenshots/README.md](assets/screenshots/README.md) for placing ver
 ## Roadmap
 - **Future Validation:** Log-law turbulent channel inlet matching Driver & Seegmiller's measured upstream boundary layer (current `O2(Venkat)+DevIn` converges cleanly to `conv=true` with `xr/H err=0.94%`, while `Cf/Cp L2_rel` remain `17.65%/35.44%`), wider unconfined domain study for `St` vs `D/H=12.5%` blockage, and primary-source acquisition for Ghia (1982).
 
-## Quick Start (`dist/v1.0.0-rc2/` & `dist/current/`)
+## Quick Start (`dist/v1.0.0-rc3/` & `dist/current/`)
 
 ```powershell
 # Double-click OK CFD.lnk (or dist\current\ok-cfd.exe) to open the Offline Student Workbench, OR:
 .\dist\current\ok-cfd.exe gui
 .\dist\current\ok-cfd.exe --smoke-test
+
+# NACA 4-Digit C-grid airfoil polar sweep (CSV + offline FA/EN HTML with -Cp(x/c), Cl, Cd, L/D SVG)
+.\dist\current\ok-cfd.exe airfoil --naca 0012 --polar -4,0,2,4,6 --re 500 --model laminar --out-dir tmp\airfoil_0012
+.\dist\current\ok-cfd.exe airfoil --naca 2412 --aoa 4 --re 5e5 --model sst --out-dir tmp\airfoil_2412
 
 # Parametric sweep (writes sweep_summary.csv + offline sweep_report_{fa,en}.html with inline SVG)
 .\dist\current\ok-cfd.exe sweep --case poiseuille --param n --values 12,16,20 --out-dir tmp\sweep_pois
@@ -256,14 +276,19 @@ See [assets/screenshots/README.md](assets/screenshots/README.md) for placing ver
 .\dist\current\ok-cfd.exe validate-tier2 --run-dvd --dvd-profile benchmark --run-flatplate --run-bfs
 
 # Sync dist\current\, self-contained student ZIP (includes docs/, examples/, validation/, FULL_PACKAGE_SHA256.txt), and shortcuts
-.\scripts\deploy_current.ps1 -VersionDir "dist\v1.0.0-rc2" -ReleaseLabel "v1.0.0-rc2" -StageFromTarget -CreateZip
+.\scripts\deploy_current.ps1 -VersionDir "dist\v1.0.0-rc3" -ReleaseLabel "v1.0.0-rc3" -StageFromTarget -CreateZip
 
 # Start sandboxed MCP stdio server (exactly 7 tools)
 .\dist\current\ok-cfd.exe mcp --workspace-root .\ok-cfd-workspace
 ```
 
-## خلاصهٔ فارسی (`OK / ok-cfd` — نسخهٔ `v1.0.0-rc2` Student Edition)
-- **آپدیت فاز ۱۹ (`v1.0.0-rc2` — ۱ از ۸ فاز آفلاین تا انتشار GitHub):** کاملاً آفلاین، `~9 MB`، `MIT OR Apache-2.0`، `Cargo.lock` بدون تغییر (`0` بایت)، `COPYLEFT_HITS=0`، `TOKIO_HITS=0`، نسخهٔ داخلی باینری `0.1.0` و دقیقاً `7` ابزار `MCP`. *(هیچ `git push` انجام نمی‌شود؛ پس از هر QA سبز فقط یک `git commit` محلی امن ثبت می‌شود.)*
+## خلاصهٔ فارسی (`OK / ok-cfd` — نسخهٔ `v1.0.0-rc3` Student Edition)
+- **آپدیت فاز ۲۰ (`v1.0.0-rc3` — ۲ از ۸ فاز آفلاین تا انتشار GitHub):** کاملاً آفلاین، `~9 MB`، `MIT OR Apache-2.0`، `Cargo.lock` بدون تغییر (`0` بایت)، `COPYLEFT_HITS=0`، `TOKIO_HITS=0`، نسخهٔ داخلی باینری `0.1.0` و دقیقاً `7` ابزار `MCP`. *(صفر `git push`؛ پس از هر QA سبز یک `git commit` محلی امن ثبت می‌شود.)*
+- **تغییرات فاز ۲۰ (`v1.0.0-rc3`):**
+  - **ماژول ایرفویل `NACA 4-Digit` با مش `C-grid` ([airfoil.rs](crates/ok-mesh/src/airfoil.rs)):** تولید مش بدون درز با اتصال مستقیم گره‌های خط wake (بدون نیاز به cyclic BC)، بستار گوس `8.88e-16` و `max_sk = 0.37..0.39`.
+  - **تحلیلگر محور باد + `CLI` و `GUI`:** محاسبهٔ `Cl`، `Cd = Cd_p + Cd_v`، `L/D`، `Cm,c/4` (دماغه-بالا مثبت) و `Cp/Cf(x/c)`؛ دستور `ok-cfd airfoil --polar`، پوشهٔ نمونهٔ `examples/airfoil/` (بدون دست‌زدن به `examples/lab_manual/`)، کشوی `ایرفویل NACA` در GUI و گزارش‌های HTML آفلاین با `<svg>` (`-Cp(x/c)` و پلار، `SecondaryTheory`).
+  - **نتایج واقعی `Re = 500`:** `NACA 0012` در `0°` (`Cl = 0.00000`، `Cd = 0.20717`، `Cm = 0.00000`)، پاد-تقارن `±4°` با خطای **`0.001%`** روی `Cl` و **`0.000%`** روی `Cd`، اثر انحنای `NACA 2412` (`Cl(0°) = +0.06217`، `Cm,c/4 = -0.02379`).
+  - **کنترل حجم `app.rs`:** `97,011` بایت (زیر سقف `97,963` بایت).
 - **تغییرات فاز ۱۹ (`v1.0.0-rc2`):**
   - **رفع `FILE_MISSING` روی `De Vahl Davis` و افزودن `FULL_PACKAGE_SHA256.txt`:** فایل `docs/VV_PLAN.md` به بسته/ZIP اضافه شد تا `validate-tier2` مستقل روی هر `6` ردیف صفر `FILE_MISSING` و `3` ردیف `sha256=MATCH` بدهد؛ علاوه بر `SHA256SUMS.txt` شش‌خطی ریشه، هش تک‌تک فایل‌های بسته در `FULL_PACKAGE_SHA256.txt` ثبت می‌شود.
   - **پس‌پردازش مهندسی (`crates/ok-gui/src/postproc.rs`):** خطوط جریان **RK2 (Midpoint)** با بذردهی هوشمند (نمایش گردابه‌های حفره و پشت پلهٔ `BFS`)، **کانتور گسسته / ایزوباند (`8` / `12` / `16` سطح با خطوط مرز)**، دو میدان مشتق‌شدهٔ **چرخندگی `ω_z`** و **فشار دینامیکی `q`** در بوم و Live Probe، و ابزار **`برش خطی / Cut-Line Rake`** (`10..=200` نقطه، نمایش روی بوم و `XY Plots` + خروجی CSV و HTML `<svg>` آفلاین).

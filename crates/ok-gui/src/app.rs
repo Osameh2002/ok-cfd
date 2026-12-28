@@ -35,6 +35,7 @@ use crate::project_bridge::{
     build_okproj_from_gui, lab_okproj_path, preset_id_to_case_choice, project_bcs_to_custom,
     str_to_backend, str_to_precond, BUILTIN_LABS,
 };
+use crate::ui::airfoil_panel::{draw_airfoil_drawer, AirfoilDrawerState};
 use crate::ui::charts::{draw_charts_panel, BottomChartTab};
 use crate::ui::drawers::{
     draw_ai_hub_drawer, draw_custom_bc_card, draw_geometry_builder_card, draw_lab_manual_drawer,
@@ -65,10 +66,11 @@ use crate::worker::{
 pub(crate) use crate::smoke::install_fonts;
 pub use crate::smoke::{load_window_icon, run_smoke_test};
 pub use crate::ui::drawers::format_vv_tier3_footer;
+pub use crate::ui::status_bar::{format_finished_status, format_iter_label, format_tol_label};
 pub use crate::ui::viewport_panel::format_stale_contour_banner;
 
 /// Official release label displayed in UI chrome and exported offline HTML reports.
-pub const RELEASE_LABEL: &str = "v1.0.0-rc2";
+pub const RELEASE_LABEL: &str = "v1.0.0-rc3";
 
 #[derive(Debug, Clone)]
 enum StatusState {
@@ -86,45 +88,6 @@ enum StatusState {
     },
     /// Always unshaped logical text — `status_text()` calls `shape_rtl` at most once.
     Message(String),
-}
-
-/// Format the live iteration counter shown in the top bar, status line, and stale-contour banner.
-#[must_use]
-pub fn format_iter_label(cur_iter: usize, max_iters: usize) -> String {
-    format!("iter {cur_iter} / {max_iters}")
-}
-
-/// Format the completed solve status line (shapes Persian **exactly once**, preventing double-shaping).
-#[must_use]
-pub fn format_finished_status(
-    lang: Lang,
-    termination_raw: &str,
-    iterations: usize,
-    elapsed_ms: f64,
-) -> String {
-    let en = format!(
-        "{} | {} iters | {:.1} ms",
-        Lang::termination_raw_en(termination_raw),
-        iterations,
-        elapsed_ms
-    );
-    let fa = format!(
-        "{} | {} تکرار | {:.1} ms",
-        Lang::termination_raw_fa(termination_raw),
-        iterations,
-        elapsed_ms
-    );
-    lang.t(&en, &fa)
-}
-
-/// Format requested vs effective tolerance so `Converged` never contradicts the slider value.
-#[must_use]
-pub fn format_tol_label(tol_req: f64, tol_eff: f64) -> String {
-    if (tol_req - tol_eff).abs() <= 1e-12 * tol_req.abs().max(1.0) {
-        format!("tol={tol_eff:.1e}")
-    } else {
-        format!("tol_req={tol_req:.1e} tol_eff={tol_eff:.1e}")
-    }
 }
 
 /// Build an instant wireframe preview snapshot for built-in presets (enabling CAD inspection
@@ -279,6 +242,7 @@ pub struct OkGuiApp {
     vv_entries: Vec<VvDatasetRow>,
     labs_drawer_open: bool,
     sweep: SweepDrawerState,
+    airfoil: AirfoilDrawerState,
     ai_hub_open: bool,
     ai_tab: AiTab,
     mcp_workspace_root: String,
@@ -393,6 +357,7 @@ impl OkGuiApp {
             vv_entries: Vec::new(),
             labs_drawer_open: false,
             sweep: SweepDrawerState::default(),
+            airfoil: AirfoilDrawerState::default(),
             ai_hub_open: false,
             ai_tab: AiTab::McpConnect,
             mcp_workspace_root: default_ws,
@@ -1863,6 +1828,7 @@ impl OkGuiApp {
                 self.labs_drawer_open = !self.labs_drawer_open;
             }
             RibbonAction::ToggleSweepDrawer => self.sweep.open = !self.sweep.open,
+            RibbonAction::ToggleAirfoilDrawer => self.airfoil.open = !self.airfoil.open,
             RibbonAction::ToggleAiHub => self.ai_hub_open = !self.ai_hub_open,
             RibbonAction::ToggleTheme => {
                 self.theme.toggle();
@@ -1964,6 +1930,12 @@ impl eframe::App for OkGuiApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_workers(ctx);
         self.sweep.poll(ctx);
+        if let Some(af_snap) = self.airfoil.poll(ctx) {
+            self.snapshot = Some(af_snap);
+            self.viewport.is_preview_only = false;
+            self.viewport.invalidate_texture();
+            self.viewport.request_fit();
+        }
         self.handle_shortcuts(ctx);
         self.sync_window_title(ctx);
         let l = self.lang;
@@ -2018,6 +1990,7 @@ impl eframe::App for OkGuiApp {
                 vv_open: self.vv_drawer_open,
                 labs_open: self.labs_drawer_open,
                 sweep_open: self.sweep.open,
+                airfoil_open: self.airfoil.open,
                 ai_open: self.ai_hub_open,
                 is_dirty: self.project_dirty,
                 transient_selected: self.transient_selected,
@@ -2320,6 +2293,14 @@ impl eframe::App for OkGuiApp {
             &self.mcp_workspace_root,
             RELEASE_LABEL,
         );
+        draw_airfoil_drawer(
+            ctx,
+            l,
+            &pal,
+            &mut self.airfoil,
+            &self.mcp_workspace_root,
+            RELEASE_LABEL,
+        );
         if self.ai_hub_open {
             let ai_act = draw_ai_hub_drawer(
                 ctx,
@@ -2383,26 +2364,4 @@ pub fn run_gui() -> Result<(), String> {
         Box::new(|cc| Ok(Box::new(OkGuiApp::new(cc)))),
     )
     .map_err(|e| format!("GUI failed: {e}"))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::load_window_icon;
-
-    #[test]
-    fn embedded_window_icon_has_expected_rgba_geometry() {
-        let icon = load_window_icon().expect("icon loads");
-        assert_eq!(icon.width, 64);
-        assert_eq!(icon.height, 64);
-        assert_eq!(icon.rgba.len(), 64 * 64 * 4);
-        assert_eq!(
-            icon.rgba[3], 0,
-            "top-left corner pixel should be transparent"
-        );
-        let mid_idx = (32 * 64 + 32) * 4;
-        assert!(
-            icon.rgba[mid_idx + 3] > 200,
-            "center pixel should be opaque"
-        );
-    }
 }

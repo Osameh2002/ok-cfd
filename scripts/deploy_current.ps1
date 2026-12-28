@@ -64,6 +64,7 @@ function Sync-BundledAssets {
     )
     $AssetGroups = @(
         @{ Rel = "docs";                       Patterns = @("VV_PLAN.md") },
+        @{ Rel = "examples\airfoil";           Patterns = @("*.json", "README.md") },
         @{ Rel = "examples\lab_manual";        Patterns = @("*.okproj", "lab_handbook_fa.html", "lab_handbook_en.html") },
         @{ Rel = "examples\student_templates"; Patterns = @("*.json", "*.geo", "README.md") },
         @{ Rel = "validation";                 Patterns = @("README.md", "schema.json") },

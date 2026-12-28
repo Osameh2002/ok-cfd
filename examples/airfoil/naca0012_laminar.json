@@ -1,0 +1,11 @@
+{
+  "naca_code": "0012",
+  "model": "laminar",
+  "re": 500.0,
+  "polar_deg": [-4.0, 0.0, 2.0, 4.0, 6.0],
+  "n_chord": 40,
+  "n_normal": 22,
+  "n_wake": 16,
+  "stretch_beta": 4.5,
+  "note": "Symmetric airfoil starter (SecondaryTheory — verify Cl(0)~0, anti-symmetry Cl(+4)~-Cl(-4))"
+}

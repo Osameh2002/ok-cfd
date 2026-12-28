@@ -4,6 +4,7 @@
 //! All coordinates, vectors, volumes, areas, and metrics use `f64` in contiguous SoA layout
 //! with Owner–Neighbor LDU internal face indexing (`owner[f] < neighbor[f]`, sorted).
 
+pub mod airfoil;
 pub mod axisymmetric;
 pub mod csr;
 pub mod geometry;
@@ -13,6 +14,7 @@ pub mod quality;
 pub mod structured;
 pub mod wall_distance;
 
+pub use airfoil::{generate_naca_cgrid_2d, AirfoilCGridParams, Naca4Digit};
 pub use axisymmetric::{
     generate_nozzle_axisymmetric_2d, generate_pipe_axisymmetric_2d, is_axis_patch_name,
     is_empty_2d_plane, to_axisymmetric_1rad, AxisymMeta, CoordinateSystem,

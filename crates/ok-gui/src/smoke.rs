@@ -187,6 +187,7 @@ pub fn run_smoke_test() -> Result<(), String> {
                     vv_open: false,
                     labs_open: false,
                     sweep_open: false,
+                    airfoil_open: false,
                     ai_open: false,
                     is_dirty: false,
                     transient_selected: false,
@@ -491,4 +492,26 @@ pub fn run_smoke_test() -> Result<(), String> {
 
     println!("GUI_SMOKE=PASS");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::load_window_icon;
+
+    #[test]
+    fn embedded_window_icon_has_expected_rgba_geometry() {
+        let icon = load_window_icon().expect("icon loads");
+        assert_eq!(icon.width, 64);
+        assert_eq!(icon.height, 64);
+        assert_eq!(icon.rgba.len(), 64 * 64 * 4);
+        assert_eq!(
+            icon.rgba[3], 0,
+            "top-left corner pixel should be transparent"
+        );
+        let mid_idx = (32 * 64 + 32) * 4;
+        assert!(
+            icon.rgba[mid_idx + 3] > 200,
+            "center pixel should be opaque"
+        );
+    }
 }

@@ -21,6 +21,45 @@ pub struct StatusBarInput<'a> {
     pub is_preview_only: bool,
 }
 
+/// Format the live iteration counter shown in the top bar, status line, and stale-contour banner.
+#[must_use]
+pub fn format_iter_label(cur_iter: usize, max_iters: usize) -> String {
+    format!("iter {cur_iter} / {max_iters}")
+}
+
+/// Format the completed solve status line (shapes Persian **exactly once**, preventing double-shaping).
+#[must_use]
+pub fn format_finished_status(
+    lang: Lang,
+    termination_raw: &str,
+    iterations: usize,
+    elapsed_ms: f64,
+) -> String {
+    let en = format!(
+        "{} | {} iters | {:.1} ms",
+        Lang::termination_raw_en(termination_raw),
+        iterations,
+        elapsed_ms
+    );
+    let fa = format!(
+        "{} | {} تکرار | {:.1} ms",
+        Lang::termination_raw_fa(termination_raw),
+        iterations,
+        elapsed_ms
+    );
+    lang.t(&en, &fa)
+}
+
+/// Format requested vs effective tolerance so `Converged` never contradicts the slider value.
+#[must_use]
+pub fn format_tol_label(tol_req: f64, tol_eff: f64) -> String {
+    if (tol_req - tol_eff).abs() <= 1e-12 * tol_req.abs().max(1.0) {
+        format!("tol={tol_eff:.1e}")
+    } else {
+        format!("tol_req={tol_req:.1e} tol_eff={tol_eff:.1e}")
+    }
+}
+
 /// Logical Persian labels rendered inside the Status Bar (single-pass tested).
 #[must_use]
 pub fn status_bar_raw_fa_labels() -> Vec<&'static str> {

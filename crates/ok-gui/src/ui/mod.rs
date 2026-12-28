@@ -1,5 +1,6 @@
 //! Modular SolidWorks / AutoCAD-style UI layer for `ok-gui`.
 
+pub mod airfoil_panel;
 pub mod charts;
 pub mod drawers;
 pub mod model_tree;

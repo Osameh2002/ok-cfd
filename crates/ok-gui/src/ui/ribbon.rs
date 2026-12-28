@@ -86,6 +86,12 @@ pub fn ribbon_raw_fa_labels() -> Vec<&'static str> {
         "چرخندگی",
         "برش خطی",
         "جاروب پارامتریک",
+        "ایرفویل NACA",
+        "زاویه حمله",
+        "ضریب برآ",
+        "ضریب پسا",
+        "منحنی پلار",
+        "گشتاور ربع وتری",
         "نقشه کیفیت مش",
         "بررسی Ollama محلی",
         "کشیدگی دیواره",
@@ -139,6 +145,7 @@ pub enum RibbonAction {
     ToggleVvDrawer,
     ToggleLabsDrawer,
     ToggleSweepDrawer,
+    ToggleAirfoilDrawer,
     ToggleAiHub,
     ToggleTheme,
     ToggleLang,
@@ -192,6 +199,7 @@ pub struct RibbonState<'a> {
     pub vv_open: bool,
     pub labs_open: bool,
     pub sweep_open: bool,
+    pub airfoil_open: bool,
     pub ai_open: bool,
     pub is_dirty: bool,
     pub transient_selected: bool,
@@ -314,6 +322,23 @@ pub fn draw_ribbon(ctx: &egui::Context, state: &mut RibbonState<'_>) -> RibbonAc
                 .clicked()
                 {
                     action = RibbonAction::ToggleSweepDrawer;
+                }
+                if icon_label_button(
+                    ui,
+                    IconKind::Geometry,
+                    &l.t("Airfoil", "ایرفویل NACA"),
+                    state.airfoil_open,
+                    true,
+                    &pal,
+                    None,
+                )
+                .on_hover_text(l.t(
+                    "NACA 4-Digit C-grid Airfoil Polar",
+                    "ایرفویل NACA با مش C-grid و منحنی پلار",
+                ))
+                .clicked()
+                {
+                    action = RibbonAction::ToggleAirfoilDrawer;
                 }
                 if icon_label_button(
                     ui,

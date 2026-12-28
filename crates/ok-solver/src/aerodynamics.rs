@@ -441,3 +441,155 @@ pub fn compute_local_h_and_nu_heat_flux(
     out.sort_by(|a, b| a.x.total_cmp(&b.x));
     out
 }
+
+/// One airfoil surface distribution sample (`upper` or `lower`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AirfoilSurfaceSample {
+    pub x_over_c: f64,
+    pub y_over_c: f64,
+    pub is_upper: bool,
+    pub cp: f64,
+    pub cf: f64,
+}
+
+/// Wind-axis aerodynamic force/moment decomposition and surface distributions on `airfoil`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AirfoilAeroMetrics {
+    pub aoa_deg: f64,
+    pub fx_pressure: f64,
+    pub fy_pressure: f64,
+    pub fx_viscous: f64,
+    pub fy_viscous: f64,
+    pub cl: f64,
+    pub cd: f64,
+    pub cd_pressure: f64,
+    pub cd_viscous: f64,
+    /// Quarter-chord pitching moment coefficient about `(0.25*c, 0)` (nose-up positive).
+    pub cm_c4: f64,
+    /// Lift-to-drag ratio `Cl / Cd` (`None` if `Cd <= 1e-12`).
+    pub l_over_d: Option<f64>,
+    pub surface_samples: Vec<AirfoilSurfaceSample>,
+}
+
+/// Integrate pressure + viscous forces on patch `patch_name` (default `"airfoil"`), project
+/// onto wind axes at angle of attack `aoa_deg`, compute quarter-chord pitching moment `Cm,c/4`
+/// (standard aerospace **nose-up positive** convention: `M_z = (r_x) F_y - (r_y) F_x` reversed
+/// so CCW pitching moment about LE-to-TE `+x` gives positive nose-up moment:
+/// `M_nose_up = -((x - 0.25*c) * F_y - y * F_x)`), and extract `Cp(x/c)` + `Cf(x/c)`.
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub fn compute_airfoil_wind_axis_metrics(
+    mesh: &Mesh,
+    patch_name: &str,
+    rho: f64,
+    mu: f64,
+    u_inf: f64,
+    chord: f64,
+    aoa_deg: f64,
+    sol: &FlowSolution,
+    p_inf: f64,
+    mu_eff_cell: Option<&[f64]>,
+) -> Option<AirfoilAeroMetrics> {
+    let patch = mesh.patches.iter().find(|p| p.name == patch_name)?;
+    let q_inf = (0.5 * rho * u_inf * u_inf).max(1e-30);
+    let ref_area = chord.max(1e-12); // unit extrusion depth `z = 1.0`
+    let alpha = aoa_deg.to_radians();
+    let ca = alpha.cos();
+    let sa = alpha.sin();
+    let x_c4 = 0.25 * chord;
+
+    let mut fx_p = 0.0_f64;
+    let mut fy_p = 0.0_f64;
+    let mut fx_v = 0.0_f64;
+    let mut fy_v = 0.0_f64;
+    let mut m_nose_up = 0.0_f64;
+    let mut samples = Vec::with_capacity(patch.face_count());
+
+    for f in patch.start..patch.end {
+        let c = mesh.owner[f];
+        let sx = mesh.face_areas_x[f];
+        let sy = mesh.face_areas_y[f];
+        let area = mesh.face_area_mag[f].max(1e-30);
+        let nx = sx / area;
+        let ny = sy / area;
+        let nz = mesh.face_areas_z[f] / area;
+
+        // Pressure force exerted by fluid onto solid wall face: +p * S_f (S_f points into body).
+        let p_gauge = sol.pressure.values[c] - p_inf;
+        let dfx_p = p_gauge * sx;
+        let dfy_p = p_gauge * sy;
+        fx_p += dfx_p;
+        fy_p += dfy_p;
+
+        let dn = ((mesh.face_centers_x[f] - mesh.cell_centers_x[c]) * nx
+            + (mesh.face_centers_y[f] - mesh.cell_centers_y[c]) * ny
+            + (mesh.face_centers_z[f] - mesh.cell_centers_z[c]) * nz)
+            .abs()
+            .max(1e-30);
+        let ux = sol.velocity.x[c];
+        let uy = sol.velocity.y[c];
+        let un = ux * nx + uy * ny;
+        let tx = ux - un * nx;
+        let ty = uy - un * ny;
+        let mu_f = mu_eff_cell
+            .and_then(|arr| arr.get(c).copied())
+            .unwrap_or(mu);
+        let coeff = mu_f * area / dn;
+        let dfx_v = coeff * tx;
+        let dfy_v = coeff * ty;
+        fx_v += dfx_v;
+        fy_v += dfy_v;
+
+        let rx = mesh.face_centers_x[f] - x_c4;
+        let ry = mesh.face_centers_y[f];
+        let dfx = dfx_p + dfx_v;
+        let dfy = dfy_p + dfy_v;
+        // Nose-up positive about quarter-chord: upward force (+y) ahead of c/4 (rx < 0) => +M.
+        m_nose_up += ry * dfx - rx * dfy;
+
+        // Tangential skin friction coefficient aligned with local chord direction.
+        let t_mag = (tx * tx + ty * ty).sqrt();
+        let tau_w = mu_f * t_mag / dn;
+        let sign_cf = if tx >= 0.0 { 1.0 } else { -1.0 };
+        let is_upper = ny < 0.0; // S_f points INTO airfoil: upper face normal points downward (-y).
+        samples.push(AirfoilSurfaceSample {
+            x_over_c: mesh.face_centers_x[f] / ref_area,
+            y_over_c: mesh.face_centers_y[f] / ref_area,
+            is_upper,
+            cp: p_gauge / q_inf,
+            cf: sign_cf * tau_w / q_inf,
+        });
+    }
+    samples.sort_by(|a, b| {
+        b.is_upper
+            .cmp(&a.is_upper)
+            .then_with(|| a.x_over_c.total_cmp(&b.x_over_c))
+    });
+
+    let fd_p = fx_p * ca + fy_p * sa;
+    let fd_v = fx_v * ca + fy_v * sa;
+    let fx_tot = fx_p + fx_v;
+    let fy_tot = fy_p + fy_v;
+    let fl = -fx_tot * sa + fy_tot * ca;
+    let cd_p = fd_p / (q_inf * ref_area);
+    let cd_v = fd_v / (q_inf * ref_area);
+    let cd = cd_p + cd_v;
+    let cl = fl / (q_inf * ref_area);
+    let cm_c4 = m_nose_up / (q_inf * ref_area * ref_area);
+    let l_over_d = if cd > 1e-12 { Some(cl / cd) } else { None };
+
+    Some(AirfoilAeroMetrics {
+        aoa_deg,
+        fx_pressure: fx_p,
+        fy_pressure: fy_p,
+        fx_viscous: fx_v,
+        fy_viscous: fy_v,
+        cl,
+        cd,
+        cd_pressure: cd_p,
+        cd_viscous: cd_v,
+        cm_c4,
+        l_over_d,
+        surface_samples: samples,
+    })
+}

@@ -1,0 +1,11 @@
+{
+  "naca_code": "2412",
+  "model": "sst",
+  "re": 500000.0,
+  "polar_deg": [-2.0, 0.0, 2.0, 4.0, 6.0],
+  "n_chord": 48,
+  "n_normal": 24,
+  "n_wake": 20,
+  "stretch_beta": 4.5,
+  "note": "Cambered NACA 2412 turbulent k-omega SST starter (SecondaryTheory — positive Cl at alpha=0 deg)"
+}

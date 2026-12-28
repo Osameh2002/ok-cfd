@@ -11,9 +11,10 @@ pub mod transient;
 pub mod turbulence_sst;
 
 pub use aerodynamics::{
-    compute_axisym_mass_flow_rates, compute_local_h_and_nu_heat_flux, compute_patch_forces,
-    compute_pressure_drop_and_darcy_f, compute_strouhal_and_metrics, DarcyMetrics, ForceSample,
-    LocalConvectionSample, ObstacleForces, VortexMetrics,
+    compute_airfoil_wind_axis_metrics, compute_axisym_mass_flow_rates,
+    compute_local_h_and_nu_heat_flux, compute_patch_forces, compute_pressure_drop_and_darcy_f,
+    compute_strouhal_and_metrics, AirfoilAeroMetrics, AirfoilSurfaceSample, DarcyMetrics,
+    ForceSample, LocalConvectionSample, ObstacleForces, VortexMetrics,
 };
 pub use cavity::{extract_cavity_metrics, CavityMetrics};
 pub use transient::{
