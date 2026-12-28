@@ -24,15 +24,19 @@ use crate::viewport::{
     FieldSnapshot,
 };
 use crate::worker::{
-    build_case_spec_from_params, build_simple_from_custom_msh, default_custom_bcs_for_patches,
-    export_offline_html_report, export_snapshot_csv, export_snapshot_vtu_pvd, inspect_gmsh_for_gui,
-    is_empty_2d_patch, load_case_spec_json, run_gui_gci_study, save_case_spec_json,
-    spawn_custom_msh_solver_job, spawn_solver_job, BackendChoice, CaseChoice, CustomBcKind,
-    CustomFluidConfig, CustomMshSetup, CustomPatchBc, GuiGciSummary, LoadedMeshInfo, PrecondChoice,
-    RunOutcome, RunParams, WorkerMsg,
+    build_case_spec_from_params, build_parametric_mesh_for_gui, build_simple_from_custom_msh,
+    default_custom_bcs_for_patches, export_offline_html_report_with_xy, export_snapshot_csv,
+    export_snapshot_vtu_pvd, inspect_gmsh_for_gui, is_empty_2d_patch, load_case_spec_json,
+    run_gui_gci_study, save_case_spec_json, spawn_custom_msh_solver_job,
+    spawn_in_memory_mesh_solver_job, spawn_solver_job, BackendChoice, CaseChoice, CustomBcKind,
+    CustomFluidConfig, CustomMshSetup, CustomPatchBc, GuiGciSummary, LoadedMeshInfo,
+    ParametricBuilderState, ParametricShape, PrecondChoice, RunOutcome, RunParams, WorkerMsg,
 };
 use ok_core::{sha256_file, verify_dataset_source_hash, SourceStatus, ValidationDataset};
-use ok_io::{HtmlReportData, ReportGciInfo, ReportLang, ResidualPoint};
+use ok_io::{
+    extract_xy_profiles, HtmlReportData, ProfileExtractContext, ReportGciInfo, ReportLang,
+    ResidualPoint, XyCurve,
+};
 
 const ICON_RGBA_64: &[u8] = include_bytes!("../../../assets/ok-cfd-icon-64.rgba");
 const ICON_DIM: u32 = 64;
@@ -92,6 +96,12 @@ fn install_fonts(ctx: &egui::Context) -> Option<String> {
 enum AiTab {
     McpConnect,
     ByokCopilot,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BottomChartTab {
+    Convergence,
+    XyPlots,
 }
 
 #[derive(Debug, Clone)]
@@ -190,6 +200,10 @@ pub struct OkGuiApp {
     custom_path: String,
     loaded_case_summary: Option<String>,
     loaded_mesh_info: Option<LoadedMeshInfo>,
+    geo_builder_open: bool,
+    geo_state: ParametricBuilderState,
+    parametric_mesh: Option<ok_mesh::Mesh>,
+    parametric_label: Option<String>,
     custom_fluid: CustomFluidConfig,
     custom_patch_bcs: Vec<CustomPatchBc>,
     last_case_sha256: Option<String>,
@@ -197,6 +211,9 @@ pub struct OkGuiApp {
     last_fluid_summary: Option<String>,
     last_bc_lines: Vec<String>,
     last_gci_summary: Option<GuiGciSummary>,
+    bottom_tab: BottomChartTab,
+    cached_xy_curves: Vec<XyCurve>,
+    selected_xy_id: String,
     workbench_error: Option<String>,
     grid_n: usize,
     param_val: f64,
@@ -356,6 +373,10 @@ impl OkGuiApp {
             custom_path: String::new(),
             loaded_case_summary: None,
             loaded_mesh_info: None,
+            geo_builder_open: false,
+            geo_state: ParametricBuilderState::default(),
+            parametric_mesh: None,
+            parametric_label: None,
             custom_fluid: CustomFluidConfig::default(),
             custom_patch_bcs: Vec::new(),
             last_case_sha256: None,
@@ -363,6 +384,9 @@ impl OkGuiApp {
             last_fluid_summary: None,
             last_bc_lines: Vec::new(),
             last_gci_summary: None,
+            bottom_tab: BottomChartTab::Convergence,
+            cached_xy_curves: Vec::new(),
+            selected_xy_id: "u_y".to_owned(),
             workbench_error: None,
             grid_n: 16,
             param_val: 100.0,
@@ -504,7 +528,57 @@ impl OkGuiApp {
                             iterations: outcome.iterations,
                             elapsed_ms: outcome.elapsed_ms,
                         };
-                        self.snapshot = Some(*snapshot);
+                        let snap = *snapshot;
+                        let u_ref = snap
+                            .ux
+                            .iter()
+                            .zip(snap.uy.iter())
+                            .map(|(&u, &v)| (u * u + v * v).sqrt())
+                            .fold(0.0_f64, f64::max)
+                            .max(1e-6);
+                        let (rho, mu, k_cond) =
+                            if matches!(self.case_choice, CaseChoice::CustomFile) {
+                                (
+                                    self.custom_fluid.rho,
+                                    self.custom_fluid.mu,
+                                    self.custom_fluid.k,
+                                )
+                            } else if matches!(self.case_choice, CaseChoice::DeVahlDavis) {
+                                let ra = self.param_val.max(1e2);
+                                let pr = 0.71_f64;
+                                (1.0, (pr / ra).sqrt(), 1.0 / (ra * pr).sqrt())
+                            } else {
+                                (1.0, 0.01, 1.0)
+                            };
+                        let is_dvd = matches!(self.case_choice, CaseChoice::DeVahlDavis);
+                        let prof_ctx = ProfileExtractContext {
+                            rho,
+                            mu,
+                            u_ref,
+                            k_cond,
+                            wall_t_hot: is_dvd.then_some(1.0),
+                            wall_t_cold: is_dvd.then_some(0.0),
+                            cf_curve: None,
+                            nu_curve: None,
+                        };
+                        self.cached_xy_curves = extract_xy_profiles(
+                            &snap.mesh,
+                            &snap.ux,
+                            &snap.uy,
+                            &snap.p,
+                            snap.t.as_deref(),
+                            Some(&prof_ctx),
+                        );
+                        if !self
+                            .cached_xy_curves
+                            .iter()
+                            .any(|c| c.id == self.selected_xy_id)
+                        {
+                            if let Some(first) = self.cached_xy_curves.first() {
+                                self.selected_xy_id = first.id.to_owned();
+                            }
+                        }
+                        self.snapshot = Some(snap);
                         self.outcome = Some(outcome);
                         self.contour_dirty = true;
                         finished = true;
@@ -586,6 +660,76 @@ impl OkGuiApp {
         }
         let tol = 10.0_f64.powf(self.residual_tol_exp);
         let custom_path_trim = self.custom_path.trim().to_owned();
+        if matches!(self.case_choice, CaseChoice::CustomFile) {
+            if let (Some(mesh), Some(label)) =
+                (self.parametric_mesh.clone(), self.parametric_label.clone())
+            {
+                let pseudo = PathBuf::from(format!("{label}.parametric"));
+                match build_simple_from_custom_msh(
+                    &mesh,
+                    &pseudo,
+                    &self.custom_fluid,
+                    &self.custom_patch_bcs,
+                    self.max_iterations,
+                    tol,
+                    &label,
+                ) {
+                    Ok((_cfg, _bcs, _spec, bc_lines)) => {
+                        self.workbench_error = None;
+                        self.last_case_source = Some(format!("Parametric Builder: {label}"));
+                        self.last_case_sha256 = Some(ok_core::sha256_hex(
+                            format!("{label}:{}:{}", mesh.n_cells, self.custom_fluid.mu).as_bytes(),
+                        ));
+                        self.last_fluid_summary = Some(format!(
+                            "rho={} kg/m^3, mu={} Pa.s (energy={})",
+                            self.custom_fluid.rho,
+                            self.custom_fluid.mu,
+                            if self.custom_fluid.solve_energy {
+                                "ON"
+                            } else {
+                                "OFF"
+                            }
+                        ));
+                        self.last_bc_lines = bc_lines;
+                    }
+                    Err(e) => {
+                        self.workbench_error = Some(e.clone());
+                        self.status_state = StatusState::Message(e);
+                        return;
+                    }
+                }
+                let cancel = Arc::new(AtomicBool::new(false));
+                let (tx, rx) = mpsc::channel();
+                self.history.clear();
+                self.outcome = None;
+                self.latest_iter = Some(0);
+                self.running = true;
+                self.status_state = StatusState::Running;
+                self.cancel_flag = Some(Arc::clone(&cancel));
+                self.rx = Some(rx);
+                let params = RunParams {
+                    case_choice: self.case_choice,
+                    custom_path: None,
+                    grid_n: self.grid_n,
+                    param: self.param_val,
+                    backend_choice: self.backend_choice,
+                    max_threads: self.max_threads,
+                    precond_choice: self.precond_choice,
+                    max_iterations: self.max_iterations,
+                    residual_tol: tol,
+                };
+                spawn_in_memory_mesh_solver_job(
+                    mesh,
+                    label,
+                    params,
+                    self.custom_fluid.clone(),
+                    self.custom_patch_bcs.clone(),
+                    cancel,
+                    tx,
+                );
+                return;
+            }
+        }
         let is_msh_custom = matches!(self.case_choice, CaseChoice::CustomFile)
             && custom_path_trim.to_ascii_lowercase().ends_with(".msh");
 
@@ -890,7 +1034,7 @@ impl OkGuiApp {
                         Lang::En => ReportLang::En,
                         Lang::Fa => ReportLang::Fa,
                     },
-                    release_label: "v0.9.5-beta".to_owned(),
+                    release_label: "v0.9.6-beta".to_owned(),
                     internal_version: ok_core::OK_VERSION.to_owned(),
                     title: format!("OK (ok-cfd) — {}", o.case_name),
                     case_name: o.case_name.clone(),
@@ -943,7 +1087,7 @@ impl OkGuiApp {
                         Lang::En => ReportLang::En,
                         Lang::Fa => ReportLang::Fa,
                     },
-                    release_label: "v0.9.5-beta".to_owned(),
+                    release_label: "v0.9.6-beta".to_owned(),
                     internal_version: ok_core::OK_VERSION.to_owned(),
                     title: format!("OK (ok-cfd) — {} (Preview)", snap.case_label),
                     case_name: snap.case_label.clone(),
@@ -992,7 +1136,8 @@ impl OkGuiApp {
                     gci: gci_info,
                 },
             };
-            let msg = match export_offline_html_report(&data, &path) {
+            let msg = match export_offline_html_report_with_xy(&data, &self.cached_xy_curves, &path)
+            {
                 Ok(p) => format!("HTML report saved: {}", p.display()),
                 Err(e) => format!("HTML report failed: {e}"),
             };
@@ -1069,6 +1214,8 @@ impl OkGuiApp {
                         spec.solver.residual_tolerance.log10().clamp(-9.0, -3.0);
                     self.workbench_error = None;
                     self.loaded_mesh_info = None;
+                    self.parametric_mesh = None;
+                    self.parametric_label = None;
                     self.custom_patch_bcs.clear();
                     self.last_case_sha256 = Some(sha.clone());
                     self.last_case_source = Some(path.display().to_string());
@@ -1180,6 +1327,8 @@ impl OkGuiApp {
                     self.workbench_error = None;
                     self.loaded_case_summary = None;
                     self.custom_patch_bcs = default_custom_bcs_for_patches(&info.patches);
+                    self.parametric_mesh = None;
+                    self.parametric_label = None;
                     self.last_case_sha256 = sha256_file(&path).ok();
                     self.last_case_source = Some(path.display().to_string());
                     self.loaded_mesh_info = Some(info);
@@ -1273,7 +1422,19 @@ impl OkGuiApp {
             {
                 self.trigger_load_msh();
             }
+            if ui
+                .selectable_label(
+                    self.geo_builder_open,
+                    l.t("Geometry Builder", "سازنده هندسه"),
+                )
+                .clicked()
+            {
+                self.geo_builder_open = !self.geo_builder_open;
+            }
         });
+        if self.geo_builder_open {
+            self.draw_geometry_builder(ui);
+        }
         if let Some(err) = &self.workbench_error {
             let msg = l.t_wrap(
                 &format!("Workbench Error: {err}"),
@@ -1958,11 +2119,283 @@ impl OkGuiApp {
         }
     }
 
-    fn draw_residual_plot(&self, ui: &mut egui::Ui) {
+    fn draw_geometry_builder(&mut self, ui: &mut egui::Ui) {
         let l = self.lang;
-        ui.label(
-            RichText::new(l.t("Live Convergence (log10)", "نمودار همگرایی زنده (log10)")).strong(),
-        );
+        egui::Frame::new()
+            .fill(Color32::from_rgb(20, 32, 44))
+            .corner_radius(4.0)
+            .inner_margin(egui::Margin::same(6))
+            .show(ui, |ui| {
+                ui.label(
+                    RichText::new(l.t(
+                        "Parametric 2D Builder (No Gmsh Needed)",
+                        "سازنده هندسه 2D داخلی (بدون نیاز به Gmsh)",
+                    ))
+                    .small()
+                    .strong()
+                    .color(Color32::from_rgb(130, 220, 255)),
+                );
+                ui.horizontal_wrapped(|ui| {
+                    let presets = [
+                        (ParametricShape::NozzleDiffuser, l.t("Diffuser", "دیفیوزر")),
+                        (ParametricShape::Elbow90, l.t("90° Elbow", "زانویی 90°")),
+                        (ParametricShape::ChannelBlock, l.t("Block", "مانع")),
+                        (ParametricShape::Bfs, l.t("BFS ER=1.125", "پله ER=1.125")),
+                    ];
+                    for (shape, lbl) in presets {
+                        if ui
+                            .selectable_label(self.geo_state.shape == shape, lbl)
+                            .clicked()
+                        {
+                            self.geo_state.shape = shape;
+                            if shape == ParametricShape::Bfs {
+                                self.geo_state.bfs =
+                                    ok_mesh::ParametricBfsParams::compact_er1125(12);
+                            }
+                            self.build_and_load_parametric_mesh();
+                        }
+                    }
+                });
+                ui.separator();
+                match self.geo_state.shape {
+                    ParametricShape::NozzleDiffuser => {
+                        let p = &mut self.geo_state.nozzle;
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("L:").small());
+                            ui.add(
+                                egui::DragValue::new(&mut p.length)
+                                    .speed(0.05)
+                                    .range(0.05..=20.0),
+                            );
+                            ui.label(RichText::new("H_in:").small());
+                            ui.add(
+                                egui::DragValue::new(&mut p.inlet_height)
+                                    .speed(0.02)
+                                    .range(0.01..=10.0),
+                            );
+                            ui.label(RichText::new("H_out:").small());
+                            ui.add(
+                                egui::DragValue::new(&mut p.outlet_height)
+                                    .speed(0.02)
+                                    .range(0.01..=10.0),
+                            );
+                        });
+                        let mut cd = p.throat_height.is_some();
+                        ui.checkbox(
+                            &mut cd,
+                            l.t("Converging-Diverging Throat", "گلوگاه نازل-دیفیوزر"),
+                        );
+                        if cd {
+                            let ht = p
+                                .throat_height
+                                .get_or_insert(0.5 * p.inlet_height.min(p.outlet_height));
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new("H_throat:").small());
+                                ui.add(egui::DragValue::new(ht).speed(0.01).range(0.01..=10.0));
+                            });
+                        } else {
+                            p.throat_height = None;
+                        }
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("Nx:").small());
+                            ui.add(egui::DragValue::new(&mut p.nx).range(4..=120));
+                            ui.label(RichText::new("Ny:").small());
+                            ui.add(egui::DragValue::new(&mut p.ny).range(4..=80));
+                            ui.label(RichText::new("beta:").small());
+                            ui.add(
+                                egui::DragValue::new(&mut p.stretch_y)
+                                    .speed(0.1)
+                                    .range(0.0..=4.0),
+                            );
+                        });
+                    }
+                    ParametricShape::Elbow90 => {
+                        let p = &mut self.geo_state.elbow;
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("R_in:").small());
+                            ui.add(
+                                egui::DragValue::new(&mut p.inner_radius)
+                                    .speed(0.02)
+                                    .range(0.02..=10.0),
+                            );
+                            ui.label(RichText::new("W:").small());
+                            ui.add(
+                                egui::DragValue::new(&mut p.channel_width)
+                                    .speed(0.02)
+                                    .range(0.02..=10.0),
+                            );
+                        });
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("L_in:").small());
+                            ui.add(
+                                egui::DragValue::new(&mut p.inlet_len)
+                                    .speed(0.02)
+                                    .range(0.02..=10.0),
+                            );
+                            ui.label(RichText::new("L_out:").small());
+                            ui.add(
+                                egui::DragValue::new(&mut p.outlet_len)
+                                    .speed(0.02)
+                                    .range(0.02..=10.0),
+                            );
+                        });
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("n_b:").small());
+                            ui.add(egui::DragValue::new(&mut p.n_bend).range(4..=64));
+                            ui.label(RichText::new("n_w:").small());
+                            ui.add(egui::DragValue::new(&mut p.n_width).range(4..=48));
+                        });
+                    }
+                    ParametricShape::ChannelBlock => {
+                        let p = &mut self.geo_state.block;
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("L:").small());
+                            ui.add(
+                                egui::DragValue::new(&mut p.channel_len)
+                                    .speed(0.05)
+                                    .range(0.1..=20.0),
+                            );
+                            ui.label(RichText::new("H:").small());
+                            ui.add(
+                                egui::DragValue::new(&mut p.channel_height)
+                                    .speed(0.02)
+                                    .range(0.05..=10.0),
+                            );
+                        });
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("x_b:").small());
+                            ui.add(egui::DragValue::new(&mut p.block_x).speed(0.02));
+                            ui.label(RichText::new("w_b:").small());
+                            ui.add(egui::DragValue::new(&mut p.block_width).speed(0.01));
+                            ui.label(RichText::new("h_b:").small());
+                            ui.add(egui::DragValue::new(&mut p.block_height).speed(0.01));
+                        });
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("Nx:").small());
+                            ui.add(egui::DragValue::new(&mut p.nx).range(8..=120));
+                            ui.label(RichText::new("Ny:").small());
+                            ui.add(egui::DragValue::new(&mut p.ny).range(8..=80));
+                        });
+                    }
+                    ParametricShape::Bfs => {
+                        let p = &mut self.geo_state.bfs;
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("H:").small());
+                            ui.add(
+                                egui::DragValue::new(&mut p.step_height)
+                                    .speed(0.1)
+                                    .range(0.05..=10.0),
+                            );
+                            ui.label(RichText::new("H_in:").small());
+                            ui.add(
+                                egui::DragValue::new(&mut p.inlet_height)
+                                    .speed(0.2)
+                                    .range(0.1..=20.0),
+                            );
+                        });
+                        ui.label(
+                            RichText::new(format!("ER = {:.4}", p.expansion_ratio()))
+                                .monospace()
+                                .small()
+                                .color(Color32::from_rgb(160, 230, 170)),
+                        );
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("L_up:").small());
+                            ui.add(
+                                egui::DragValue::new(&mut p.upstream_len)
+                                    .speed(0.5)
+                                    .range(0.5..=20.0),
+                            );
+                            ui.label(RichText::new("L_dn:").small());
+                            ui.add(
+                                egui::DragValue::new(&mut p.downstream_len)
+                                    .speed(1.0)
+                                    .range(2.0..=60.0),
+                            );
+                        });
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("ny_s:").small());
+                            ui.add(egui::DragValue::new(&mut p.ny_step).range(4..=48));
+                            ui.label(RichText::new("beta:").small());
+                            ui.add(
+                                egui::DragValue::new(&mut p.stretch_y)
+                                    .speed(0.1)
+                                    .range(0.0..=4.0),
+                            );
+                        });
+                    }
+                }
+                if ui
+                    .button(RichText::new(l.t("Build Mesh", "ساخت مش")).strong())
+                    .clicked()
+                {
+                    self.build_and_load_parametric_mesh();
+                }
+            });
+    }
+
+    fn build_and_load_parametric_mesh(&mut self) {
+        match build_parametric_mesh_for_gui(&self.geo_state) {
+            Ok((snap, info, label, fluid, inlet_u)) => {
+                let mesh_clone = snap.mesh.clone();
+                let mut bcs = default_custom_bcs_for_patches(&info.patches);
+                for b in &mut bcs {
+                    if b.kind == CustomBcKind::Inlet {
+                        b.u = inlet_u;
+                        b.v = 0.0;
+                    }
+                }
+                self.case_choice = CaseChoice::CustomFile;
+                self.custom_path = format!("<parametric:{}>", self.geo_state.shape.slug());
+                self.parametric_mesh = Some(mesh_clone);
+                self.parametric_label = Some(label.clone());
+                self.custom_fluid = fluid;
+                self.custom_patch_bcs = bcs;
+                self.loaded_mesh_info = Some(info);
+                self.loaded_case_summary = Some(label);
+                self.workbench_error = None;
+                self.snapshot = Some(snap);
+                self.contour_dirty = true;
+                self.show_wireframe = true;
+                self.status_state = StatusState::Bilingual {
+                    en: "Parametric mesh ready — click Start to solve.".to_owned(),
+                    fa: "مش پارامتریک ساخته شد — برای حل روی شروع حل بزنید.".to_owned(),
+                };
+            }
+            Err(e) => {
+                self.workbench_error = Some(e);
+            }
+        }
+    }
+
+    fn draw_residual_plot(&mut self, ui: &mut egui::Ui) {
+        let l = self.lang;
+        ui.horizontal(|ui| {
+            ui.selectable_value(
+                &mut self.bottom_tab,
+                BottomChartTab::Convergence,
+                l.t("Live Convergence (log10)", "نمودار همگرایی زنده (log10)"),
+            );
+            ui.selectable_value(
+                &mut self.bottom_tab,
+                BottomChartTab::XyPlots,
+                l.t("XY Plots", "نمودارهای تحلیلی XY"),
+            );
+            if self.bottom_tab == BottomChartTab::XyPlots {
+                for c in &self.cached_xy_curves {
+                    if ui
+                        .selectable_label(self.selected_xy_id == c.id, c.id)
+                        .clicked()
+                    {
+                        self.selected_xy_id = c.id.to_owned();
+                    }
+                }
+            }
+        });
+        if self.bottom_tab == BottomChartTab::XyPlots {
+            self.draw_xy_plot_canvas(ui);
+            return;
+        }
         let avail = Vec2::new(ui.available_width(), ui.available_height().max(110.0));
         let (rect, _) = ui.allocate_exact_size(avail, egui::Sense::hover());
         let p = ui.painter_at(rect);
@@ -2026,6 +2459,130 @@ impl OkGuiApp {
                 lx += 52.0;
             }
         }
+    }
+
+    fn draw_xy_plot_canvas(&self, ui: &mut egui::Ui) {
+        let l = self.lang;
+        let avail = Vec2::new(ui.available_width(), ui.available_height().max(110.0));
+        let (rect, _) = ui.allocate_exact_size(avail, egui::Sense::hover());
+        let p = ui.painter_at(rect);
+        p.rect_filled(rect, 4.0, Color32::from_rgb(16, 19, 25));
+        p.rect_stroke(
+            rect,
+            4.0,
+            Stroke::new(1.0_f32, Color32::from_gray(55)),
+            egui::StrokeKind::Inside,
+        );
+        let Some(curve) = self
+            .cached_xy_curves
+            .iter()
+            .find(|c| c.id == self.selected_xy_id)
+            .or_else(|| self.cached_xy_curves.first())
+        else {
+            p.text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                l.t(
+                    "Solve a case to inspect single-source XY profiles",
+                    "برای مشاهده نمودارهای تحلیلی XY ابتدا یک کیس را حل کنید",
+                ),
+                egui::FontId::proportional(13.0),
+                Color32::from_gray(160),
+            );
+            return;
+        };
+
+        let inner = rect.shrink2(Vec2::new(56.0, 22.0));
+        let mut x_min = f64::INFINITY;
+        let mut x_max = f64::NEG_INFINITY;
+        let mut y_min = f64::INFINITY;
+        let mut y_max = f64::NEG_INFINITY;
+        for &[x, y] in &curve.points {
+            x_min = x_min.min(x);
+            x_max = x_max.max(x);
+            y_min = y_min.min(y);
+            y_max = y_max.max(y);
+        }
+        let dx = (x_max - x_min).max(1e-12);
+        let dy_raw = (y_max - y_min).abs();
+        let y_lo = if dy_raw < 1e-12 {
+            y_min - 0.5
+        } else {
+            y_min - 0.05 * dy_raw
+        };
+        let y_hi = if dy_raw < 1e-12 {
+            y_max + 0.5
+        } else {
+            y_max + 0.05 * dy_raw
+        };
+        let y_span = (y_hi - y_lo).max(1e-12);
+
+        for t in 0..=4 {
+            let f = t as f32 / 4.0;
+            let gy = inner.top() + (1.0 - f) * inner.height();
+            p.line_segment(
+                [Pos2::new(inner.left(), gy), Pos2::new(inner.right(), gy)],
+                Stroke::new(0.5_f32, Color32::from_gray(45)),
+            );
+            let yv = y_lo + f64::from(f) * y_span;
+            p.text(
+                Pos2::new(rect.left() + 4.0, gy),
+                egui::Align2::LEFT_CENTER,
+                format!("{yv:.2e}"),
+                egui::FontId::monospace(9.5),
+                Color32::from_gray(155),
+            );
+            let gx = inner.left() + f * inner.width();
+            p.line_segment(
+                [Pos2::new(gx, inner.top()), Pos2::new(gx, inner.bottom())],
+                Stroke::new(0.4_f32, Color32::from_gray(35)),
+            );
+            if t == 0 || t == 2 || t == 4 {
+                let xv = x_min + f64::from(f) * dx;
+                p.text(
+                    Pos2::new(gx, inner.bottom() + 4.0),
+                    egui::Align2::CENTER_TOP,
+                    format!("{xv:.3}"),
+                    egui::FontId::monospace(9.5),
+                    Color32::from_gray(155),
+                );
+            }
+        }
+        let pts: Vec<Pos2> = curve
+            .points
+            .iter()
+            .map(|&[x, y]| {
+                let fx = ((x - x_min) / dx).clamp(0.0, 1.0) as f32;
+                let fy = (1.0 - ((y - y_lo) / y_span).clamp(0.0, 1.0)) as f32;
+                Pos2::new(
+                    inner.left() + fx * inner.width(),
+                    inner.top() + fy * inner.height(),
+                )
+            })
+            .collect();
+        p.add(egui::Shape::line(
+            pts,
+            Stroke::new(2.0_f32, Color32::from_rgb(56, 189, 248)),
+        ));
+        p.text(
+            Pos2::new(inner.left() + 4.0, rect.top() + 3.0),
+            egui::Align2::LEFT_TOP,
+            format!(
+                "{}  [{}] (n={})",
+                l.t(curve.title_en, curve.title_fa),
+                curve.y_label,
+                curve.points.len()
+            ),
+            egui::FontId::proportional(11.0),
+            Color32::from_rgb(130, 215, 255),
+        );
+        p.text(
+            Pos2::new(inner.right() - 4.0, rect.bottom() - 3.0),
+            egui::Align2::RIGHT_BOTTOM,
+            curve.x_label,
+            egui::FontId::monospace(9.5),
+            Color32::from_gray(165),
+        );
     }
 
     fn draw_ai_hub(&mut self, ctx: &egui::Context) {
@@ -2287,7 +2844,7 @@ impl eframe::App for OkGuiApp {
         egui::TopBottomPanel::top("ok_top").show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.heading(
-                    RichText::new("OK · ok-cfd v0.9.5-beta")
+                    RichText::new("OK · ok-cfd v0.9.6-beta")
                         .color(Color32::from_rgb(120, 195, 255)),
                 );
                 ui.label(RichText::new("|").weak());
@@ -2377,7 +2934,7 @@ fn badge(ui: &mut egui::Ui, key: &str, val: &str, bg: Color32) -> egui::Response
 /// Launch the interactive desktop GUI (`eframe` + `wgpu`).
 pub fn run_gui() -> Result<(), String> {
     let mut viewport = egui::ViewportBuilder::default()
-        .with_title("OK (ok-cfd v0.9.5-beta) — Offline Student CFD Workbench")
+        .with_title("OK (ok-cfd v0.9.6-beta) — Offline Student CFD Workbench")
         .with_inner_size([1340.0, 840.0])
         .with_min_inner_size([960.0, 640.0]);
     if let Ok(icon) = load_window_icon() {
@@ -2494,7 +3051,7 @@ pub fn run_smoke_test() -> Result<(), String> {
                     .fold(0.0_f64, f64::max);
                 let sample_report = HtmlReportData {
                     lang: ReportLang::Fa,
-                    release_label: "v0.9.5-beta".to_owned(),
+                    release_label: "v0.9.6-beta".to_owned(),
                     internal_version: ok_core::OK_VERSION.to_owned(),
                     title: format!("گزارش تست دود: {}", outcome.case_name),
                     case_name: outcome.case_name.clone(),
@@ -2553,13 +3110,22 @@ pub fn run_smoke_test() -> Result<(), String> {
                     ],
                     gci: None,
                 };
-                export_offline_html_report(&sample_report, &out_html)?;
+                let xy_curves = extract_xy_profiles(
+                    &snapshot.mesh,
+                    &snapshot.ux,
+                    &snapshot.uy,
+                    &snapshot.p,
+                    snapshot.t.as_deref(),
+                    None,
+                );
+                export_offline_html_report_with_xy(&sample_report, &xy_curves, &out_html)?;
                 let html_txt = std::fs::read_to_string(&out_html)
                     .map_err(|e| format!("read smoke html failed: {e}"))?;
                 if html_txt.contains("http://")
                     || html_txt.contains("https://")
                     || !html_txt.contains("dir=\"rtl\"")
                     || !html_txt.contains("<svg")
+                    || !html_txt.contains("data-xy-id=\"u_y\"")
                     || !html_txt.contains("SHA256")
                 {
                     return Err("Offline HTML report smoke verification failed".to_owned());

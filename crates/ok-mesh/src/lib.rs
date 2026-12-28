@@ -7,12 +7,18 @@
 pub mod csr;
 pub mod geometry;
 pub mod gmsh;
+pub mod parametric;
 pub mod quality;
 pub mod structured;
 pub mod wall_distance;
 
 pub use csr::CsrPattern;
 pub use gmsh::parse_gmsh_v41;
+pub use parametric::{
+    generate_channel_block_2d, generate_elbow_90_2d, generate_nozzle_diffuser_2d,
+    generate_parametric_bfs_2d, ChannelBlockParams, Elbow90Params, NozzleDiffuserParams,
+    ParametricBfsParams,
+};
 pub use quality::{inspect_quality, MeshQualityReport, MeshQualityStatus};
 pub use structured::{
     generate_bfs_2d, generate_box_3d, generate_rect_2d, generate_rect_2d_stretched,

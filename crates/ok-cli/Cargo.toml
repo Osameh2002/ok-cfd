@@ -61,6 +61,10 @@ path = "../../tests/frozen/phase11_v1_readiness.rs"
 name = "phase12_student_workbench"
 path = "../../tests/frozen/phase12_student_workbench.rs"
 
+[[test]]
+name = "phase13_parametric_xy_bfs1125"
+path = "../../tests/frozen/phase13_parametric_xy_bfs1125.rs"
+
 [features]
 default = ["gpu", "gui"]
 gpu = ["ok-linalg/gpu", "ok-solver/gpu", "ok-mcp/gpu"]

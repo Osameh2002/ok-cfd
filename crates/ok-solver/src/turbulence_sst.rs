@@ -1116,6 +1116,61 @@ impl SstSolver {
         (cf_pts, cp_pts, p_ref_station)
     }
 
+    /// Extract signed full bottom-wall `(x/H, Cf)` and `(x/H, Cp)` profiles including BOTH the
+    /// upstream channel floor (`x/H < 0`, `y = step_height`) and the downstream step floor
+    /// (`x/H >= 0`, `y = 0`), enabling full-range `ER = 1.125` validation against Driver & Seegmiller.
+    #[must_use]
+    pub fn bfs_full_bottom_wall_cf_cp(
+        mesh: &Mesh,
+        rho: f64,
+        mu: f64,
+        u_ref: f64,
+        sol: &SstSolution,
+    ) -> (Vec<[f64; 2]>, Vec<[f64; 2]>) {
+        let Some(patch) = mesh.patches.iter().find(|p| p.name == "wall_bottom") else {
+            return (Vec::new(), Vec::new());
+        };
+        let q_dyn = 0.5 * rho * u_ref * u_ref;
+        let mut raw_rows: Vec<(f64, f64, f64)> = Vec::new();
+        for f in patch.start..patch.end {
+            let c = mesh.owner[f];
+            let area = mesh.face_area_mag[f].max(1e-30);
+            let nx = mesh.face_areas_x[f] / area;
+            let ny = mesh.face_areas_y[f] / area;
+            let nz = mesh.face_areas_z[f] / area;
+            let dn = ((mesh.face_centers_x[f] - mesh.cell_centers_x[c]) * nx
+                + (mesh.face_centers_y[f] - mesh.cell_centers_y[c]) * ny
+                + (mesh.face_centers_z[f] - mesh.cell_centers_z[c]) * nz)
+                .abs()
+                .max(1e-30);
+            let mu_w = sst_wall_effective_mu(rho, mu, sol.k.values[c], dn);
+            let tau_w = mu_w * sol.flow.velocity.x[c] / dn;
+            let cf = if q_dyn > 0.0 { tau_w / q_dyn } else { 0.0 };
+            raw_rows.push((mesh.face_centers_x[f], cf, sol.flow.pressure.values[c]));
+        }
+        raw_rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+        // Reference p_ref near x/H = -4.0 (matching Driver & Seegmiller's cp_orig convention).
+        let p_ref = raw_rows
+            .iter()
+            .min_by(|a, b| (a.0 + 4.0).abs().total_cmp(&(b.0 + 4.0).abs()))
+            .map_or(0.0, |r| r.2);
+        let cf_pts = raw_rows.iter().map(|&(x, cf, _)| [x, cf]).collect();
+        let cp_pts = raw_rows
+            .iter()
+            .map(|&(x, _, p)| {
+                [
+                    x,
+                    if q_dyn > 0.0 {
+                        (p - p_ref) / q_dyn
+                    } else {
+                        0.0
+                    },
+                ]
+            })
+            .collect();
+        (cf_pts, cp_pts)
+    }
+
     /// Extract the full `(x, Cf)` profile along a flat solid wall patch (sorted by `x`).
     #[must_use]
     pub fn wall_cf_profile(

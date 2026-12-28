@@ -15,7 +15,8 @@ use ok_core::{
 use ok_fvm::{BoundarySet, ConvectionScheme, PressureBc, SlopeLimiter, ThermalBc, VelocityBc};
 use ok_linalg::Preconditioner;
 use ok_mesh::{
-    generate_bfs_2d, generate_rect_2d, generate_rect_2d_stretched, parse_gmsh_v41, Mesh,
+    generate_bfs_2d, generate_parametric_bfs_2d, generate_rect_2d, generate_rect_2d_stretched,
+    parse_gmsh_v41, Mesh, ParametricBfsParams,
 };
 use ok_solver::{BoussinesqConfig, SimpleConfig, SimpleSolver, SstConfig, SstSolver};
 
@@ -471,6 +472,97 @@ fn solve_bfs_sst(
     })
 }
 
+fn solve_bfs_sst_er1125(
+    n: usize,
+    re_h: f64,
+    tol: f64,
+    max_iters: usize,
+    momentum_scheme: ConvectionScheme,
+    scheme_label: &'static str,
+    is_coarse_o1: bool,
+) -> Result<BfsRun, String> {
+    let p = ParametricBfsParams::driver_seegmiller_er1125(n);
+    let mesh = generate_parametric_bfs_2d(&p).map_err(|e| e.to_string())?;
+    let (mut vb, mut pb, mut tb) = (Vec::new(), Vec::new(), Vec::new());
+    for patch in &mesh.patches {
+        match patch.name.as_str() {
+            "inlet" => {
+                vb.push(VelocityBc::Fixed([1.0, 0.0, 0.0]));
+                pb.push(PressureBc::ZeroGradient);
+            }
+            "outlet" => {
+                vb.push(VelocityBc::ZeroGradient);
+                pb.push(PressureBc::FixedValue(0.0));
+            }
+            "front_and_back" => {
+                vb.push(VelocityBc::Symmetry);
+                pb.push(PressureBc::ZeroGradient);
+            }
+            _ => {
+                vb.push(VelocityBc::Fixed([0.0, 0.0, 0.0]));
+                pb.push(PressureBc::ZeroGradient);
+            }
+        }
+        tb.push(ThermalBc::Adiabatic);
+    }
+    let bcs = BoundarySet {
+        velocity: vb,
+        pressure: pb,
+        thermal: tb,
+    };
+    let mu = 1.0 / re_h;
+    let cfg = SstConfig {
+        rho: 1.0,
+        mu,
+        k_inlet: 1.5 * (0.03_f64).powi(2),
+        omega_inlet: 5.0,
+        max_iterations: max_iters,
+        residual_tolerance: tol,
+        urf_u: 0.45,
+        urf_p: 0.2,
+        urf_turb: 0.4,
+        initial_velocity: [1.0, 0.0, 0.0],
+        wall_patches: vec![
+            "wall_bottom".to_owned(),
+            "wall_step".to_owned(),
+            "wall_top".to_owned(),
+        ],
+        log_every: None,
+    };
+    let (sol, rep) = SstSolver::solve_with_options(
+        &mesh,
+        &bcs,
+        &cfg,
+        momentum_scheme,
+        ConvectionScheme::Upwind,
+        Preconditioner::Amg,
+        "bfs_tier2_er1125",
+        "phase13",
+    )
+    .map_err(|e| e.to_string())?;
+    let xr_over_h = SstSolver::bfs_reattachment_x(&mesh, &sol);
+    let (cf_curve, cp_curve) = SstSolver::bfs_full_bottom_wall_cf_cp(&mesh, 1.0, mu, 1.0, &sol);
+    Ok(BfsRun {
+        scheme_label,
+        is_coarse_o1,
+        n,
+        n_cells: mesh.n_cells,
+        re_h,
+        iters: rep.iterations,
+        res_u: rep.res_u,
+        res_v: rep.res_v,
+        res_p: rep.res_p,
+        tol_eff: cfg.residual_tolerance,
+        mass_imbalance: rep.mass_imbalance,
+        y_plus_min: rep.y_plus_min,
+        y_plus_max: rep.y_plus_max,
+        converged: rep.converged,
+        xr_over_h,
+        cf_curve,
+        cp_curve,
+    })
+}
+
 /// Strictly evaluate honest BFS verdict from scheme order, `xr/H` error, and curve `L2_rel`.
 /// Coarse `O1` screening runs NEVER receive `Tier2Verdict::Validated`.
 #[must_use]
@@ -895,6 +987,116 @@ pub fn run_validate_tier2(
                     }
                 }
                 Err(e) => println!("BFS_SST [{scheme_label}] ERROR: {e}"),
+            }
+        }
+
+        // Phase 13: Driver & Seegmiller (1985) matched geometry (ER = 1.125, H=1, H_in=8, x/H in [-9, 40])
+        let er1125_n_o1 = bfs_n.max(12);
+        let er1125_n_o2 = 24_usize.max(bfs_n);
+        println!(
+            "\n=== BFS ER=1.125 (Driver & Seegmiller Matched Geometry, H=1, H_in=8, L_up=9, L_down=40, Re_H=36000) ==="
+        );
+        let er1125_plans = [
+            (er1125_n_o1, ConvectionScheme::Upwind, "O1", true),
+            (
+                er1125_n_o2,
+                ConvectionScheme::LimitedLinearUpwind(SlopeLimiter::BarthJespersen),
+                "O2(BJ)",
+                false,
+            ),
+        ];
+        for (n_run, scheme, scheme_label, is_coarse_o1) in er1125_plans {
+            match solve_bfs_sst_er1125(
+                n_run,
+                re_h,
+                tol_req,
+                3000,
+                scheme,
+                scheme_label,
+                is_coarse_o1,
+            ) {
+                Ok(b) => {
+                    let xr_s = b
+                        .xr_over_h
+                        .map_or_else(|| "NONE".to_owned(), |v| format!("{v:.4}"));
+                    println!(
+                        "BFS_ER1125 | scheme={} | ER=1.125 | N={} | n_cells={} | iters={} | conv={} | res_u={:.2e} res_v={:.2e} res_p={:.2e} | tol_eff={:.1e} | mass={:.2e} | y+=[{:.2},{:.2}] | xr/H_sim={xr_s}",
+                        b.scheme_label, b.n, b.n_cells, b.iters, b.converged, b.res_u, b.res_v, b.res_p, b.tol_eff, b.mass_imbalance, b.y_plus_min, b.y_plus_max
+                    );
+                    let mut cf_l2_rel = None;
+                    if let Some(ref_cf) = &exp_cf_curve {
+                        match compare_curve_in_overlap(ref_cf, &b.cf_curve) {
+                            Ok(m) => {
+                                cf_l2_rel = Some(m.l2_rel);
+                                println!(
+                                    "  CURVE Cf(x/H) vs cf.exp.dat [ER=1.125]: n_points={} x/H=[{:.3},{:.3}] RMSE={:.4e} L2_rel={:.2}% L_inf={:.4e} max_abs_err={:.4e}",
+                                    m.n_points, m.x_min, m.x_max, m.rmse, m.l2_rel * 100.0, m.l_inf, m.l_inf
+                                );
+                            }
+                            Err(e) => println!("  CURVE Cf(x/H) vs cf.exp.dat [ER=1.125]: {e}"),
+                        }
+                    }
+                    let mut cp_l2_rel = None;
+                    if let Some(ref_cp) = &exp_cp_curve {
+                        // Align raw cp_orig datum directly at x/H = -4.0 (Driver & Seegmiller reference).
+                        let x_datum = -4.0_f64;
+                        let ref_at_datum = ref_cp
+                            .iter()
+                            .copied()
+                            .min_by(|a, c| {
+                                (a[0] - x_datum).abs().total_cmp(&(c[0] - x_datum).abs())
+                            })
+                            .map_or(0.0, |p| p[1]);
+                        let shifted_ref: Vec<[f64; 2]> = ref_cp
+                            .iter()
+                            .map(|&[x, cp]| [x, cp - ref_at_datum])
+                            .collect();
+                        match compare_curve_in_overlap(&shifted_ref, &b.cp_curve) {
+                            Ok(m) => {
+                                cp_l2_rel = Some(m.l2_rel);
+                                println!(
+                                    "  CURVE Cp(x/H) vs cp.expnew.dat [ER=1.125, cp_orig datum x/H=-4.0]: n_points={} x/H=[{:.3},{:.3}] RMSE={:.4e} L2_rel={:.2}% L_inf={:.4e} max_abs_err={:.4e}",
+                                    m.n_points, m.x_min, m.x_max, m.rmse, m.l2_rel * 100.0, m.l_inf, m.l_inf
+                                );
+                            }
+                            Err(e) => println!("  CURVE Cp(x/H) vs cp.expnew.dat [ER=1.125]: {e}"),
+                        }
+                    }
+                    if let (Some(xr_sim), Some(ds)) = (b.xr_over_h, &bfs_locked_ds) {
+                        let cmp = compare_scalar_entry(
+                            ds,
+                            re_h,
+                            "xr_over_H",
+                            xr_sim,
+                            bfs_locked_sha.as_deref(),
+                        );
+                        let honest = evaluate_bfs_honest_verdict(
+                            b.is_coarse_o1,
+                            cmp.hash_verified,
+                            cmp.pct_error,
+                            cf_l2_rel,
+                            cp_l2_rel,
+                            10.0,
+                        );
+                        let note = if b.is_coarse_o1 {
+                            "Coarse O1 screening ONLY (ER=1.125 matched; uniform inlet velocity vs developed lab channel)."
+                        } else if honest == Tier2Verdict::OutOfTolerance {
+                            "OutOfTolerance vs strict 10% curve/xr criterion (tolerance NOT loosened; uniform inlet vs developed lab channel & finite wall y+)."
+                        } else {
+                            "Matched LOCKED_PRIMARY xr/H and Cf/Cp curves within 10% on ER=1.125."
+                        };
+                        println!(
+                            "  vs Driver & Seegmiller Raw Exp [ER=1.125]: xr/H_exp={} | err={}% | hash_verified={} | verdict={} | note={note}",
+                            cmp.ref_value.map_or("N/A".to_owned(), |v| format!("{v:.4}")),
+                            cmp.pct_error.map_or("N/A".to_owned(), |v| format!("{v:.2}")),
+                            cmp.hash_verified,
+                            honest
+                        );
+                    } else {
+                        println!("  vs Driver & Seegmiller Raw Exp [ER=1.125]: xr/H not detected (Unproven)");
+                    }
+                }
+                Err(e) => println!("BFS_ER1125 [{scheme_label}] ERROR: {e}"),
             }
         }
     }

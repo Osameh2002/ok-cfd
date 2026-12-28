@@ -2,10 +2,16 @@
 //! printable HTML report writers.
 
 pub mod export;
+pub mod profiles;
 
 pub use export::{
-    profile_csv_path, render_offline_html_report, write_csv_with_profile,
-    write_offline_html_report, HtmlReportData, ReportGciInfo, ReportLang, ResidualPoint,
+    profile_csv_path, render_offline_html_report, render_offline_html_report_with_xy,
+    write_csv_with_profile, write_offline_html_report, write_offline_html_report_with_xy,
+    HtmlReportData, ReportGciInfo, ReportLang, ResidualPoint,
+};
+pub use profiles::{
+    extract_xy_profiles, select_centerline_and_wall, ProfileExtractContext, ProfileSelection,
+    XyCurve, XyPlotKind,
 };
 
 use std::fs::File;

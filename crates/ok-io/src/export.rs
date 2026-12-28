@@ -10,6 +10,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use ok_core::CoreError;
 use ok_mesh::Mesh;
 
+use crate::profiles::{select_centerline_and_wall, XyCurve};
+
 /// Language selector for offline printable HTML engineering reports.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ReportLang {
@@ -179,49 +181,8 @@ pub fn write_csv_with_profile(
         w.flush()?;
     }
 
-    // 2. Write companion centerline & bottom-wall profile CSV
-    let mut x_min = f64::INFINITY;
-    let mut x_max = f64::NEG_INFINITY;
-    let mut y_min = f64::INFINITY;
-    let mut y_max = f64::NEG_INFINITY;
-    for c in 0..nc {
-        x_min = x_min.min(mesh.cell_centers_x[c]);
-        x_max = x_max.max(mesh.cell_centers_x[c]);
-        y_min = y_min.min(mesh.cell_centers_y[c]);
-        y_max = y_max.max(mesh.cell_centers_y[c]);
-    }
-    let x_mid = 0.5 * (x_min + x_max);
-    let y_mid = 0.5 * (y_min + y_max);
-
-    let best_dx = (0..nc)
-        .map(|c| (mesh.cell_centers_x[c] - x_mid).abs())
-        .fold(f64::INFINITY, f64::min);
-    let best_dy = (0..nc)
-        .map(|c| (mesh.cell_centers_y[c] - y_mid).abs())
-        .fold(f64::INFINITY, f64::min);
-    let x_band = (best_dx + 1e-6 * (x_max - x_min).max(1.0)).max(1e-9);
-    let y_band = (best_dy + 1e-6 * (y_max - y_min).max(1.0)).max(1e-9);
-
-    let mut cx_ids: Vec<usize> = (0..nc)
-        .filter(|&c| (mesh.cell_centers_y[c] - y_mid).abs() <= y_band)
-        .collect();
-    cx_ids.sort_by(|&a, &b| mesh.cell_centers_x[a].total_cmp(&mesh.cell_centers_x[b]));
-
-    let mut cy_ids: Vec<usize> = (0..nc)
-        .filter(|&c| (mesh.cell_centers_x[c] - x_mid).abs() <= x_band)
-        .collect();
-    cy_ids.sort_by(|&a, &b| mesh.cell_centers_y[a].total_cmp(&mesh.cell_centers_y[b]));
-
-    let mut wall_rows: Vec<(f64, usize)> = Vec::new();
-    for patch in &mesh.patches {
-        let low = patch.name.to_ascii_lowercase();
-        if low == "bottom_wall" || low == "wall_bottom" {
-            for f in patch.start..patch.end {
-                wall_rows.push((mesh.face_centers_x[f], mesh.owner[f]));
-            }
-        }
-    }
-    wall_rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+    // 2. Write companion centerline & bottom-wall profile CSV using shared single-source selection
+    let sel = select_centerline_and_wall(mesh);
 
     {
         let f = File::create(&profile_path)?;
@@ -253,13 +214,13 @@ pub fn write_csv_with_profile(
                 }
                 Ok(())
             };
-        for c in cx_ids {
+        for c in sel.centerline_x {
             write_row(&mut w, "centerline_x", mesh.cell_centers_x[c], c)?;
         }
-        for c in cy_ids {
+        for c in sel.centerline_y {
             write_row(&mut w, "centerline_y", mesh.cell_centers_y[c], c)?;
         }
-        for (xf, c) in wall_rows {
+        for (xf, c) in sel.bottom_wall {
             write_row(&mut w, "bottom_wall", xf, c)?;
         }
         w.flush()?;
@@ -271,8 +232,15 @@ pub fn write_csv_with_profile(
 /// Render a completely self-contained, offline printable HTML engineering report (`Ctrl+P -> PDF`).
 /// Contains zero external URLs (`http://` or `https://`), zero CDNs, zero external fonts or scripts.
 #[must_use]
-#[allow(clippy::too_many_lines)]
 pub fn render_offline_html_report(data: &HtmlReportData) -> String {
+    render_offline_html_report_with_xy(data, &[])
+}
+
+/// Render an offline printable HTML report embedding both the `log10` convergence chart and
+/// single-source analytical `XY` line plots as inline HTML5 `<svg>` (zero `http://`/`https://`).
+#[must_use]
+#[allow(clippy::too_many_lines)]
+pub fn render_offline_html_report_with_xy(data: &HtmlReportData, xy_curves: &[XyCurve]) -> String {
     let is_fa = matches!(data.lang, ReportLang::Fa);
     let (lang_attr, dir_attr) = if is_fa { ("fa", "rtl") } else { ("en", "ltr") };
     let ts = format_utc_timestamp_now();
@@ -341,6 +309,7 @@ pub fn render_offline_html_report(data: &HtmlReportData) -> String {
     };
 
     let svg = render_convergence_svg(&data.history, is_fa);
+    let xy_section = render_xy_section_html(xy_curves, is_fa);
     let mut bc_html = String::new();
     if data.bc_lines.is_empty() {
         let _ = writeln!(bc_html, "<li>-</li>");
@@ -520,7 +489,7 @@ pub fn render_offline_html_report(data: &HtmlReportData) -> String {
 
   <h2>{sec_conv}</h2>
   <div class="svg-wrap" dir="ltr">{svg}</div>
-
+{xy_section}
   <h2>{sec_gci}</h2>
   {gci_html}
 
@@ -588,6 +557,7 @@ pub fn render_offline_html_report(data: &HtmlReportData) -> String {
         res_v = data.res_v,
         res_p = data.res_p,
         svg = svg,
+        xy_section = xy_section,
         gci_html = gci_html,
         verif_cls = verif_cls,
         valid_cls = valid_cls,
@@ -603,14 +573,160 @@ pub fn write_offline_html_report(
     data: &HtmlReportData,
     output_path: &Path,
 ) -> Result<PathBuf, CoreError> {
+    write_offline_html_report_with_xy(data, &[], output_path)
+}
+
+/// Write a self-contained offline printable HTML report with embedded `XY` SVG plots to disk.
+pub fn write_offline_html_report_with_xy(
+    data: &HtmlReportData,
+    xy_curves: &[XyCurve],
+    output_path: &Path,
+) -> Result<PathBuf, CoreError> {
     if let Some(parent) = output_path.parent() {
         if !parent.as_os_str().is_empty() {
             std::fs::create_dir_all(parent)?;
         }
     }
-    let html = render_offline_html_report(data);
+    let html = render_offline_html_report_with_xy(data, xy_curves);
     std::fs::write(output_path, html)?;
     Ok(output_path.to_path_buf())
+}
+
+fn render_xy_section_html(curves: &[XyCurve], is_fa: bool) -> String {
+    if curves.is_empty() {
+        return String::new();
+    }
+    let heading = if is_fa {
+        "۵-ب. نمودارهای تحلیلی XY (SVG توکار، تک‌منبع با CSV)"
+    } else {
+        "5b. Analytical XY Plots (Embedded SVG, Single-Source with CSV)"
+    };
+    let mut out = format!(
+        "\n  <h2>{}</h2>\n  <div class=\"grid2\">\n",
+        html_escape(heading)
+    );
+    for curve in curves {
+        let title = if is_fa {
+            curve.title_fa
+        } else {
+            curve.title_en
+        };
+        let svg = render_xy_svg(curve);
+        let _ = writeln!(
+            out,
+            "    <div><p style=\"margin:4px 0;font-weight:600;font-size:0.86rem\">{}</p><div class=\"svg-wrap\" dir=\"ltr\">{svg}</div></div>",
+            html_escape(title)
+        );
+    }
+    out.push_str("  </div>\n");
+    out
+}
+
+/// Render one inline HTML5 `<svg>` `XY` curve (zero `xmlns` HTTP URI).
+fn render_xy_svg(curve: &XyCurve) -> String {
+    let w = 400.0_f64;
+    let h = 190.0_f64;
+    let pad_l = 58.0_f64;
+    let pad_r = 16.0_f64;
+    let pad_t = 18.0_f64;
+    let pad_b = 34.0_f64;
+    let pw = w - pad_l - pad_r;
+    let ph = h - pad_t - pad_b;
+
+    let mut x_min = f64::INFINITY;
+    let mut x_max = f64::NEG_INFINITY;
+    let mut y_min = f64::INFINITY;
+    let mut y_max = f64::NEG_INFINITY;
+    for &[x, y] in &curve.points {
+        x_min = x_min.min(x);
+        x_max = x_max.max(x);
+        y_min = y_min.min(y);
+        y_max = y_max.max(y);
+    }
+    let dx = (x_max - x_min).max(1e-12);
+    let dy_raw = (y_max - y_min).abs();
+    let dy = if dy_raw < 1e-12 { 1.0 } else { dy_raw };
+    let y_lo = if dy_raw < 1e-12 {
+        y_min - 0.5
+    } else {
+        y_min - 0.05 * dy
+    };
+    let y_hi = if dy_raw < 1e-12 {
+        y_max + 0.5
+    } else {
+        y_max + 0.05 * dy
+    };
+    let y_span = (y_hi - y_lo).max(1e-12);
+
+    let mut s = format!(
+        r##"<svg viewBox="0 0 {w:.0} {h:.0}" width="100%" height="190" role="img" data-xy-id="{}" aria-label="{}">"##,
+        html_escape(curve.id),
+        html_escape(curve.title_en)
+    );
+    let _ = write!(
+        s,
+        r##"<rect class="plot-bg" x="0" y="0" width="{w:.0}" height="{h:.0}" fill="#0f172a"/>"##
+    );
+    for t in 0..=4 {
+        let f = t as f64 / 4.0;
+        let gy = pad_t + (1.0 - f) * ph;
+        let yv = y_lo + f * y_span;
+        let _ = write!(
+            s,
+            r##"<line class="grid" x1="{pad_l:.1}" y1="{gy:.1}" x2="{:.1}" y2="{gy:.1}" stroke="#334155" stroke-width="0.7"/>"##,
+            pad_l + pw
+        );
+        let _ = write!(
+            s,
+            r##"<text x="{:.1}" y="{:.1}" fill="#cbd5e1" font-family="Consolas,monospace" font-size="9" text-anchor="end">{yv:.2e}</text>"##,
+            pad_l - 6.0,
+            gy + 3.0
+        );
+        let gx = pad_l + f * pw;
+        let xv = x_min + f * dx;
+        let _ = write!(
+            s,
+            r##"<line class="grid" x1="{gx:.1}" y1="{pad_t:.1}" x2="{gx:.1}" y2="{:.1}" stroke="#1e293b" stroke-width="0.6"/>"##,
+            pad_t + ph
+        );
+        if t == 0 || t == 2 || t == 4 {
+            let _ = write!(
+                s,
+                r##"<text x="{gx:.1}" y="{:.1}" fill="#cbd5e1" font-family="Consolas,monospace" font-size="9" text-anchor="middle">{xv:.3}</text>"##,
+                pad_t + ph + 13.0
+            );
+        }
+    }
+    let _ = write!(
+        s,
+        r##"<rect x="{pad_l:.1}" y="{pad_t:.1}" width="{pw:.1}" height="{ph:.1}" fill="none" stroke="#64748b" stroke-width="1"/>"##
+    );
+    let mut pts = String::new();
+    for &[x, y] in &curve.points {
+        let sx = pad_l + ((x - x_min) / dx).clamp(0.0, 1.0) * pw;
+        let sy = pad_t + (1.0 - ((y - y_lo) / y_span).clamp(0.0, 1.0)) * ph;
+        let _ = write!(pts, "{sx:.1},{sy:.1} ");
+    }
+    let _ = write!(
+        s,
+        r##"<polyline fill="none" stroke="#38bdf8" stroke-width="1.8" points="{}"/>"##,
+        pts.trim_end()
+    );
+    let _ = write!(
+        s,
+        r##"<text x="{:.1}" y="{:.1}" fill="#94a3b8" font-family="Consolas,monospace" font-size="9" text-anchor="middle">{}</text>"##,
+        pad_l + pw * 0.5,
+        h - 4.0,
+        html_escape(curve.x_label)
+    );
+    let _ = write!(
+        s,
+        r##"<text x="8" y="11" fill="#38bdf8" font-family="Consolas,monospace" font-size="9" font-weight="600">{} (n={})</text>"##,
+        html_escape(curve.y_label),
+        curve.points.len()
+    );
+    s.push_str("</svg>");
+    s
 }
 
 /// Build an inline HTML5 `<svg>` `log10` convergence chart with zero `xmlns` HTTP URI.

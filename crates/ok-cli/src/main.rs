@@ -10,8 +10,8 @@ mod validation_cmd;
 use clap::{Parser, Subcommand};
 use ok_core::{sha256_hex, CaseSpec, RunVerdict, OK_LICENSE, OK_VERSION, SCHEMA_VERSION};
 use ok_io::{
-    write_csv_with_profile, write_offline_html_report, write_vtu, CellField, HtmlReportData,
-    ReportLang, ResidualPoint,
+    extract_xy_profiles, write_csv_with_profile, write_offline_html_report_with_xy, write_vtu,
+    CellField, HtmlReportData, ProfileExtractContext, ReportLang, ResidualPoint,
 };
 use ok_linalg::{configure_max_threads, ComputeBackend, Preconditioner};
 use ok_mesh::gmsh::parse_gmsh_v41_file;
@@ -347,9 +347,9 @@ fn main() -> ExitCode {
             println!("license: {OK_LICENSE} (Clean-Room)");
             println!("schema_version: {SCHEMA_VERSION}");
             println!(
-                "phase: 12 / v0.9.5-beta (Offline Student Workbench: Custom BC Editor, CSV+HTML Reports, Honest BFS O1/O2 Curves; builds on Phase 11 v1.0.0-rc1, Phase 10 v0.9.4-rc1, Phase 9 v0.9.3-rc1, Phase 8 v0.9.2, Phase 7 v0.9.1)"
+                "phase: 13 / v0.9.6-beta (Parametric 2D Mesher, Single-Source XY Plots in GUI/HTML, BFS ER=1.125; builds on Phase 12 v0.9.5-beta, Phase 11 v1.0.0-rc1, Phase 10 v0.9.4-rc1, Phase 9 v0.9.3-rc1, Phase 8 v0.9.2, Phase 7 v0.9.1)"
             );
-            println!("release_target: v0.9.5-beta (internal crate version 0.1.0 kept for frozen Phase 0 contract)");
+            println!("release_target: v0.9.6-beta (internal crate version 0.1.0 kept for frozen Phase 0 contract)");
             println!("modules:");
             println!("  ok-core   : implemented (schema, sha256, gci 2D/3D)");
             println!(
@@ -602,7 +602,7 @@ fn run_solve_case(
         );
         let report_data = HtmlReportData {
             lang: report_lang,
-            release_label: "v0.9.5-beta".to_owned(),
+            release_label: "v0.9.6-beta".to_owned(),
             internal_version: OK_VERSION.to_owned(),
             title: format!("CFD Report: {}", spec.case_name),
             case_name: spec.case_name.clone(),
@@ -641,7 +641,25 @@ fn run_solve_case(
             history,
             gci: None,
         };
-        match write_offline_html_report(&report_data, html_path) {
+        let prof_ctx = ProfileExtractContext {
+            rho: spec.fluid.density_kg_m3,
+            mu: spec.fluid.dynamic_viscosity_pa_s,
+            u_ref: max_u,
+            k_cond: spec.fluid.thermal_conductivity_w_m_k,
+            wall_t_hot: None,
+            wall_t_cold: None,
+            cf_curve: None,
+            nu_curve: None,
+        };
+        let xy_curves = extract_xy_profiles(
+            &mesh,
+            &sol.velocity.x,
+            &sol.velocity.y,
+            &sol.pressure.values,
+            sol.temperature.as_ref().map(|t| t.values.as_slice()),
+            Some(&prof_ctx),
+        );
+        match write_offline_html_report_with_xy(&report_data, &xy_curves, html_path) {
             Ok(p) => println!("exported_html_report: {}", p.display()),
             Err(err) => {
                 eprintln!("FAILED: HTML report export error: {err}");

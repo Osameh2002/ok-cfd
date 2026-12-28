@@ -37,7 +37,7 @@ Every dataset JSON file must include:
 | `nasa_tmr_backstep_cf_exp_locked.json` | `Re_H = 36000` | `Cf(x/H)`, `xr/H` (`6.2787`) | `LOCKED_PRIMARY` (`raw/Backstep_validation__cf.exp.dat`) | Verified SHA256 (enables `Validated` within tolerance) |
 | `nasa_tmr_flatplate_sstv_locked.json` | `Re_L = 5e6` (`L=2.0`) | `Cf(x=0.970084)` (`0.002717`) | `LOCKED_PRIMARY` (`raw/FlatPlate_validation__cf_incomp_results_sstv.dat`) | Verified SHA256 (enables `Validated` within tolerance) |
 
-> Raw public NASA Langley TMR / TMBWG files downloaded on `2026-12-28` are stored under `validation/datasets/raw/` with exact URLs and SHA256 digests in `validation/datasets/raw/SHA256SUMS.txt`. The 4 Phase 9 dataset JSON files remain untouched to preserve `tests/frozen/phase9_validation_ai_hardening.rs`.
+> Raw public NASA Langley TMR / TMBWG files downloaded on `2026-12-28` (~385 KB total, U.S. Government public domain / open archive) are tracked in Git under `validation/datasets/raw/` via the `.gitignore` exception `!validation/datasets/raw/*.dat`, with exact source URLs and SHA256 digests in `validation/datasets/raw/SHA256SUMS.txt`. The 4 Phase 9 dataset JSON files remain untouched to preserve `tests/frozen/phase9_validation_ai_hardening.rs`.
 
 ## Note on NASA TMR Location
 The former NASA Langley TMR site (`turbmodels.larc.nasa.gov`) is maintained by the Turbulence Model Benchmarking Working Group (TMBWG) at `https://tmbwg.github.io/turbmodels/` (`https://github.com/TMBWG/turbmodels`).

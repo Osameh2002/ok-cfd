@@ -12,12 +12,16 @@ use ok_core::{
 };
 use ok_fvm::{BoundarySet, ConvectionScheme, PressureBc, ThermalBc, VelocityBc};
 use ok_io::{
-    write_csv_with_profile, write_offline_html_report, write_pvd, write_vtu, CellField,
-    HtmlReportData,
+    write_csv_with_profile, write_offline_html_report_with_xy, write_pvd, write_vtu, CellField,
+    HtmlReportData, XyCurve,
 };
 use ok_linalg::{ComputeBackend, Preconditioner};
 use ok_mesh::gmsh::parse_gmsh_v41_file;
-use ok_mesh::{generate_bfs_2d, generate_rect_2d, Mesh};
+use ok_mesh::{
+    generate_bfs_2d, generate_channel_block_2d, generate_elbow_90_2d, generate_nozzle_diffuser_2d,
+    generate_parametric_bfs_2d, generate_rect_2d, ChannelBlockParams, Elbow90Params, Mesh,
+    NozzleDiffuserParams, ParametricBfsParams,
+};
 use ok_solver::{
     extract_cavity_metrics, BackendOptions, BoussinesqConfig, SimpleConfig, SimpleSolver,
     SolveProgress, SstConfig, SstSolver,
@@ -1006,9 +1010,299 @@ pub fn export_snapshot_csv(
     .map_err(|e| e.to_string())
 }
 
-/// Export a self-contained offline printable HTML engineering report.
+/// Export a self-contained offline printable HTML engineering report with optional `XY` SVG plots.
 pub fn export_offline_html_report(data: &HtmlReportData, path: &Path) -> Result<PathBuf, String> {
-    write_offline_html_report(data, path).map_err(|e| e.to_string())
+    export_offline_html_report_with_xy(data, &[], path)
+}
+
+/// Export a self-contained offline printable HTML report embedding `xy_curves` as inline `<svg>`.
+pub fn export_offline_html_report_with_xy(
+    data: &HtmlReportData,
+    xy_curves: &[XyCurve],
+    path: &Path,
+) -> Result<PathBuf, String> {
+    write_offline_html_report_with_xy(data, xy_curves, path).map_err(|e| e.to_string())
+}
+
+/// Built-in parametric 2D geometries available without external Gmsh.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ParametricShape {
+    NozzleDiffuser,
+    Elbow90,
+    ChannelBlock,
+    Bfs,
+}
+
+impl ParametricShape {
+    pub const ALL: [Self; 4] = [
+        Self::NozzleDiffuser,
+        Self::Elbow90,
+        Self::ChannelBlock,
+        Self::Bfs,
+    ];
+
+    #[must_use]
+    pub const fn slug(self) -> &'static str {
+        match self {
+            Self::NozzleDiffuser => "nozzle_diffuser",
+            Self::Elbow90 => "elbow_90",
+            Self::ChannelBlock => "channel_block",
+            Self::Bfs => "parametric_bfs",
+        }
+    }
+}
+
+/// Editable parameter bundle for the GUI internal Geometry Builder.
+#[derive(Debug, Clone)]
+pub struct ParametricBuilderState {
+    pub shape: ParametricShape,
+    pub nozzle: NozzleDiffuserParams,
+    pub elbow: Elbow90Params,
+    pub block: ChannelBlockParams,
+    pub bfs: ParametricBfsParams,
+}
+
+impl Default for ParametricBuilderState {
+    fn default() -> Self {
+        Self {
+            shape: ParametricShape::NozzleDiffuser,
+            nozzle: NozzleDiffuserParams::default(),
+            elbow: Elbow90Params::default(),
+            block: ChannelBlockParams::default(),
+            bfs: ParametricBfsParams::compact_er1125(12),
+        }
+    }
+}
+
+/// Build an in-memory parametric 2D mesh, inspect its quality metrics, and produce a wireframe
+/// preview [`FieldSnapshot`] plus recommended fluid settings `(rho, mu, inlet_u)` for one-click runs.
+pub fn build_parametric_mesh_for_gui(
+    state: &ParametricBuilderState,
+) -> Result<
+    (
+        FieldSnapshot,
+        LoadedMeshInfo,
+        String,
+        CustomFluidConfig,
+        f64,
+    ),
+    String,
+> {
+    let (mesh, label, fluid, inlet_u) = match state.shape {
+        ParametricShape::NozzleDiffuser => {
+            let m = generate_nozzle_diffuser_2d(&state.nozzle).map_err(|e| e.to_string())?;
+            let lbl = match state.nozzle.throat_height {
+                Some(ht) => format!(
+                    "Nozzle-Diffuser (L={:.2}, H={:.2}->{:.2}->{:.2})",
+                    state.nozzle.length, state.nozzle.inlet_height, ht, state.nozzle.outlet_height
+                ),
+                None => format!(
+                    "Diffuser/Nozzle (L={:.2}, H={:.2}->{:.2})",
+                    state.nozzle.length, state.nozzle.inlet_height, state.nozzle.outlet_height
+                ),
+            };
+            let fl = CustomFluidConfig {
+                rho: 1.0,
+                mu: 0.01,
+                solve_energy: false,
+                cp: 1005.0,
+                k: 0.026,
+            };
+            (m, lbl, fl, 1.0)
+        }
+        ParametricShape::Elbow90 => {
+            let m = generate_elbow_90_2d(&state.elbow).map_err(|e| e.to_string())?;
+            let lbl = format!(
+                "90° Elbow (R_in={:.2}, W={:.2})",
+                state.elbow.inner_radius, state.elbow.channel_width
+            );
+            let fl = CustomFluidConfig {
+                rho: 1.0,
+                mu: 0.01,
+                solve_energy: false,
+                cp: 1005.0,
+                k: 0.026,
+            };
+            (m, lbl, fl, 1.0)
+        }
+        ParametricShape::ChannelBlock => {
+            let m = generate_channel_block_2d(&state.block).map_err(|e| e.to_string())?;
+            let lbl = format!(
+                "Channel+Block ({:.2}x{:.2}, blk {:.2}x{:.2})",
+                state.block.channel_len,
+                state.block.channel_height,
+                state.block.block_width,
+                state.block.block_height
+            );
+            let fl = CustomFluidConfig {
+                rho: 1.0,
+                mu: 0.01,
+                solve_energy: false,
+                cp: 1005.0,
+                k: 0.026,
+            };
+            (m, lbl, fl, 1.0)
+        }
+        ParametricShape::Bfs => {
+            let m = generate_parametric_bfs_2d(&state.bfs).map_err(|e| e.to_string())?;
+            let er = state.bfs.expansion_ratio();
+            let lbl = format!(
+                "Parametric BFS (ER={er:.3}, H={:.2})",
+                state.bfs.step_height
+            );
+            let fl = CustomFluidConfig {
+                rho: 1.0,
+                mu: 0.005,
+                solve_energy: false,
+                cp: 1005.0,
+                k: 0.026,
+            };
+            (m, lbl, fl, 1.0)
+        }
+    };
+
+    let q = mesh.inspect_quality();
+    let patches: Vec<String> = mesh.patches.iter().map(|p| p.name.clone()).collect();
+    let nc = mesh.n_cells;
+    let info = LoadedMeshInfo {
+        path: PathBuf::from(format!("<parametric:{}>", state.shape.slug())),
+        n_cells: mesh.n_cells,
+        n_nodes: mesh.n_nodes(),
+        n_internal_faces: mesh.n_internal_faces,
+        n_boundary_faces: mesh.n_boundary_faces,
+        patches,
+        quality_status: q.status.as_str().to_owned(),
+        max_non_orth_deg: q.max_non_orthogonality_deg,
+        max_skewness: q.max_skewness,
+        gauss_closure_err: q.max_gauss_closure_error,
+        is_2d_compatible: true,
+        note: "Built-in parametric 2D mesh ready; edit BCs and click Start.".to_owned(),
+    };
+    let snap = FieldSnapshot::from_solution(
+        label.clone(),
+        mesh,
+        vec![0.0; nc],
+        vec![0.0; nc],
+        vec![0.0; nc],
+        vec![0.0; nc],
+        None,
+    );
+    Ok((snap, info, label, fluid, inlet_u))
+}
+
+/// Spawn a real solve directly on an in-memory parametric [`Mesh`] using Custom BC Editor settings.
+pub fn spawn_in_memory_mesh_solver_job(
+    mesh: Mesh,
+    case_label: String,
+    params: RunParams,
+    fluid: CustomFluidConfig,
+    patch_bcs: Vec<CustomPatchBc>,
+    cancel: std::sync::Arc<AtomicBool>,
+    tx: Sender<WorkerMsg>,
+) {
+    std::thread::spawn(move || {
+        let pool_res = rayon::ThreadPoolBuilder::new()
+            .num_threads(params.max_threads.max(1))
+            .build();
+        let exec =
+            || run_in_memory_mesh_job(mesh, case_label, &params, &fluid, &patch_bcs, &cancel, &tx);
+        let res = match pool_res {
+            Ok(pool) => pool.install(exec),
+            Err(_) => exec(),
+        };
+        if let Err(err) = res {
+            let _ = tx.send(WorkerMsg::Error(err));
+        }
+    });
+}
+
+fn run_in_memory_mesh_job(
+    mesh: Mesh,
+    case_label: String,
+    params: &RunParams,
+    fluid: &CustomFluidConfig,
+    patch_bcs: &[CustomPatchBc],
+    cancel: &AtomicBool,
+    tx: &Sender<WorkerMsg>,
+) -> Result<(), String> {
+    let t0 = Instant::now();
+    let (b_opts, precond) = backend_opts(params);
+    let pseudo_path = PathBuf::from(format!("{case_label}.parametric"));
+    let digest = sha256_hex(
+        format!(
+            "{case_label}:{}:{}:{}:{}",
+            mesh.n_cells, mesh.n_internal_faces, fluid.rho, fluid.mu
+        )
+        .as_bytes(),
+    );
+    let (cfg, bcs, _spec, _bc_lines) = build_simple_from_custom_msh(
+        &mesh,
+        &pseudo_path,
+        fluid,
+        patch_bcs,
+        params.max_iterations,
+        params.residual_tol,
+        &case_label,
+    )?;
+
+    let mut last_sent = 0_usize;
+    let mut cb = |prog: SolveProgress| {
+        if prog.iter == 1 || prog.iter >= last_sent + 5 {
+            last_sent = prog.iter;
+            let _ = tx.send(WorkerMsg::Progress(prog));
+        }
+    };
+    let (sol, rep, _pi, backend_used) = SimpleSolver::solve_with_options(
+        &mesh,
+        &bcs,
+        &cfg,
+        precond,
+        b_opts,
+        Some(cancel),
+        Some(&mut cb),
+        &case_label,
+        &digest,
+    )
+    .map_err(|e| e.to_string())?;
+    let max_u = sol
+        .velocity
+        .x
+        .iter()
+        .zip(sol.velocity.y.iter())
+        .map(|(&u, &v)| (u * u + v * v).sqrt())
+        .fold(0.0_f64, f64::max);
+    let snap = FieldSnapshot::from_solution(
+        case_label.clone(),
+        mesh,
+        sol.velocity.x,
+        sol.velocity.y,
+        sol.velocity.z,
+        sol.pressure.values,
+        sol.temperature.map(|t| t.values),
+    );
+    let _ = tx.send(WorkerMsg::Finished {
+        outcome: RunOutcome {
+            case_name: case_label,
+            iterations: rep.iterations,
+            converged: rep.converged,
+            termination: termination_label(rep.termination, cancel),
+            verification: format!("{:?}", rep.verdict.verification),
+            validation: format!("{:?}", rep.verdict.validation),
+            res_u: rep.res_u,
+            res_v: rep.res_v,
+            res_p: rep.res_p,
+            tol_requested: params.residual_tol,
+            tol_effective: cfg.residual_tolerance,
+            mass_imbalance: rep.mass_imbalance,
+            backend_used,
+            elapsed_ms: t0.elapsed().as_secs_f64() * 1000.0,
+            qoi_summary: format!("cells={} max_u={max_u:.4}", snap.mesh.n_cells),
+            y_plus_min: None,
+            y_plus_max: None,
+        },
+        snapshot: Box::new(snap),
+    });
+    Ok(())
 }
 
 /// Boundary condition type selectable in the GUI Custom BC Editor for external `.msh` meshes.

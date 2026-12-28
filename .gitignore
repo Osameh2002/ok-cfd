@@ -26,6 +26,7 @@ qa_artifacts/
 *.cas
 *.cas.h5
 *.dat
+!validation/datasets/raw/*.dat
 *.dat.h5
 *.vtu
 *.vtp
