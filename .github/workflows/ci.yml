@@ -1,0 +1,24 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  windows-checks:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Lean CPU CLI Phase 0 contract
+        run: cargo test -p ok-cli --no-default-features --test phase0_contract
+      - name: GUI unit tests
+        run: cargo test -p ok-gui --lib
+      # Note: `ok-gui` uses `ureq` with `native-tls` (Windows Schannel).
+      # Once TLS switches to pure-Rust `rustls` (or `libssl-dev` is installed in CI),
+      # add a matching `ubuntu-latest` job here for cross-platform checks.

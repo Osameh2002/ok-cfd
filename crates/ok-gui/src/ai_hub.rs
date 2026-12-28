@@ -17,7 +17,7 @@ use serde_json::{json, Value};
 
 /// Strict anti-hallucination system prompt embedded into every BYOK Copilot session.
 pub const ANTI_HALLUCINATION_SYSTEM_PROMPT: &str = "\
-You are OK-CFD Copilot inside ok-cfd v0.9.1. Follow these rules strictly:\n\
+You are OK-CFD Copilot inside ok-cfd v0.9.2. Follow these rules strictly:\n\
 1. NEVER fabricate, guess, or extrapolate numerical CFD results, residuals, Nu, Cf, xr/H, or GCI values.\n\
 2. Cite numbers ONLY from the attached live simulation snapshot JSON or actual tool outputs.\n\
 3. Keep Numerical Verification ('verified') strictly distinct from Experimental Validation ('validated'). \

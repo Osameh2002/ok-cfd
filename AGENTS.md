@@ -27,10 +27,8 @@
   - `cargo tree --format "{p} ({l})"`
 - Run Python scripts (such as hooks) via the verified `uv` Python binary: `C:/Users/winte/AppData/Roaming/uv/python/cpython-3.14-windows-x86_64-none/python.exe`.
 
-## 5. End-of-Phase QA Bundle & Cleanup Policy (Permanent)
-At the close of every phase `N`, inside `E:\ok-cfd\qa_artifacts\phase_<N>\`, produce **only**:
-1. `phase_<N>_report.txt` — raw outputs of checks, tests, dependency licenses, disk usage, and hook verification.
-2. `phase_<N>_bundle.zip` — **flat** archive (no nested ZIP files) containing `phase_<N>_report.txt`, governance files, manifests, docs, examples, and relevant source files.
-3. *(Graphics phases only)* `phase_<N>_qa_sheet.png`.
-
-Immediately after verifying `phase_<N>_bundle.zip` with `tar -tf`, **delete all previous `phase_*` directories** inside `E:\ok-cfd\qa_artifacts\` and clear temporary files in `E:\ok-cfd\tmp\` so only the latest phase remains on disk.
+## 5. End-of-Phase QA Bundle & Permanent Cleanup Policy
+At the close of every release/update or phase:
+1. Inside `E:\ok-cfd\qa_artifacts\current\`, keep **only the latest report folder** (e.g., `v0.9.2_report.txt` and optional flat bundle zip verified with `tar -tf`; delete older `phase_*` / previous release report directories).
+2. Inside `E:\ok-cfd\dist\`, after confirming the new version build succeeds, **delete all older version directories** so only **one current version folder** (e.g., `dist\v0.9.2\`) plus the **stable shortcut target `dist\current\`** remain.
+3. Clear temporary files in `E:\ok-cfd\tmp\` and remove obsolete binaries in `E:\ok-cfd\target\release\` (preserving the active build outputs and active regression suite `tests/frozen/*.rs`).

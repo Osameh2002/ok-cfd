@@ -270,9 +270,9 @@ fn main() -> ExitCode {
             println!("license: {OK_LICENSE} (Clean-Room)");
             println!("schema_version: {SCHEMA_VERSION}");
             println!(
-                "phase: 7 / v0.9.1 (Unified CPU+GPU+GUI, Fixed FA/EN Layout, AI/MCP/BYOK Hub)"
+                "phase: 8 / v0.9.2 (OK Brand Icon, Persistent Windows Shortcut, GitHub Rebuild; builds on Phase 7 v0.9.1)"
             );
-            println!("release_target: v0.9.1 (internal crate version 0.1.0 kept for frozen Phase 0 contract)");
+            println!("release_target: v0.9.2 (internal crate version 0.1.0 kept for frozen Phase 0 contract)");
             println!("modules:");
             println!("  ok-core   : implemented (schema, sha256, gci 2D/3D)");
             println!(

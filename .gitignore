@@ -55,3 +55,6 @@ Thumbs.db
 
 # Release staging binaries
 dist/
+
+# Raw uncropped screenshots
+assets/screenshots/Screenshot*.png

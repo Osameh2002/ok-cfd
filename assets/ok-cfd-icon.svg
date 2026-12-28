@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>OK (ok-cfd) — Vortex &amp; Streamlines</title>
+  <defs>
+    <linearGradient id="ok-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0B1220"/>
+      <stop offset="100%" stop-color="#132342"/>
+    </linearGradient>
+    <radialGradient id="ok-glow" cx="34%" cy="30%" r="70%">
+      <stop offset="0%" stop-color="#22D3EE" stop-opacity="0.14"/>
+      <stop offset="60%" stop-color="#3B82F6" stop-opacity="0.04"/>
+      <stop offset="100%" stop-color="#0B1220" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ok-vortex" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#22D3EE"/>
+      <stop offset="100%" stop-color="#3B82F6"/>
+    </linearGradient>
+    <linearGradient id="ok-arm-warm" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#EF4444"/>
+    </linearGradient>
+    <linearGradient id="ok-arm-cool" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#22D3EE"/>
+      <stop offset="100%" stop-color="#06B6D4"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded dark navy-charcoal tile with subtle cyan rim -->
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#ok-bg)"/>
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#ok-glow)"/>
+  <rect x="19" y="19" width="474" height="474" rx="109" fill="none"
+        stroke="#22D3EE" stroke-opacity="0.22" stroke-width="6"/>
+
+  <!-- Left "O": bold vortex ring with tight dynamic flow gap (clearly reads as O even at 16px) -->
+  <path d="M 244 234 A 86 86 0 1 0 248 271"
+        fill="none" stroke="url(#ok-vortex)" stroke-width="44" stroke-linecap="butt"/>
+  <!-- Inner faint vortex swirl line for depth at larger sizes -->
+  <path d="M 206 218 A 50 50 0 1 0 218 266"
+        fill="none" stroke="#67E8F9" stroke-opacity="0.34" stroke-width="9" stroke-linecap="round"/>
+
+  <!-- Right "K": streamline arms drawn behind the clean white-slate vertical stem -->
+  <path d="M 320 250 C 350 242 378 212 424 166"
+        fill="none" stroke="url(#ok-arm-warm)" stroke-width="42" stroke-linecap="round"/>
+  <path d="M 320 262 C 350 270 378 300 424 346"
+        fill="none" stroke="url(#ok-arm-cool)" stroke-width="42" stroke-linecap="round"/>
+  <path d="M 314 164 L 314 348"
+        fill="none" stroke="#E2E8F0" stroke-width="44" stroke-linecap="round"/>
+</svg>

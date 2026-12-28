@@ -27,6 +27,25 @@ use crate::worker::{
     PrecondChoice, RunOutcome, RunParams, WorkerMsg,
 };
 
+const ICON_RGBA_64: &[u8] = include_bytes!("../../../assets/ok-cfd-icon-64.rgba");
+const ICON_DIM: u32 = 64;
+
+/// Load the embedded Clean-Room 64×64 `OK` window/taskbar icon (zero external decoder deps).
+pub fn load_window_icon() -> Result<egui::IconData, String> {
+    let expected = (ICON_DIM * ICON_DIM * 4) as usize;
+    if ICON_RGBA_64.len() != expected {
+        return Err(format!(
+            "embedded icon size mismatch: got {} bytes, expected {expected}",
+            ICON_RGBA_64.len()
+        ));
+    }
+    Ok(egui::IconData {
+        rgba: ICON_RGBA_64.to_vec(),
+        width: ICON_DIM,
+        height: ICON_DIM,
+    })
+}
+
 const FONT_CANDIDATES: &[&str] = &[
     r"C:\Windows\Fonts\tahoma.ttf",
     r"C:\Windows\Fonts\segoeui.ttf",
@@ -1339,7 +1358,7 @@ impl eframe::App for OkGuiApp {
         egui::TopBottomPanel::top("ok_top").show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.heading(
-                    RichText::new("OK · ok-cfd v0.9.1").color(Color32::from_rgb(120, 195, 255)),
+                    RichText::new("OK · ok-cfd v0.9.2").color(Color32::from_rgb(120, 195, 255)),
                 );
                 ui.label(RichText::new("|").weak());
                 ui.label(
@@ -1416,12 +1435,16 @@ fn badge(ui: &mut egui::Ui, key: &str, val: &str, bg: Color32) -> egui::Response
 
 /// Launch the interactive desktop GUI (`eframe` + `wgpu`).
 pub fn run_gui() -> Result<(), String> {
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title("OK (ok-cfd v0.9.2) — Unified CFD Studio")
+        .with_inner_size([1320.0, 820.0])
+        .with_min_inner_size([960.0, 640.0]);
+    if let Ok(icon) = load_window_icon() {
+        viewport = viewport.with_icon(Arc::new(icon));
+    }
     let options = eframe::NativeOptions {
         renderer: eframe::Renderer::Wgpu,
-        viewport: egui::ViewportBuilder::default()
-            .with_title("OK (ok-cfd v0.9.1) — Unified CFD Studio")
-            .with_inner_size([1320.0, 820.0])
-            .with_min_inner_size([960.0, 640.0]),
+        viewport,
         ..Default::default()
     };
     eframe::run_native(
@@ -1455,6 +1478,15 @@ pub fn run_smoke_test() -> Result<(), String> {
         return Err("Fixed-layout or localization check failed".to_owned());
     }
     println!("GUI_SMOKE_I18N=PASS (fixed_sidebar={FIXED_SIDEBAR_SIDE})");
+
+    // 1b. Embedded OK window icon check
+    let icon = load_window_icon()?;
+    println!(
+        "GUI_SMOKE_ICON=PASS ({}x{} RGBA, {} bytes)",
+        icon.width,
+        icon.height,
+        icon.rgba.len()
+    );
 
     // 2. Runtime Persian TTF availability check
     match load_persian_font_bytes() {
@@ -1562,4 +1594,27 @@ pub fn run_smoke_test() -> Result<(), String> {
 
     println!("GUI_SMOKE=PASS");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::load_window_icon;
+
+    #[test]
+    fn embedded_window_icon_has_expected_rgba_geometry() {
+        let icon = load_window_icon().expect("icon loads");
+        assert_eq!(icon.width, 64);
+        assert_eq!(icon.height, 64);
+        assert_eq!(icon.rgba.len(), 64 * 64 * 4);
+        // Center area contains bright vortex/K glyph pixels, corners remain transparent.
+        assert_eq!(
+            icon.rgba[3], 0,
+            "top-left corner pixel should be transparent"
+        );
+        let mid_idx = (32 * 64 + 32) * 4;
+        assert!(
+            icon.rgba[mid_idx + 3] > 200,
+            "center pixel should be opaque"
+        );
+    }
 }

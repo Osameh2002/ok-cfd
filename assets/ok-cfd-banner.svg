@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" width="1200" height="320">
+  <title>OK · ok-cfd — Clean-Room Rust CFD Engine</title>
+  <defs>
+    <linearGradient id="bn-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0B1220"/>
+      <stop offset="55%" stop-color="#101D36"/>
+      <stop offset="100%" stop-color="#132342"/>
+    </linearGradient>
+    <radialGradient id="bn-glow-left" cx="15%" cy="50%" r="42%">
+      <stop offset="0%" stop-color="#22D3EE" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#0B1220" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="bn-glow-right" cx="88%" cy="30%" r="38%">
+      <stop offset="0%" stop-color="#F59E0B" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#0B1220" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="bn-vortex" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#22D3EE"/>
+      <stop offset="100%" stop-color="#3B82F6"/>
+    </linearGradient>
+    <linearGradient id="bn-warm" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#EF4444"/>
+    </linearGradient>
+    <linearGradient id="bn-cool" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#22D3EE"/>
+      <stop offset="100%" stop-color="#06B6D4"/>
+    </linearGradient>
+    <linearGradient id="bn-flow" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#22D3EE" stop-opacity="0"/>
+      <stop offset="45%" stop-color="#22D3EE" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#3B82F6" stop-opacity="0.06"/>
+    </linearGradient>
+    <linearGradient id="bn-flow-warm" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#F59E0B" stop-opacity="0"/>
+      <stop offset="55%" stop-color="#F59E0B" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#EF4444" stop-opacity="0.05"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Canvas background -->
+  <rect x="2" y="2" width="1196" height="316" rx="22" fill="url(#bn-bg)"/>
+  <rect x="2" y="2" width="1196" height="316" rx="22" fill="url(#bn-glow-left)"/>
+  <rect x="2" y="2" width="1196" height="316" rx="22" fill="url(#bn-glow-right)"/>
+  <rect x="3" y="3" width="1194" height="314" rx="21" fill="none"
+        stroke="#22D3EE" stroke-opacity="0.22" stroke-width="2"/>
+
+  <!-- Subtle background streamlines -->
+  <g fill="none" stroke-linecap="round">
+    <path d="M 460 72 C 640 50 760 112 930 78 C 1020 60 1105 70 1188 54" stroke="url(#bn-flow-warm)" stroke-width="2.5"/>
+    <path d="M 420 118 C 610 92 780 148 960 114 C 1045 98 1120 108 1190 92" stroke="url(#bn-flow)" stroke-width="2"/>
+    <path d="M 520 202 C 690 230 820 170 980 206 C 1065 224 1130 198 1192 214" stroke="url(#bn-flow)" stroke-width="2.2"/>
+    <path d="M 450 248 C 630 278 780 220 960 252 C 1055 268 1125 246 1190 262" stroke="url(#bn-flow-warm)" stroke-width="1.8"/>
+    <path d="M 560 286 C 720 302 880 262 1040 286 C 1100 294 1150 286 1188 278" stroke="url(#bn-flow)" stroke-width="1.5"/>
+  </g>
+
+  <!-- OK Icon emblem scaled to 180x180 -->
+  <g transform="translate(64, 70) scale(0.3515625)">
+    <rect x="16" y="16" width="480" height="480" rx="112" fill="#0D172B"/>
+    <rect x="19" y="19" width="474" height="474" rx="109" fill="none"
+          stroke="#22D3EE" stroke-opacity="0.30" stroke-width="8"/>
+    <path d="M 244 234 A 86 86 0 1 0 248 271"
+          fill="none" stroke="url(#bn-vortex)" stroke-width="44" stroke-linecap="butt"/>
+    <path d="M 206 218 A 50 50 0 1 0 218 266"
+          fill="none" stroke="#67E8F9" stroke-opacity="0.34" stroke-width="9" stroke-linecap="round"/>
+    <path d="M 320 250 C 350 242 378 212 424 166"
+          fill="none" stroke="url(#bn-warm)" stroke-width="42" stroke-linecap="round"/>
+    <path d="M 320 262 C 350 270 378 300 424 346"
+          fill="none" stroke="url(#bn-cool)" stroke-width="42" stroke-linecap="round"/>
+    <path d="M 314 164 L 314 348"
+          fill="none" stroke="#E2E8F0" stroke-width="44" stroke-linecap="round"/>
+  </g>
+
+  <!-- Brand title and tagline -->
+  <text x="286" y="138" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="68" font-weight="700" fill="#F1F5F9" letter-spacing="0.5">
+    OK <tspan fill="#22D3EE">·</tspan> <tspan fill="#E2E8F0" font-weight="600">ok-cfd</tspan>
+  </text>
+  <rect x="288" y="156" width="142" height="4" rx="2" fill="url(#bn-warm)"/>
+  <rect x="438" y="156" width="184" height="4" rx="2" fill="url(#bn-cool)"/>
+
+  <text x="288" y="196" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="22" font-weight="500" fill="#CBD5E1">
+    Clean-Room, Single-Binary Rust CFD Engine · AMG · k-&#x03C9; SST · wgpu · MCP
+  </text>
+
+  <!-- Crisp feature pills -->
+  <g font-family="Segoe UI, Consolas, Arial, sans-serif" font-size="14" font-weight="600">
+    <rect x="288" y="218" width="166" height="32" rx="16" fill="#0F2942" stroke="#22D3EE" stroke-opacity="0.45"/>
+    <text x="371" y="239" text-anchor="middle" fill="#67E8F9">MIT OR Apache-2.0</text>
+
+    <rect x="466" y="218" width="104" height="32" rx="16" fill="#0F2942" stroke="#3B82F6" stroke-opacity="0.45"/>
+    <text x="518" y="239" text-anchor="middle" fill="#93C5FD">Zero GPL</text>
+
+    <rect x="582" y="218" width="184" height="32" rx="16" fill="#2A1F18" stroke="#F59E0B" stroke-opacity="0.48"/>
+    <text x="674" y="239" text-anchor="middle" fill="#FCD34D">CPU f64 + GPU wgpu</text>
+
+    <rect x="778" y="218" width="140" height="32" rx="16" fill="#0F2942" stroke="#22D3EE" stroke-opacity="0.45"/>
+    <text x="848" y="239" text-anchor="middle" fill="#E2E8F0">EN / FA Studio</text>
+  </g>
+</svg>
