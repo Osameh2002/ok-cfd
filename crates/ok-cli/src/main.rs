@@ -18,11 +18,14 @@ use ok_solver::{BackendOptions, SimpleSolver};
 #[command(
     name = "ok-cfd",
     version = OK_VERSION,
-    about = "OK (ok-cfd): Clean-Room, lightweight, AI-native CFD engine"
+    about = "OK (ok-cfd): Unified Clean-Room CFD Engine (CPU + GPU + GUI + CLI + MCP)"
 )]
 struct Cli {
+    /// Run headless GUI/GPU/I18N/AI-Hub smoke verification and exit without opening a window.
+    #[arg(long, default_value_t = false)]
+    smoke_test: bool,
     #[command(subcommand)]
-    command: Commands,
+    command: Option<Commands>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -117,13 +120,68 @@ enum Commands {
     },
     /// Display GPU adapter info and `wgpu` compute capability (requires `--features gpu`).
     GpuInfo,
+    /// Launch the bilingual 100% GPU-rendered desktop Studio GUI.
+    Gui,
     /// Display engine version, Clean-Room license, and workspace module status.
     Version,
 }
 
+#[cfg(all(windows, feature = "gui"))]
+fn detach_sole_console() {
+    // Console subsystem keeps `ok-cfd.exe mcp` and PowerShell stdout capture 100% reliable.
+    // On Explorer double-click (zero args, sole console owner), free the console so no empty
+    // terminal window lingers behind the GUI.
+    extern "system" {
+        fn GetConsoleProcessList(list: *mut u32, count: u32) -> u32;
+        fn FreeConsole() -> i32;
+    }
+    unsafe {
+        let mut pids = [0_u32; 2];
+        if GetConsoleProcessList(pids.as_mut_ptr(), 2) == 1 {
+            let _ = FreeConsole();
+        }
+    }
+}
+
 fn main() -> ExitCode {
     let cli = Cli::parse();
-    match cli.command {
+    if cli.smoke_test {
+        #[cfg(feature = "gui")]
+        {
+            return match ok_gui::run_smoke_test() {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(err) => {
+                    eprintln!("GUI_SMOKE=FAIL: {err}");
+                    ExitCode::FAILURE
+                }
+            };
+        }
+        #[cfg(not(feature = "gui"))]
+        {
+            eprintln!("FAILED: binary built without --features gui");
+            return ExitCode::FAILURE;
+        }
+    }
+    let Some(command) = cli.command else {
+        #[cfg(feature = "gui")]
+        {
+            #[cfg(windows)]
+            detach_sole_console();
+            return match ok_gui::run_gui() {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(err) => {
+                    eprintln!("GUI error: {err}");
+                    ExitCode::FAILURE
+                }
+            };
+        }
+        #[cfg(not(feature = "gui"))]
+        {
+            eprintln!("Usage: ok-cfd <COMMAND> (built without --features gui)");
+            return ExitCode::FAILURE;
+        }
+    };
+    match command {
         Commands::Validate { case_file } => match CaseSpec::from_json_file(&case_file) {
             Ok((spec, raw_bytes)) => {
                 let digest = sha256_hex(&raw_bytes);
@@ -190,12 +248,31 @@ fn main() -> ExitCode {
             }
         }
         Commands::GpuInfo => run_gpu_info(),
+        Commands::Gui => {
+            #[cfg(feature = "gui")]
+            {
+                match ok_gui::run_gui() {
+                    Ok(()) => ExitCode::SUCCESS,
+                    Err(err) => {
+                        eprintln!("GUI error: {err}");
+                        ExitCode::FAILURE
+                    }
+                }
+            }
+            #[cfg(not(feature = "gui"))]
+            {
+                eprintln!("FAILED: binary built without --features gui");
+                ExitCode::FAILURE
+            }
+        }
         Commands::Version => {
             println!("ok-cfd {OK_VERSION}");
             println!("license: {OK_LICENSE} (Clean-Room)");
             println!("schema_version: {SCHEMA_VERSION}");
-            println!("phase: 6B / v0.9.0-rc1 (Verification-Passed / External Validation Pending)");
-            println!("release_target: v0.9.0-rc1 (internal crate version 0.1.0 kept for frozen Phase 0 contract)");
+            println!(
+                "phase: 7 / v0.9.1 (Unified CPU+GPU+GUI, Fixed FA/EN Layout, AI/MCP/BYOK Hub)"
+            );
+            println!("release_target: v0.9.1 (internal crate version 0.1.0 kept for frozen Phase 0 contract)");
             println!("modules:");
             println!("  ok-core   : implemented (schema, sha256, gci 2D/3D)");
             println!(

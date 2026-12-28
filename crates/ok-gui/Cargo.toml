@@ -3,7 +3,11 @@ name = "ok-gui"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Bilingual (FA/RTL & EN/LTR) 100% GPU-rendered desktop GUI for OK (ok-cfd)"
+description = "Bilingual (FA/EN) fixed-layout 100% GPU-rendered desktop GUI & AI Hub for OK (ok-cfd)"
+
+[lib]
+name = "ok_gui"
+path = "src/lib.rs"
 
 [[bin]]
 name = "ok-cfd-gui"
@@ -17,10 +21,13 @@ pollster = { workspace = true }
 bytemuck = { workspace = true }
 rfd = "0.15"
 rayon = { workspace = true }
+serde = { workspace = true }
 serde_json = { workspace = true }
+ureq = { version = "2", default-features = false, features = ["native-tls", "json"] }
 ok-core = { workspace = true }
 ok-mesh = { workspace = true }
 ok-linalg = { workspace = true, features = ["gpu"] }
 ok-fvm = { workspace = true }
 ok-solver = { workspace = true, features = ["gpu"] }
 ok-io = { workspace = true }
+ok-mcp = { workspace = true, features = ["gpu"] }

@@ -3,7 +3,7 @@ name = "ok-cli"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Command-line interface (ok-cfd) for OK CFD engine"
+description = "Unified OK CFD engine binary (ok-cfd): CPU + GPU + GUI + CLI + MCP"
 
 [[bin]]
 name = "ok-cfd"
@@ -41,14 +41,20 @@ path = "../../tests/frozen/phase6a_gpu_wall_contract.rs"
 name = "phase6b_v1_contract"
 path = "../../tests/frozen/phase6b_v1_contract.rs"
 
+[[test]]
+name = "phase7_unified_ai_contract"
+path = "../../tests/frozen/phase7_unified_ai_contract.rs"
+
 [features]
-default = []
+default = ["gpu", "gui"]
 gpu = ["ok-linalg/gpu", "ok-solver/gpu", "ok-mcp/gpu"]
+gui = ["gpu", "dep:ok-gui"]
 
 [dependencies]
 clap.workspace = true
 ok-core.workspace = true
 ok-fvm.workspace = true
+ok-gui = { path = "../ok-gui", optional = true }
 ok-io.workspace = true
 ok-linalg.workspace = true
 ok-mcp.workspace = true
@@ -58,4 +64,5 @@ serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+ok-gui = { path = "../ok-gui" }
 rayon.workspace = true

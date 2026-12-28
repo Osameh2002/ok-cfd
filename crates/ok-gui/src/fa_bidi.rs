@@ -1,12 +1,17 @@
-//! Clean-Room Persian/Arabic Presentation Forms-B reshaper & lightweight RTL BiDi orderer.
+//! Clean-Room Persian/Arabic Presentation Forms-B reshaper & BiDi line orderer for `egui`.
 //!
-//! `egui` renders glyphs left-to-right without HarfBuzz shaping. This zero-dependency helper
-//! joins Persian/Arabic letters into contextual Presentation Forms-B codepoints (including
-//! `لا/لآ/لأ/لإ` ligatures) and reorders mixed RTL/LTR runs so Persian UI text renders cleanly
-//! and legibly with runtime system fonts (`Tahoma` / `Arial` / `Segoe UI`).
+//! `egui` / `ab_glyph` lays out glyphs left-to-right without HarfBuzz shaping or GPOS mark
+//! positioning. This zero-dependency module:
+//! 1. Normalizes Persian/Arabic digits (`۰-۹`, `٠-٩`) to standard ASCII digits `0-9` and
+//!    `٪` (`U+066A`) to `%` so percentages such as `100%` or `0.80%` never reverse to `٪۰۰۱`.
+//! 2. Normalizes combining hamza (`هٔ` / `ۀ` → clean `ه`, `أ` → `أ`, `ؤ` → `ؤ`, `یٔ` → `ئ`)
+//!    so `ab_glyph` never renders floating/detached hamza (`پله ء`).
+//! 3. Treats ZWNJ (`U+200C`, zero-width non-joiner) as a **join-breaker** during contextual
+//!    shaping and then strips it so words like `رشته‌های` and `پس‌رو` never show gaps or boxes.
+//! 4. Keeps multi-word LTR runs (such as `De Vahl Davis`, `Poiseuille 2D`, `100% GPU (wgpu)`,
+//!    `Re=100`, `24/36/54`) strictly in left-to-right order inside RTL Persian lines.
 
 /// Contextual Unicode Arabic Presentation Forms-B glyphs `[isolated, final, initial, medial]`.
-/// `None` for initial/medial means the letter is right-joining only (does not connect forward).
 fn forms(c: char) -> Option<[char; 4]> {
     match c {
         'آ' => Some(['\u{FE81}', '\u{FE82}', '\u{FE81}', '\u{FE82}']),
@@ -100,13 +105,36 @@ fn lam_alef_ligature(alef: char, join_prev: bool) -> Option<char> {
 
 fn is_rtl_letter(c: char) -> bool {
     let cp = c as u32;
-    (0x0600..=0x06FF).contains(&cp)
+    (0x0620..=0x064A).contains(&cp)
+        || (0x066E..=0x06D5).contains(&cp)
         || (0xFB50..=0xFDFF).contains(&cp)
         || (0xFE70..=0xFEFF).contains(&cp)
 }
 
-fn is_ltr_token_char(c: char) -> bool {
-    c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '+' | '/' | '|' | ':' | '%')
+fn is_ltr_strong(c: char) -> bool {
+    c.is_ascii_alphanumeric() || matches!(c, 'ω' | 'Ω')
+}
+
+fn is_ltr_continue(c: char) -> bool {
+    c.is_ascii_alphanumeric()
+        || matches!(
+            c,
+            '.' | '_'
+                | '-'
+                | '+'
+                | '/'
+                | '\\'
+                | '|'
+                | ':'
+                | '%'
+                | '='
+                | ','
+                | '>'
+                | '<'
+                | '^'
+                | 'ω'
+                | 'Ω'
+        )
 }
 
 fn mirror_bracket(c: char) -> char {
@@ -121,8 +149,54 @@ fn mirror_bracket(c: char) -> char {
     }
 }
 
+/// Normalize digits (`۰-۹`/`٠-٩` → `0-9`), percent (`٪` → `%`), and combining hamza marks
+/// while keeping `U+200C` (ZWNJ) as a temporary join-breaker for the shaper.
+fn normalize_persian(input: &str) -> Vec<char> {
+    let raw: Vec<char> = input.chars().collect();
+    let mut out = Vec::with_capacity(raw.len());
+    let mut i = 0;
+    while i < raw.len() {
+        let c = raw[i];
+        // Precompose combining hamza above (U+0654) safely so ab_glyph never floats `ء`.
+        if i + 1 < raw.len() && raw[i + 1] == '\u{0654}' {
+            let mapped = match c {
+                'ا' => Some('أ'),
+                'و' => Some('ؤ'),
+                'ی' | 'ي' => Some('ئ'),
+                'ه' | 'ة' => Some('ه'), // avoid floating hamza above heh in ab_glyph
+                _ => None,
+            };
+            if let Some(m) = mapped {
+                out.push(m);
+                i += 2;
+                continue;
+            }
+        }
+        // Normalize digits & percent sign so `۱۰۰٪` becomes `100%` (never reversed to `٪۰۰۱`).
+        match c {
+            '۰'..='۹' => out.push(char::from(b'0' + (c as u32 - '۰' as u32) as u8)),
+            '٠'..='٩' => out.push(char::from(b'0' + (c as u32 - '٠' as u32) as u8)),
+            '٪' => out.push('%'),
+            // Heh with yeh above (ۀ): clean heh without floating mark.
+            '\u{06C0}' | '\u{06C1}' => out.push('ه'),
+            // Drop orphan combining hamza/diacritics/bidi controls that render as floating marks.
+            '\u{0654}'
+            | '\u{0655}'
+            | '\u{064B}'..='\u{0653}'
+            | '\u{200D}'
+            | '\u{200E}'
+            | '\u{200F}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{FEFF}' => {}
+            other => out.push(other),
+        }
+        i += 1;
+    }
+    out
+}
+
 /// Shape Persian letters into contextual Presentation Forms-B and reorder lines RTL
-/// while keeping embedded ASCII numbers, identifiers, and units readable LTR.
+/// while keeping numbers, percentages (`100%`), and multi-word ASCII phrases strictly LTR.
 #[must_use]
 pub fn shape_rtl(input: &str) -> String {
     input
@@ -133,27 +207,35 @@ pub fn shape_rtl(input: &str) -> String {
 }
 
 fn shape_rtl_line(line: &str) -> String {
-    let chars: Vec<char> = line.chars().collect();
+    let chars = normalize_persian(line);
     if !chars.iter().any(|&c| is_rtl_letter(c)) {
-        return line.to_owned();
+        return chars.into_iter().filter(|&c| c != '\u{200C}').collect();
     }
 
-    // Step 1: Contextual shaping into Presentation Forms-B.
+    // Step 1: Contextual shaping respecting U+200C (ZWNJ) as a zero-width join-breaker,
+    // and stripping U+200C from the emitted glyph stream (zero gap, zero missing-glyph box).
     let mut shaped: Vec<char> = Vec::with_capacity(chars.len());
+    let mut prev_joins = false;
     let mut i = 0;
     while i < chars.len() {
         let c = chars[i];
-        let prev_joins = i > 0 && joins_left(chars[i - 1]);
+        if c == '\u{200C}' {
+            // Break join without emitting a space or tofu glyph!
+            prev_joins = false;
+            i += 1;
+            continue;
+        }
         if c == 'ل' && i + 1 < chars.len() {
             if let Some(lig) = lam_alef_ligature(chars[i + 1], prev_joins) {
                 shaped.push(lig);
+                prev_joins = false;
                 i += 2;
                 continue;
             }
         }
         if let Some(f) = forms(c) {
-            let next_joins = i + 1 < chars.len() && forms(chars[i + 1]).is_some();
-            let can_left = joins_left(c) && next_joins;
+            let next_is_letter = i + 1 < chars.len() && forms(chars[i + 1]).is_some();
+            let can_left = joins_left(c) && next_is_letter;
             let glyph = match (prev_joins, can_left) {
                 (false, false) => f[0],
                 (true, false) => f[1],
@@ -161,25 +243,53 @@ fn shape_rtl_line(line: &str) -> String {
                 (true, true) => f[3],
             };
             shaped.push(glyph);
+            prev_joins = can_left;
         } else {
             shaped.push(c);
+            prev_joins = false;
         }
         i += 1;
     }
 
-    // Step 2: Segment into LTR runs (numbers/ASCII words) vs RTL/neutral tokens and reverse order.
+    // Step 2: Tokenize into RTL runs, multi-word LTR phrases, and neutral punctuation/spaces.
+    // A multi-word LTR phrase keeps spaces between adjacent LTR tokens (e.g. "De Vahl Davis",
+    // "Poiseuille 2D", "100% GPU", "p = 1.94").
     let mut tokens: Vec<(bool, String)> = Vec::new();
     let mut j = 0;
     while j < shaped.len() {
         let c = shaped[j];
-        if c.is_ascii_alphanumeric() {
+        if is_ltr_strong(c) || (c == '-' && j + 1 < shaped.len() && shaped[j + 1].is_ascii_digit())
+        {
             let start = j;
-            while j < shaped.len() && is_ltr_token_char(shaped[j]) {
-                j += 1;
+            j += 1;
+            while j < shaped.len() {
+                let ch = shaped[j];
+                if is_ltr_continue(ch) {
+                    j += 1;
+                } else if ch == ' ' {
+                    // Look ahead: stay inside LTR phrase if next non-space token is LTR strong.
+                    let mut k = j;
+                    while k < shaped.len() && shaped[k] == ' ' {
+                        k += 1;
+                    }
+                    if k < shaped.len()
+                        && (is_ltr_strong(shaped[k])
+                            || matches!(shaped[k], '=' | '|' | '+' | '-' | '(')
+                                && has_ltr_ahead(&shaped, k))
+                    {
+                        j = k;
+                    } else {
+                        break;
+                    }
+                } else {
+                    break;
+                }
             }
-            // Trim trailing standalone punctuation like '.' or ':' so RTL sentence punctuation stays right.
+            // Trim trailing standalone punctuation like ':' or ',' or '.' so RTL punctuation stays right.
             let mut end = j;
-            while end > start && matches!(shaped[end - 1], ':' | '.') {
+            while end > start && matches!(shaped[end - 1], ':' | ',' | '.' | ' ' | '-' | '=' | '|')
+            {
+                // Keep trailing decimal/version? Only trimmed when standalone or before non-LTR.
                 end -= 1;
             }
             let s: String = shaped[start..end].iter().collect();
@@ -206,21 +316,124 @@ fn shape_rtl_line(line: &str) -> String {
     out
 }
 
+fn has_ltr_ahead(chars: &[char], from: usize) -> bool {
+    let mut k = from + 1;
+    while k < chars.len() && chars[k] == ' ' {
+        k += 1;
+    }
+    k < chars.len() && is_ltr_strong(chars[k])
+}
+
+/// Wrap logical text by word boundaries to `max_chars` per line FIRST, then shape each line
+/// independently with [`shape_rtl`] so multi-line Persian paragraphs read naturally top-to-bottom.
+#[must_use]
+pub fn wrap_and_shape_rtl(input: &str, max_chars: usize) -> String {
+    let limit = max_chars.max(12);
+    let mut out_lines = Vec::new();
+    for raw_line in input.lines() {
+        let trimmed = raw_line.trim();
+        if trimmed.is_empty() {
+            out_lines.push(String::new());
+            continue;
+        }
+        let mut current = String::new();
+        let mut cur_len = 0_usize;
+        for word in trimmed.split_whitespace() {
+            let w_len = word.chars().count();
+            if cur_len == 0 {
+                current.push_str(word);
+                cur_len = w_len;
+            } else if cur_len + 1 + w_len <= limit {
+                current.push(' ');
+                current.push_str(word);
+                cur_len += 1 + w_len;
+            } else {
+                out_lines.push(shape_rtl_line(&current));
+                current.clear();
+                current.push_str(word);
+                cur_len = w_len;
+            }
+        }
+        if !current.is_empty() {
+            out_lines.push(shape_rtl_line(&current));
+        }
+    }
+    out_lines.join("\n")
+}
+
 #[cfg(test)]
 mod tests {
-    use super::shape_rtl;
+    use super::{shape_rtl, wrap_and_shape_rtl};
 
     #[test]
     fn shapes_persian_and_keeps_ascii_ltr() {
         let shaped = shape_rtl("سلام GPU 2D");
         assert!(!shaped.is_empty());
-        assert!(shaped.contains("GPU"));
-        assert!(shaped.contains("2D"));
+        assert!(shaped.contains("GPU 2D"));
         assert!(shaped != "سلام GPU 2D");
     }
 
     #[test]
+    fn percent_and_digits_never_reverse() {
+        let s1 = shape_rtl("رندر ۱۰۰٪ GPU (wgpu)");
+        assert!(s1.contains("100%"), "expected 100%, got: {s1}");
+        assert!(!s1.contains('٪'), "must not contain Persian percent: {s1}");
+        assert!(!s1.contains("۰۰۱"), "must not reverse 100%: {s1}");
+
+        let s2 = shape_rtl("خطای مش GCI = 0.80%");
+        assert!(s2.contains("0.80%"), "expected 0.80%, got: {s2}");
+        assert!(s2.contains("GCI = 0.80%"), "expected intact LTR expr: {s2}");
+    }
+
+    #[test]
+    fn zwnj_and_heh_hamza_have_no_detached_marks_or_boxes() {
+        let s1 = shape_rtl("پلهٔ پس‌رو (BFS)");
+        assert!(!s1.contains('\u{200C}'), "ZWNJ leaked: {s1:?}");
+        assert!(!s1.contains('\u{0654}'), "combining hamza leaked: {s1:?}");
+        assert!(!s1.contains('ء'), "detached hamza leaked: {s1:?}");
+        assert!(s1.contains("BFS"));
+
+        let s2 = shape_rtl("رشته‌های CPU");
+        assert!(!s2.contains('\u{200C}'), "ZWNJ leaked: {s2:?}");
+        assert!(s2.contains("CPU"));
+
+        let s3 = shape_rtl("حداکثر ترد CPU");
+        assert!(s3.contains("CPU"));
+    }
+
+    #[test]
+    fn multiword_latin_phrases_stay_ltr() {
+        let s1 = shape_rtl("حفره حرارتی (De Vahl Davis)");
+        assert!(s1.contains("De Vahl Davis"), "De Vahl Davis reversed: {s1}");
+        let s2 = shape_rtl("جریان داخل کانال (Poiseuille 2D)");
+        assert!(s2.contains("Poiseuille 2D"), "Poiseuille 2D reversed: {s2}");
+    }
+
+    #[test]
     fn pure_ascii_unchanged() {
-        assert_eq!(shape_rtl("ok-cfd v1.0"), "ok-cfd v1.0");
+        assert_eq!(shape_rtl("ok-cfd v0.9.1"), "ok-cfd v0.9.1");
+    }
+
+    #[test]
+    fn wrap_and_shape_keeps_first_phrase_on_first_line() {
+        let wrapped = wrap_and_shape_rtl(
+            "مدل توربولانس k-ω SST برای پایداری دقیق روی CPU اجرا می‌شود",
+            30,
+        );
+        let lines: Vec<&str> = wrapped.lines().collect();
+        assert!(
+            lines.len() >= 2,
+            "expected multiple wrapped lines: {wrapped}"
+        );
+        assert!(
+            lines[0].contains("k-ω SST"),
+            "expected opening phrase with k-ω SST on line 1, got: {:?}",
+            lines
+        );
+        assert!(
+            lines.iter().skip(1).any(|l| l.contains("CPU")),
+            "expected CPU on subsequent line, got: {:?}",
+            lines
+        );
     }
 }

@@ -71,6 +71,8 @@ pub struct RunOutcome {
     pub backend_used: String,
     pub elapsed_ms: f64,
     pub qoi_summary: String,
+    pub y_plus_min: Option<f64>,
+    pub y_plus_max: Option<f64>,
 }
 
 pub enum WorkerMsg {
@@ -188,6 +190,8 @@ fn run_job(params: &RunParams, cancel: &AtomicBool, tx: &Sender<WorkerMsg>) -> R
                         backend_used: "Mesh Inspector".to_owned(),
                         elapsed_ms: t0.elapsed().as_secs_f64() * 1000.0,
                         qoi_summary: format!("cells={nc}"),
+                        y_plus_min: None,
+                        y_plus_max: None,
                     },
                     snapshot: Box::new(snap),
                 });
@@ -246,6 +250,8 @@ fn run_job(params: &RunParams, cancel: &AtomicBool, tx: &Sender<WorkerMsg>) -> R
                     backend_used,
                     elapsed_ms: t0.elapsed().as_secs_f64() * 1000.0,
                     qoi_summary: format!("cells={}", snap.mesh.n_cells),
+                    y_plus_min: None,
+                    y_plus_max: None,
                 },
                 snapshot: Box::new(snap),
             });
@@ -322,6 +328,8 @@ fn run_job(params: &RunParams, cancel: &AtomicBool, tx: &Sender<WorkerMsg>) -> R
                     backend_used,
                     elapsed_ms: t0.elapsed().as_secs_f64() * 1000.0,
                     qoi_summary: format!("cells={} max_u={u_max:.4}", snap.mesh.n_cells),
+                    y_plus_min: None,
+                    y_plus_max: None,
                 },
                 snapshot: Box::new(snap),
             });
@@ -388,6 +396,8 @@ fn run_job(params: &RunParams, cancel: &AtomicBool, tx: &Sender<WorkerMsg>) -> R
                     backend_used,
                     elapsed_ms: t0.elapsed().as_secs_f64() * 1000.0,
                     qoi_summary: format!("vortex=({:.3}, {:.3})", cm.vortex_x, cm.vortex_y),
+                    y_plus_min: None,
+                    y_plus_max: None,
                 },
                 snapshot: Box::new(snap),
             });
@@ -465,6 +475,8 @@ fn run_job(params: &RunParams, cancel: &AtomicBool, tx: &Sender<WorkerMsg>) -> R
                     backend_used,
                     elapsed_ms: t0.elapsed().as_secs_f64() * 1000.0,
                     qoi_summary: format!("Nu_hot={nu_hot:.4}"),
+                    y_plus_min: None,
+                    y_plus_max: None,
                 },
                 snapshot: Box::new(snap),
             });
@@ -535,6 +547,8 @@ fn run_job(params: &RunParams, cancel: &AtomicBool, tx: &Sender<WorkerMsg>) -> R
                         "xr/H={xr:.4} y+=[{:.1},{:.1}]",
                         rep.y_plus_min, rep.y_plus_max
                     ),
+                    y_plus_min: Some(rep.y_plus_min),
+                    y_plus_max: Some(rep.y_plus_max),
                 },
                 snapshot: Box::new(snap),
             });
@@ -588,47 +602,269 @@ pub fn export_snapshot_vtu_pvd(
     Ok(vtu_path.to_path_buf())
 }
 
-/// Run a quick 3-grid Poiseuille GCI report and write JSON to `out_path`.
-pub fn export_quick_gci(out_path: &Path) -> Result<String, String> {
-    let ns = [18_usize, 12_usize, 8_usize];
+/// Human-readable summary from a 3-grid GCI study (no raw `Some(...)` formatting).
+#[derive(Debug, Clone)]
+pub struct GuiGciSummary {
+    pub case_name: String,
+    pub param_label: String,
+    pub grids: [usize; 3],
+    pub observed_order_p: Option<f64>,
+    pub gci_fine_percent: Option<f64>,
+    pub json_path: PathBuf,
+    pub md_path: PathBuf,
+}
+
+impl GuiGciSummary {
+    /// Clean localized text without Rust `Some(...)` debug artifacts.
+    #[must_use]
+    pub fn format_clean(&self, fa: bool) -> String {
+        let p_str = self
+            .observed_order_p
+            .map_or_else(|| "N/A".to_owned(), |v| format!("{v:.2}"));
+        let g_str = self
+            .gci_fine_percent
+            .map_or_else(|| "N/A".to_owned(), |v| format!("{v:.2}%"));
+        let grids = format!("{}/{}/{}", self.grids[2], self.grids[1], self.grids[0]);
+        if fa {
+            format!(
+                "گزارش GCI برای {} ({}، مش {grids}): مرتبه p = {p_str} | خطای مش GCI = {g_str}",
+                self.case_name, self.param_label
+            )
+        } else {
+            format!(
+                "GCI report for {} ({}, grids {grids}): order p = {p_str} | GCI = {g_str}",
+                self.case_name, self.param_label
+            )
+        }
+    }
+}
+
+/// Choose a valid 3-grid triplet (`r >= 1.3`) centered near `base_n`.
+#[must_use]
+pub fn default_gci_triplet(case_choice: CaseChoice, base_n: usize) -> [usize; 3] {
+    match case_choice {
+        CaseChoice::Cavity if base_n <= 24 => [54, 36, 24],
+        CaseChoice::Bfs => {
+            let n2 = base_n.clamp(12, 27);
+            let n3 = ((n2 as f64) / 1.5).round() as usize;
+            let n1 = ((n2 as f64) * 1.48).round() as usize;
+            [n1.max(n2 + 4), n2, n3.max(8)]
+        }
+        _ => {
+            let n2 = base_n.clamp(12, 24);
+            let n3 = ((n2 as f64) / 1.5).round().max(8.0) as usize;
+            let n1 = ((n2 as f64) * 1.5).round() as usize;
+            [n1, n2, n3]
+        }
+    }
+}
+
+/// Run a 3-grid ASME V&V 20 GCI study for the **active case**, writing both `.json` and `.md`.
+pub fn run_gui_gci_study(
+    case_choice: CaseChoice,
+    param: f64,
+    base_n: usize,
+    out_json_path: &Path,
+) -> Result<GuiGciSummary, String> {
+    let grids = default_gci_triplet(case_choice, base_n);
     let mut cells = [0_u64; 3];
     let mut phis = [0.0_f64; 3];
-    for (i, &n) in ns.iter().enumerate() {
-        let nx = 2 * n;
-        let mesh = generate_rect_2d(nx, n, 1.0, 0.1).map_err(|e| e.to_string())?;
-        let bcs = channel_bcs(&mesh, 1.0);
-        let cfg = SimpleConfig {
-            rho: 1.0,
-            mu: 0.01,
-            cp: 1.0,
-            k: 1.0,
-            max_iterations: 4000,
-            residual_tolerance: 1e-6,
-            urf_u: 0.7,
-            urf_p: 0.3,
-            urf_t: 0.9,
-            convection_scheme: ConvectionScheme::CentralDeferred(1.0),
-            solve_energy: false,
-            boussinesq: None,
-            solve_z_momentum: false,
-            initial_velocity: [1.0, 0.0, 0.0],
-            initial_pressure: 0.0,
-            initial_temperature: 300.0,
-            log_every: None,
-        };
-        let (sol, _rep) =
-            SimpleSolver::solve(&mesh, &bcs, &cfg, "gui_gci", "gui").map_err(|e| e.to_string())?;
-        let i1 = (0.5 * nx as f64) as usize;
-        let i2 = (0.85 * nx as f64) as usize;
-        let c1 = (n / 2) * nx + i1;
-        let c2 = (n / 2) * nx + i2;
-        cells[i] = mesh.n_cells as u64;
-        phis[i] = (sol.pressure.values[c2] - sol.pressure.values[c1])
-            / (mesh.cell_centers_x[c2] - mesh.cell_centers_x[c1]);
+
+    let (case_name, param_label, metric, domain_area) = match case_choice {
+        CaseChoice::Cavity => (
+            "Cavity".to_owned(),
+            format!("Re={:.0}", param.max(10.0)),
+            "vortex_x",
+            1.0,
+        ),
+        CaseChoice::DeVahlDavis => (
+            "De Vahl Davis".to_owned(),
+            format!("Ra={:.0e}", param.max(1e2)),
+            "nu_hot",
+            1.0,
+        ),
+        CaseChoice::Bfs => (
+            "BFS".to_owned(),
+            format!("Re={:.0}", param.max(1000.0)),
+            "reattachment_length",
+            58.0,
+        ),
+        _ => (
+            "Poiseuille 2D".to_owned(),
+            "laminar".to_owned(),
+            "dpdx",
+            0.1,
+        ),
+    };
+
+    for (i, &n) in grids.iter().enumerate() {
+        match case_choice {
+            CaseChoice::Cavity => {
+                let re = param.max(10.0);
+                let mesh = generate_rect_2d(n, n, 1.0, 1.0).map_err(|e| e.to_string())?;
+                let bcs = cavity_bcs(&mesh);
+                let cfg = SimpleConfig {
+                    rho: 1.0,
+                    mu: 1.0 / re,
+                    cp: 1.0,
+                    k: 1.0,
+                    max_iterations: 4000,
+                    residual_tolerance: 1e-6,
+                    urf_u: 0.65,
+                    urf_p: 0.3,
+                    urf_t: 0.9,
+                    convection_scheme: ConvectionScheme::CentralDeferred(1.0),
+                    solve_energy: false,
+                    boussinesq: None,
+                    solve_z_momentum: false,
+                    initial_velocity: [0.0, 0.0, 0.0],
+                    initial_pressure: 0.0,
+                    initial_temperature: 300.0,
+                    log_every: None,
+                };
+                let (sol, _rep, _) = SimpleSolver::solve_with_precond(
+                    &mesh,
+                    &bcs,
+                    &cfg,
+                    Preconditioner::Amg,
+                    "gui_gci",
+                    "gui",
+                )
+                .map_err(|e| e.to_string())?;
+                let cm = extract_cavity_metrics(n, 1.0, &sol.velocity);
+                cells[i] = mesh.n_cells as u64;
+                phis[i] = cm.vortex_x;
+            }
+            CaseChoice::DeVahlDavis => {
+                let ra = param.max(1e2);
+                let pr = 0.71_f64;
+                let mu = (pr / ra).sqrt();
+                let k = 1.0 / (ra * pr).sqrt();
+                let mesh = generate_rect_2d(n, n, 1.0, 1.0).map_err(|e| e.to_string())?;
+                let bcs = dvd_bcs(&mesh);
+                let cfg = SimpleConfig {
+                    rho: 1.0,
+                    mu,
+                    cp: 1.0,
+                    k,
+                    max_iterations: 4500,
+                    residual_tolerance: 1e-6,
+                    urf_u: 0.55,
+                    urf_p: 0.25,
+                    urf_t: 0.85,
+                    convection_scheme: ConvectionScheme::CentralDeferred(1.0),
+                    solve_energy: true,
+                    boussinesq: Some(BoussinesqConfig {
+                        gravity: [0.0, -1.0, 0.0],
+                        beta: 1.0,
+                        t_ref: 0.5,
+                    }),
+                    solve_z_momentum: false,
+                    initial_velocity: [0.0, 0.0, 0.0],
+                    initial_pressure: 0.0,
+                    initial_temperature: 0.5,
+                    log_every: None,
+                };
+                let (sol, _rep, _) = SimpleSolver::solve_with_precond(
+                    &mesh,
+                    &bcs,
+                    &cfg,
+                    Preconditioner::Amg,
+                    "gui_gci",
+                    "gui",
+                )
+                .map_err(|e| e.to_string())?;
+                let nu = sol
+                    .temperature
+                    .as_ref()
+                    .and_then(|tf| SimpleSolver::patch_heat_flux(&mesh, "inlet", k, 1.0, tf))
+                    .map_or(0.0, |q| q / k);
+                cells[i] = mesh.n_cells as u64;
+                phis[i] = nu;
+            }
+            CaseChoice::Bfs => {
+                let re = param.max(1000.0);
+                let mesh = generate_bfs_2d(1.0, 2.0, 2.0, 18.0, (n / 2).max(4), 3 * n, n, n, 1.2)
+                    .map_err(|e| e.to_string())?;
+                let bcs = bfs_bcs(&mesh);
+                let cfg = SstConfig {
+                    rho: 1.0,
+                    mu: 1.0 / re,
+                    k_inlet: 1.5 * (0.03_f64).powi(2),
+                    omega_inlet: 5.0,
+                    max_iterations: 1500,
+                    residual_tolerance: 1e-4,
+                    urf_u: 0.45,
+                    urf_p: 0.2,
+                    urf_turb: 0.4,
+                    initial_velocity: [1.0, 0.0, 0.0],
+                    wall_patches: vec![
+                        "wall_bottom".to_owned(),
+                        "wall_step".to_owned(),
+                        "wall_top".to_owned(),
+                    ],
+                    log_every: None,
+                };
+                let (sol, _rep) = SstSolver::solve_with_options(
+                    &mesh,
+                    &bcs,
+                    &cfg,
+                    ConvectionScheme::Upwind,
+                    ConvectionScheme::Upwind,
+                    Preconditioner::Amg,
+                    "gui_gci",
+                    "gui",
+                )
+                .map_err(|e| e.to_string())?;
+                cells[i] = mesh.n_cells as u64;
+                phis[i] = SstSolver::bfs_reattachment_x(&mesh, &sol).unwrap_or(0.0);
+            }
+            _ => {
+                let nx = 2 * n;
+                let mesh = generate_rect_2d(nx, n, 1.0, 0.1).map_err(|e| e.to_string())?;
+                let bcs = channel_bcs(&mesh, 1.0);
+                let cfg = SimpleConfig {
+                    rho: 1.0,
+                    mu: 0.01,
+                    cp: 1.0,
+                    k: 1.0,
+                    max_iterations: 4000,
+                    residual_tolerance: 1e-6,
+                    urf_u: 0.7,
+                    urf_p: 0.3,
+                    urf_t: 0.9,
+                    convection_scheme: ConvectionScheme::CentralDeferred(1.0),
+                    solve_energy: false,
+                    boussinesq: None,
+                    solve_z_momentum: false,
+                    initial_velocity: [1.0, 0.0, 0.0],
+                    initial_pressure: 0.0,
+                    initial_temperature: 300.0,
+                    log_every: None,
+                };
+                let (sol, _rep, _) = SimpleSolver::solve_with_precond(
+                    &mesh,
+                    &bcs,
+                    &cfg,
+                    Preconditioner::Amg,
+                    "gui_gci",
+                    "gui",
+                )
+                .map_err(|e| e.to_string())?;
+                let i1 = (0.5 * nx as f64) as usize;
+                let i2 = (0.85 * nx as f64) as usize;
+                let c1 = (n / 2) * nx + i1;
+                let c2 = (n / 2) * nx + i2;
+                cells[i] = mesh.n_cells as u64;
+                phis[i] = (sol.pressure.values[c2] - sol.pressure.values[c1])
+                    / (mesh.cell_centers_x[c2] - mesh.cell_centers_x[c1]);
+            }
+        }
     }
+
     let rep = compute_gci_with_dim(
         &GciInput {
-            domain_volume: 0.1,
+            domain_volume: domain_area,
             cells_fine: cells[0],
             cells_medium: cells[1],
             cells_coarse: cells[2],
@@ -639,31 +875,54 @@ pub fn export_quick_gci(out_path: &Path) -> Result<String, String> {
         SpatialDimension::TwoD,
     )
     .map_err(|e| e.to_string())?;
+
+    let gci_pct = rep.gci_fine_21.map(|v| v * 100.0);
     let json = serde_json::json!({
-        "case": "poiseuille_2d",
+        "case": case_name,
+        "parameter": param_label,
         "dimension": "2d",
-        "metric": "dpdx",
+        "metric": metric,
+        "grids": [grids[2], grids[1], grids[0]],
+        "cells": [cells[2], cells[1], cells[0]],
         "r21": rep.r21,
         "r32": rep.r32,
         "convergence_type": format!("{:?}", rep.convergence_type),
         "observed_order_p": rep.observed_order_p,
-        "gci_fine_percent": rep.gci_fine_21.map(|v| v * 100.0),
+        "gci_fine_percent": gci_pct,
         "validation_status": "Unproven"
     });
-    if let Some(p) = out_path.parent() {
-        let _ = std::fs::create_dir_all(p);
+
+    if let Some(p) = out_json_path.parent() {
+        if !p.as_os_str().is_empty() {
+            let _ = std::fs::create_dir_all(p);
+        }
     }
     std::fs::write(
-        out_path,
+        out_json_path,
         serde_json::to_string_pretty(&json).unwrap_or_default(),
     )
     .map_err(|e| e.to_string())?;
-    Ok(format!(
-        "GCI exported: {} (p={:?}, GCI={:?})",
-        out_path.display(),
-        rep.observed_order_p,
-        rep.gci_fine_21.map(|v| format!("{:.3}%", v * 100.0))
-    ))
+
+    let md_path = out_json_path.with_extension("md");
+    let p_str = rep
+        .observed_order_p
+        .map_or_else(|| "N/A".to_owned(), |v| format!("{v:.4}"));
+    let g_str = gci_pct.map_or_else(|| "N/A".to_owned(), |v| format!("{v:.4}%"));
+    let md = format!(
+        "# OK (`ok-cfd`) GCI Report\n\n- **Case:** `{case_name}` ({param_label})\n- **Metric:** `{metric}`\n- **Grids (coarse/medium/fine):** `{}/{}/{}`\n- **Refinement Ratios:** `r21={:.4}`, `r32={:.4}`\n- **Convergence Type:** `{:?}`\n- **Observed Order `p`:** `{p_str}`\n- **Fine-Grid `GCI`:** `{g_str}`\n- **Validation Status:** `Unproven`\n",
+        grids[2], grids[1], grids[0], rep.r21, rep.r32, rep.convergence_type
+    );
+    std::fs::write(&md_path, md).map_err(|e| e.to_string())?;
+
+    Ok(GuiGciSummary {
+        case_name,
+        param_label,
+        grids,
+        observed_order_p: rep.observed_order_p,
+        gci_fine_percent: gci_pct,
+        json_path: out_json_path.to_path_buf(),
+        md_path,
+    })
 }
 
 fn channel_bcs(mesh: &Mesh, u_in: f64) -> BoundarySet {
