@@ -3,6 +3,7 @@
 pub mod airfoil_panel;
 pub mod charts;
 pub mod drawers;
+pub mod materials_cht_panel;
 pub mod model_tree;
 pub mod ribbon;
 pub mod status_bar;

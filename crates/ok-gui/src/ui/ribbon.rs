@@ -92,6 +92,13 @@ pub fn ribbon_raw_fa_labels() -> Vec<&'static str> {
         "ضریب پسا",
         "منحنی پلار",
         "گشتاور ربع وتری",
+        "بانک مواد",
+        "انتقال حرارت مزدوج",
+        "فصل مشترک",
+        "مقاومت حرارتی",
+        "آلومینیوم",
+        "مس",
+        "فولاد ضدزنگ",
         "نقشه کیفیت مش",
         "بررسی Ollama محلی",
         "کشیدگی دیواره",
@@ -146,6 +153,7 @@ pub enum RibbonAction {
     ToggleLabsDrawer,
     ToggleSweepDrawer,
     ToggleAirfoilDrawer,
+    ToggleMatChtDrawer,
     ToggleAiHub,
     ToggleTheme,
     ToggleLang,
@@ -749,6 +757,9 @@ pub fn draw_ribbon(ctx: &egui::Context, state: &mut RibbonState<'_>) -> RibbonAc
                             CoordinateSystem::Axisymmetric2D,
                             l.t("Axisymmetric 2D", "متقارن‌محوری (2D Axisymmetric)"),
                         );
+                        if ui.button(l.t("Materials & CHT", "بانک مواد")).clicked() {
+                            action = RibbonAction::ToggleMatChtDrawer;
+                        }
                         ribbon_sep(ui, &pal, 24.0);
                         if matches!(*state.case_choice, CaseChoice::PipeAxisym) {
                             ui.label(

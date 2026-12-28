@@ -93,6 +93,10 @@ path = "../../tests/frozen/phase19_postproc_sweep_fix.rs"
 name = "phase20_naca_airfoil_polar"
 path = "../../tests/frozen/phase20_naca_airfoil_polar.rs"
 
+[[test]]
+name = "phase21_materials_cht_airfoil_audit"
+path = "../../tests/frozen/phase21_materials_cht_airfoil_audit.rs"
+
 [features]
 default = ["gpu", "gui"]
 gpu = ["ok-linalg/gpu", "ok-solver/gpu", "ok-mcp/gpu"]

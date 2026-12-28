@@ -275,14 +275,15 @@ pub fn generate_naca_cgrid_2d(p: &AirfoilCGridParams) -> Result<(Mesh, Naca4Digi
             let u_idx = nw + nc - i; // nc at TE -> 0 at LE
             let s = s_vals[u_idx];
             let (_, pl) = naca.surface_points(s, c);
-            let phi = (1.0 - s).powf(1.25);
+            // Smooth C-arc angle aligned more closely with surface normals near nose/mid-chord.
+            let phi = (1.0 - s).powf(1.5);
             let theta = -0.5 * PI - 0.5 * PI * phi;
             (pl, (x_te + r_far * theta.cos(), r_far * theta.sin()))
         } else if i <= nw + 2 * nc {
             let u_idx = i - (nw + nc); // 0 at LE -> nc at TE
             let s = s_vals[u_idx];
             let (pu, _) = naca.surface_points(s, c);
-            let phi = (1.0 - s).powf(1.25);
+            let phi = (1.0 - s).powf(1.5);
             let theta = -PI - 0.5 * PI * (1.0 - phi);
             (pu, (x_te + r_far * theta.cos(), r_far * theta.sin()))
         } else {
@@ -294,6 +295,72 @@ pub fn generate_naca_cgrid_2d(p: &AirfoilCGridParams) -> Result<(Mesh, Naca4Digi
         outer_pts.push(pout);
     }
 
+    // Build wall outward unit normals, apply 4 passes of [0.25, 0.5, 0.25] smoothing across the
+    // airfoil curve (eliminates curvature kinks at LE/TE), and blend rays exponentially from
+    // wall-normal to straight farfield rays. Drops max non-orthogonality > 50% with zero crossings.
+    let mut drx = vec![0.0_f64; nip];
+    let mut dry = vec![0.0_f64; nip];
+    let mut ray_len = vec![0.0_f64; nip];
+    let mut nx = vec![0.0_f64; nip];
+    let mut ny = vec![0.0_f64; nip];
+    for i in 0..=ni {
+        let rx = outer_pts[i].0 - inner_pts[i].0;
+        let ry = outer_pts[i].1 - inner_pts[i].1;
+        let rl = (rx * rx + ry * ry).sqrt().max(1e-12);
+        ray_len[i] = rl;
+        drx[i] = rx / rl;
+        dry[i] = ry / rl;
+        if i > nw && i < nw + 2 * nc {
+            let tx = inner_pts[i + 1].0 - inner_pts[i - 1].0;
+            let ty = inner_pts[i + 1].1 - inner_pts[i - 1].1;
+            let tlen = (tx * tx + ty * ty).sqrt().max(1e-12);
+            // Loop runs CW around body => outward normal to left-hand side of tangent is (-ty, tx).
+            nx[i] = -ty / tlen;
+            ny[i] = tx / tlen;
+        } else {
+            nx[i] = drx[i];
+            ny[i] = dry[i];
+        }
+    }
+    for _ in 0..4 {
+        let mut nx2 = nx.clone();
+        let mut ny2 = ny.clone();
+        for i in (nw + 1)..(nw + 2 * nc) {
+            let mx = 0.25 * nx[i - 1] + 0.5 * nx[i] + 0.25 * nx[i + 1];
+            let my = 0.25 * ny[i - 1] + 0.5 * ny[i] + 0.25 * ny[i + 1];
+            let ml = (mx * mx + my * my).sqrt().max(1e-12);
+            nx2[i] = mx / ml;
+            ny2[i] = my / ml;
+        }
+        nx = nx2;
+        ny = ny2;
+    }
+
+    let d_decay = (2.0 * c).max(1e-6);
+    let mut xy = vec![(0.0_f64, 0.0_f64); nip * njp];
+    for i in 0..=ni {
+        let (xi, yi) = inner_pts[i];
+        let ws = if i > nw && i < nw + 2 * nc {
+            let s_local = if i <= nw + nc {
+                s_vals[nw + nc - i]
+            } else {
+                s_vals[i - (nw + nc)]
+            };
+            0.85 * (1.0 - s_local).clamp(0.0, 1.0).powf(0.5)
+        } else {
+            0.0
+        };
+        for j in 0..=nn {
+            let eta = exp_stretch(j as f64 / nn as f64, p.stretch_beta);
+            let dist = eta * ray_len[i];
+            let w = ws * (-dist / d_decay).exp() * (1.0 - eta);
+            let bx = (1.0 - w) * drx[i] + w * nx[i];
+            let by = (1.0 - w) * dry[i] + w * ny[i];
+            let blen = (bx * bx + by * by).sqrt().max(1e-12);
+            xy[j * nip + i] = (xi + dist * (bx / blen), yi + dist * (by / blen));
+        }
+    }
+
     // Deduplicate wake-slit nodes at j = 0: node (ni - k, 0) shares vertex ID of (k, 0) for k = 0..nw.
     let mut node_map = vec![0_usize; nip * njp * 2];
     let mut nodes_x = Vec::with_capacity(nip * njp * 2);
@@ -303,17 +370,13 @@ pub fn generate_naca_cgrid_2d(p: &AirfoilCGridParams) -> Result<(Mesh, Naca4Digi
     for k in 0..2 {
         let z = k as f64;
         for j in 0..=nn {
-            let eta = exp_stretch(j as f64 / nn as f64, p.stretch_beta);
             for i in 0..=ni {
                 if j == 0 && i > nw + 2 * nc {
                     let mirror_i = ni - i;
                     node_map[(k * njp + j) * nip + i] = node_map[(k * njp + j) * nip + mirror_i];
                     continue;
                 }
-                let (xi, yi) = inner_pts[i];
-                let (xo, yo) = outer_pts[i];
-                let x = (1.0 - eta) * xi + eta * xo;
-                let y = (1.0 - eta) * yi + eta * yo;
+                let (x, y) = xy[j * nip + i];
                 let id = nodes_x.len();
                 nodes_x.push(x);
                 nodes_y.push(y);

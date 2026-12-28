@@ -7,6 +7,7 @@
 
 pub mod error;
 pub mod gci;
+pub mod materials;
 pub mod provenance;
 pub mod schema;
 pub mod validation;
@@ -15,6 +16,10 @@ pub use error::CoreError;
 pub use gci::{
     compute_gci, compute_gci_with_dim, ConvergenceType, GciInput, GciReport, SpatialDimension,
     GCI_SAFETY_FACTOR, MIN_REFINEMENT_RATIO,
+};
+pub use materials::{
+    find_fluid_material, find_solid_material, FluidMaterial, SolidMaterial, FLUID_MATERIALS,
+    MATERIAL_SOURCE_STATUS, SOLID_MATERIALS,
 };
 pub use provenance::{
     sha256_file, sha256_hex, RunStatus, RunVerdict, TerminationReason, ValidationStatus,

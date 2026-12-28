@@ -7,6 +7,7 @@
 
 pub mod aerodynamics;
 pub mod cavity;
+pub mod cht;
 pub mod transient;
 pub mod turbulence_sst;
 
@@ -17,6 +18,10 @@ pub use aerodynamics::{
     ForceSample, LocalConvectionSample, ObstacleForces, VortexMetrics,
 };
 pub use cavity::{extract_cavity_metrics, CavityMetrics};
+pub use cht::{
+    harmonic_mean_k, solve_channel_slab_cht, solve_composite_wall_cht, solve_cylindrical_pipe_cht,
+    ChtPreset, ChtProfilePoint, ChtResult,
+};
 pub use transient::{
     PimpleSolver, PisoSolver, TimeScheme, TransientConfig, TransientKickConfig, TransientReport,
 };

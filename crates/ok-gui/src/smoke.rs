@@ -6,8 +6,84 @@ use std::sync::Arc;
 
 use ok_io::{extract_xy_profiles, HtmlReportData, ReportLang, ResidualPoint};
 
+use crate::viewport::FieldSnapshot;
+use crate::worker::CaseChoice;
+use ok_mesh::{
+    generate_bfs_2d, generate_pipe_axisymmetric_2d, generate_rect_2d, generate_rect_2d_stretched,
+};
+
+/// Build an instant wireframe preview snapshot for built-in presets.
+pub(crate) fn build_preset_preview_snapshot(
+    case: CaseChoice,
+    grid_n: usize,
+) -> Option<FieldSnapshot> {
+    build_preset_preview_snapshot_stretched(case, grid_n, 0.0)
+}
+
+/// Same as [`build_preset_preview_snapshot`], applying optional wall stretching `stretch_beta`.
+pub(crate) fn build_preset_preview_snapshot_stretched(
+    case: CaseChoice,
+    grid_n: usize,
+    stretch_beta: f64,
+) -> Option<FieldSnapshot> {
+    let n = grid_n.clamp(6, 48);
+    let beta = if stretch_beta.is_finite() && stretch_beta > 0.0 {
+        stretch_beta.clamp(0.0, 2.5)
+    } else {
+        0.0
+    };
+    let (label, mesh) = match case {
+        CaseChoice::Poiseuille2D => (
+            "Poiseuille 2D".to_owned(),
+            if beta > 0.0 {
+                generate_rect_2d_stretched(2 * n, n, 1.0, 0.1, beta).ok()?
+            } else {
+                generate_rect_2d(2 * n, n, 1.0, 0.1).ok()?
+            },
+        ),
+        CaseChoice::PipeAxisym => (
+            "Circular Pipe (Axi)".to_owned(),
+            generate_pipe_axisymmetric_2d(3.0, 0.05, (2 * n).max(24), n.max(8), beta).ok()?,
+        ),
+        CaseChoice::Cavity => (
+            "Lid-Driven Cavity".to_owned(),
+            if beta > 0.0 {
+                generate_rect_2d_stretched(n, n, 1.0, 1.0, beta).ok()?
+            } else {
+                generate_rect_2d(n, n, 1.0, 1.0).ok()?
+            },
+        ),
+        CaseChoice::DeVahlDavis => (
+            "De Vahl Davis".to_owned(),
+            if beta > 0.0 {
+                generate_rect_2d_stretched(n, n, 1.0, 1.0, beta).ok()?
+            } else {
+                generate_rect_2d(n, n, 1.0, 1.0).ok()?
+            },
+        ),
+        CaseChoice::Bfs => {
+            let bfs_b = if beta > 0.0 { beta } else { 1.2 };
+            (
+                "BFS (ER=1.5)".to_owned(),
+                generate_bfs_2d(1.0, 2.0, 2.0, 18.0, (n / 2).max(4), 3 * n, n, n, bfs_b).ok()?,
+            )
+        }
+        CaseChoice::CustomFile => return None,
+    };
+    let nc = mesh.n_cells;
+    Some(FieldSnapshot::from_solution(
+        label,
+        mesh,
+        vec![0.0; nc],
+        vec![0.0; nc],
+        vec![0.0; nc],
+        vec![0.0; nc],
+        None,
+    ))
+}
+
 use crate::ai_hub::{build_mcp_config_json, McpClientKind};
-use crate::app::{build_preset_preview_snapshot, RELEASE_LABEL};
+use crate::app::RELEASE_LABEL;
 
 const ICON_RGBA_64: &[u8] = include_bytes!("../../../assets/ok-cfd-icon-64.rgba");
 const ICON_DIM: u32 = 64;
@@ -72,8 +148,7 @@ use crate::ui::viewport_panel::{draw_interactive_viewport, ViewportState};
 use crate::viewport::{build_contour_image, FieldKind, ViewTransform};
 use crate::worker::{
     export_offline_html_report_with_xy, export_snapshot_csv, export_snapshot_vtu_pvd,
-    spawn_solver_job, BackendChoice, CaseChoice, GuiGciSummary, PrecondChoice, RunParams,
-    WorkerMsg,
+    spawn_solver_job, BackendChoice, GuiGciSummary, PrecondChoice, RunParams, WorkerMsg,
 };
 
 /// Deterministic, non-blocking headless smoke verification (`--smoke-test`).

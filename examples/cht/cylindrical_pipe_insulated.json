@@ -1,0 +1,6 @@
+{
+  "preset": "cylindrical-pipe",
+  "solid_id": "carbon_steel",
+  "insulation_id": "polyurethane_foam",
+  "note": "2D Axisymmetric radial conduction: Carbon Steel pipe + Polyurethane Foam insulation vs exact ln(r_o/r_i)/(2*pi*k*L)"
+}

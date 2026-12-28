@@ -17,10 +17,7 @@ use ok_io::{
     extract_xy_profiles, load_okproj, save_okproj, HtmlReportData, ProfileExtractContext,
     ReportGciInfo, ReportLang, ResidualPoint, XyCurve, XyPlotKind,
 };
-use ok_mesh::{
-    generate_bfs_2d, generate_pipe_axisymmetric_2d, generate_rect_2d, generate_rect_2d_stretched,
-    CoordinateSystem,
-};
+use ok_mesh::CoordinateSystem;
 use ok_solver::{SolveProgress, VortexMetrics};
 use serde_json::{json, Value};
 
@@ -40,6 +37,9 @@ use crate::ui::charts::{draw_charts_panel, BottomChartTab};
 use crate::ui::drawers::{
     draw_ai_hub_drawer, draw_custom_bc_card, draw_geometry_builder_card, draw_lab_manual_drawer,
     draw_vv_drawer, load_vv_matrix, AiHubAction, AiHubView, AiTab, VvDatasetRow,
+};
+use crate::ui::materials_cht_panel::{
+    draw_materials_cht_drawer, MaterialsChtAction, MaterialsChtState,
 };
 use crate::ui::model_tree::{
     compute_model_tree_nodes_with_skew, draw_model_tree, ModelTreeEvent, ModelTreeNodeKind,
@@ -63,14 +63,16 @@ use crate::worker::{
 };
 
 // Re-exports preserving frozen test contracts (`phase9..phase14`).
-pub(crate) use crate::smoke::install_fonts;
+pub(crate) use crate::smoke::{
+    build_preset_preview_snapshot, build_preset_preview_snapshot_stretched, install_fonts,
+};
 pub use crate::smoke::{load_window_icon, run_smoke_test};
 pub use crate::ui::drawers::format_vv_tier3_footer;
 pub use crate::ui::status_bar::{format_finished_status, format_iter_label, format_tol_label};
 pub use crate::ui::viewport_panel::format_stale_contour_banner;
 
 /// Official release label displayed in UI chrome and exported offline HTML reports.
-pub const RELEASE_LABEL: &str = "v1.0.0-rc3";
+pub const RELEASE_LABEL: &str = "v1.0.0-rc4";
 
 #[derive(Debug, Clone)]
 enum StatusState {
@@ -88,77 +90,6 @@ enum StatusState {
     },
     /// Always unshaped logical text — `status_text()` calls `shape_rtl` at most once.
     Message(String),
-}
-
-/// Build an instant wireframe preview snapshot for built-in presets (enabling CAD inspection
-/// and direct boundary picking before running the solver).
-pub(crate) fn build_preset_preview_snapshot(
-    case: CaseChoice,
-    grid_n: usize,
-) -> Option<FieldSnapshot> {
-    build_preset_preview_snapshot_stretched(case, grid_n, 0.0)
-}
-
-/// Same as [`build_preset_preview_snapshot`], applying optional wall stretching `stretch_beta`.
-pub(crate) fn build_preset_preview_snapshot_stretched(
-    case: CaseChoice,
-    grid_n: usize,
-    stretch_beta: f64,
-) -> Option<FieldSnapshot> {
-    let n = grid_n.clamp(6, 48);
-    let beta = if stretch_beta.is_finite() && stretch_beta > 0.0 {
-        stretch_beta.clamp(0.0, 2.5)
-    } else {
-        0.0
-    };
-    let (label, mesh) = match case {
-        CaseChoice::Poiseuille2D => (
-            "Poiseuille 2D".to_owned(),
-            if beta > 0.0 {
-                generate_rect_2d_stretched(2 * n, n, 1.0, 0.1, beta).ok()?
-            } else {
-                generate_rect_2d(2 * n, n, 1.0, 0.1).ok()?
-            },
-        ),
-        CaseChoice::PipeAxisym => (
-            "Circular Pipe (Axi)".to_owned(),
-            generate_pipe_axisymmetric_2d(3.0, 0.05, (2 * n).max(24), n.max(8), beta).ok()?,
-        ),
-        CaseChoice::Cavity => (
-            "Lid-Driven Cavity".to_owned(),
-            if beta > 0.0 {
-                generate_rect_2d_stretched(n, n, 1.0, 1.0, beta).ok()?
-            } else {
-                generate_rect_2d(n, n, 1.0, 1.0).ok()?
-            },
-        ),
-        CaseChoice::DeVahlDavis => (
-            "De Vahl Davis".to_owned(),
-            if beta > 0.0 {
-                generate_rect_2d_stretched(n, n, 1.0, 1.0, beta).ok()?
-            } else {
-                generate_rect_2d(n, n, 1.0, 1.0).ok()?
-            },
-        ),
-        CaseChoice::Bfs => {
-            let bfs_b = if beta > 0.0 { beta } else { 1.2 };
-            (
-                "BFS (ER=1.5)".to_owned(),
-                generate_bfs_2d(1.0, 2.0, 2.0, 18.0, (n / 2).max(4), 3 * n, n, n, bfs_b).ok()?,
-            )
-        }
-        CaseChoice::CustomFile => return None,
-    };
-    let nc = mesh.n_cells;
-    Some(FieldSnapshot::from_solution(
-        label,
-        mesh,
-        vec![0.0; nc],
-        vec![0.0; nc],
-        vec![0.0; nc],
-        vec![0.0; nc],
-        None,
-    ))
 }
 
 /// Complete GUI application state coordinated across modular `ui::*` views.
@@ -243,6 +174,7 @@ pub struct OkGuiApp {
     labs_drawer_open: bool,
     sweep: SweepDrawerState,
     airfoil: AirfoilDrawerState,
+    mat_cht: MaterialsChtState,
     ai_hub_open: bool,
     ai_tab: AiTab,
     mcp_workspace_root: String,
@@ -358,6 +290,7 @@ impl OkGuiApp {
             labs_drawer_open: false,
             sweep: SweepDrawerState::default(),
             airfoil: AirfoilDrawerState::default(),
+            mat_cht: MaterialsChtState::default(),
             ai_hub_open: false,
             ai_tab: AiTab::McpConnect,
             mcp_workspace_root: default_ws,
@@ -1829,6 +1762,7 @@ impl OkGuiApp {
             }
             RibbonAction::ToggleSweepDrawer => self.sweep.open = !self.sweep.open,
             RibbonAction::ToggleAirfoilDrawer => self.airfoil.open = !self.airfoil.open,
+            RibbonAction::ToggleMatChtDrawer => self.mat_cht.open = !self.mat_cht.open,
             RibbonAction::ToggleAiHub => self.ai_hub_open = !self.ai_hub_open,
             RibbonAction::ToggleTheme => {
                 self.theme.toggle();
@@ -1930,6 +1864,7 @@ impl eframe::App for OkGuiApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_workers(ctx);
         self.sweep.poll(ctx);
+        self.mat_cht.poll(ctx);
         if let Some(af_snap) = self.airfoil.poll(ctx) {
             self.snapshot = Some(af_snap);
             self.viewport.is_preview_only = false;
@@ -2301,6 +2236,21 @@ impl eframe::App for OkGuiApp {
             &self.mcp_workspace_root,
             RELEASE_LABEL,
         );
+        if let MaterialsChtAction::ApplyFluid(fl, id) = draw_materials_cht_drawer(
+            ctx,
+            l,
+            &pal,
+            &mut self.mat_cht,
+            &self.mcp_workspace_root,
+            RELEASE_LABEL,
+        ) {
+            self.custom_fluid = fl;
+            self.project_dirty = true;
+            self.status_state = StatusState::Bilingual {
+                en: format!("Applied fluid material: {id}"),
+                fa: format!("خواص سیال اعمال شد: {id}"),
+            };
+        }
         if self.ai_hub_open {
             let ai_act = draw_ai_hub_drawer(
                 ctx,

@@ -1,0 +1,6 @@
+{
+  "preset": "channel-slab",
+  "fluid_id": "water_20c",
+  "solid_id": "aluminum_6061",
+  "note": "Monolithic harmonic-mean CHT: laminar water over heated Aluminum 6061 slab (SecondaryReference)"
+}

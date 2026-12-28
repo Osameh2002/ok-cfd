@@ -5,6 +5,7 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 mod airfoil_cmd;
+mod cht_cmd;
 mod gci_cmd;
 mod sweep_cmd;
 mod validation_cmd;
@@ -233,6 +234,24 @@ enum Commands {
         #[arg(long, default_value_t = 1e-5)]
         tol: f64,
     },
+    /// Run a monolithic Conjugate Heat Transfer (CHT) preset with harmonic-mean conductivity.
+    Cht {
+        /// Preset (`composite-wall`, `cylindrical-pipe`, or `channel-slab`).
+        #[arg(long, default_value = "channel-slab")]
+        preset: String,
+        /// Fluid material ID from the offline materials DB.
+        #[arg(long, default_value = "water_20c")]
+        fluid: String,
+        /// Solid material ID from the offline materials DB.
+        #[arg(long, default_value = "aluminum_6061")]
+        solid: String,
+        /// Insulation material ID (for `composite-wall` and `cylindrical-pipe`).
+        #[arg(long, default_value = "polyurethane_foam")]
+        insulation: String,
+        /// Output directory for `cht_summary.json`, `cht_profile.csv`, and FA/EN HTML reports.
+        #[arg(long)]
+        out_dir: PathBuf,
+    },
     /// Display engine version, Clean-Room license, and workspace module status.
     Version,
 }
@@ -439,14 +458,21 @@ fn main() -> ExitCode {
             &naca, aoa, polar, re, &model, n_chord, n_normal, n_wake, beta, &out_dir, max_iters,
             tol,
         ),
+        Commands::Cht {
+            preset,
+            fluid,
+            solid,
+            insulation,
+            out_dir,
+        } => cht_cmd::run_cht_command(&preset, &fluid, &solid, &insulation, &out_dir),
         Commands::Version => {
             println!("ok-cfd {OK_VERSION}");
             println!("license: {OK_LICENSE} (Clean-Room)");
             println!("schema_version: {SCHEMA_VERSION}");
             println!(
-                "phase: 20 / v1.0.0-rc3 (NACA 4-Digit Airfoil Module: seamless C-grid mesher, wind-axis Cl/Cd/Cm,c/4 & Cp/Cf polar sweep, offline FA/EN HTML SVG reports, GUI airfoil drawer + Phase 19 audit closures; builds on Phase 19 v1.0.0-rc2, Phase 18 v1.0.0-rc1, Phase 17 v0.9.10-beta, Phase 16 v0.9.9-beta, Phase 15 v0.9.8-beta, Phase 14 v0.9.7-beta, Phase 13 v0.9.6-beta, Phase 12 v0.9.5-beta, Phase 11 v1.0.0-rc1, Phase 10 v0.9.4-rc1, Phase 9 v0.9.3-rc1, Phase 8 v0.9.2, Phase 7 v0.9.1)"
+                "phase: 21 / v1.0.0-rc4 (Materials DB & Monolithic CHT: 6 fluids + 6 solids SecondaryReference, harmonic-mean composite-wall/cylindrical-pipe/channel-slab CHT, C-grid smoothing & NACA 2412 SST audit; builds on Phase 20 v1.0.0-rc3, Phase 19 v1.0.0-rc2, Phase 18 v1.0.0-rc1, Phase 17 v0.9.10-beta, Phase 16 v0.9.9-beta, Phase 15 v0.9.8-beta, Phase 14 v0.9.7-beta, Phase 13 v0.9.6-beta, Phase 12 v0.9.5-beta, Phase 11 v1.0.0-rc1, Phase 10 v0.9.4-rc1, Phase 9 v0.9.3-rc1, Phase 8 v0.9.2, Phase 7 v0.9.1)"
             );
-            println!("release_target: v1.0.0-rc3 (internal crate version 0.1.0 kept for frozen Phase 0 contract)");
+            println!("release_target: v1.0.0-rc4 (internal crate version 0.1.0 kept for frozen Phase 0 contract)");
             println!("modules:");
             println!("  ok-core   : implemented (schema, sha256, gci 2D/3D)");
             println!(
