@@ -5,6 +5,7 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 mod gci_cmd;
+mod sweep_cmd;
 mod validation_cmd;
 
 use clap::{Parser, Subcommand};
@@ -164,6 +165,33 @@ enum Commands {
         /// Base grid parameter `N` for `--run-bfs`.
         #[arg(long, default_value_t = 18)]
         bfs_n: usize,
+    },
+    /// Run a sequential 1D parametric sweep and export CSV + offline FA/EN HTML reports.
+    Sweep {
+        /// Built-in case (`poiseuille`, `pipe_axisym`, `de_vahl_davis`, `cavity`, `bfs`, `diffuser`, `elbow_90`, `cd_nozzle`, `channel_block`).
+        #[arg(long)]
+        case: String,
+        /// Swept parameter (`re`, `ra`, `u_in`, `q_flux`, or `n`).
+        #[arg(long)]
+        param: String,
+        /// Comma-separated list of 2..=10 positive values (e.g. `1e3,1e4,1e5` or `12,16,20`).
+        #[arg(long)]
+        values: String,
+        /// Output directory for `sweep_summary.csv`, `sweep_report_fa.html`, and `sweep_report_en.html`.
+        #[arg(long)]
+        out_dir: PathBuf,
+        /// Optional base mesh resolution `N`.
+        #[arg(long, default_value_t = 16)]
+        base_n: usize,
+        /// Optional base Reynolds/Rayleigh parameter when sweeping another variable.
+        #[arg(long, default_value_t = 100.0)]
+        base_param: f64,
+        /// Maximum iterations per sweep point.
+        #[arg(long, default_value_t = 2000)]
+        max_iters: usize,
+        /// Residual tolerance per sweep point.
+        #[arg(long, default_value_t = 1e-6)]
+        tol: f64,
     },
     /// Display engine version, Clean-Room license, and workspace module status.
     Version,
@@ -342,14 +370,26 @@ fn main() -> ExitCode {
             run_bfs,
             bfs_n,
         ),
+        Commands::Sweep {
+            case,
+            param,
+            values,
+            out_dir,
+            base_n,
+            base_param,
+            max_iters,
+            tol,
+        } => sweep_cmd::run_sweep_command(
+            &case, &param, &values, &out_dir, base_n, base_param, max_iters, tol,
+        ),
         Commands::Version => {
             println!("ok-cfd {OK_VERSION}");
             println!("license: {OK_LICENSE} (Clean-Room)");
             println!("schema_version: {SCHEMA_VERSION}");
             println!(
-                "phase: 18 / v1.0.0-rc1 (Student Edition Release Gate: self-contained ZIP with examples/ & validation/, exe-relative path lookup, K_L,total clarification, 2D in-plane aspect_ratio fix, ci.yml sync, isolated release test; builds on Phase 17 v0.9.10-beta, Phase 16 v0.9.9-beta, Phase 15 v0.9.8-beta, Phase 14 v0.9.7-beta, Phase 13 v0.9.6-beta, Phase 12 v0.9.5-beta, Phase 11 v1.0.0-rc1, Phase 10 v0.9.4-rc1, Phase 9 v0.9.3-rc1, Phase 8 v0.9.2, Phase 7 v0.9.1)"
+                "phase: 19 / v1.0.0-rc2 (Offline Post-Processing & Sweep: standalone VV_PLAN/FULL_PACKAGE_SHA256 fix, RK2 streamlines, discrete contour bands, vorticity/q_dyn, cut-line rake, parametric sweep + local-only git checkpoints; builds on Phase 18 v1.0.0-rc1, Phase 17 v0.9.10-beta, Phase 16 v0.9.9-beta, Phase 15 v0.9.8-beta, Phase 14 v0.9.7-beta, Phase 13 v0.9.6-beta, Phase 12 v0.9.5-beta, Phase 11 v1.0.0-rc1, Phase 10 v0.9.4-rc1, Phase 9 v0.9.3-rc1, Phase 8 v0.9.2, Phase 7 v0.9.1)"
             );
-            println!("release_target: v1.0.0-rc1 (internal crate version 0.1.0 kept for frozen Phase 0 contract)");
+            println!("release_target: v1.0.0-rc2 (internal crate version 0.1.0 kept for frozen Phase 0 contract)");
             println!("modules:");
             println!("  ok-core   : implemented (schema, sha256, gci 2D/3D)");
             println!(

@@ -5,6 +5,7 @@ pub mod drawers;
 pub mod model_tree;
 pub mod ribbon;
 pub mod status_bar;
+pub mod sweep_panel;
 pub mod theme;
 pub mod viewport_panel;
 

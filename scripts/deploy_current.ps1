@@ -63,6 +63,7 @@ function Sync-BundledAssets {
         [string]$DestRoot
     )
     $AssetGroups = @(
+        @{ Rel = "docs";                       Patterns = @("VV_PLAN.md") },
         @{ Rel = "examples\lab_manual";        Patterns = @("*.okproj", "lab_handbook_fa.html", "lab_handbook_en.html") },
         @{ Rel = "examples\student_templates"; Patterns = @("*.json", "*.geo", "README.md") },
         @{ Rel = "validation";                 Patterns = @("README.md", "schema.json") },
@@ -136,15 +137,28 @@ foreach ($name in $ExistingSync) {
 $VersionSumsPath = Join-Path $VersionPath "SHA256SUMS.txt"
 [System.IO.File]::WriteAllLines($VersionSumsPath, $SumLines, [System.Text.UTF8Encoding]::new($false))
 
-# Optional self-contained student release zip archive inside VersionPath (includes examples/ & validation/).
+# Write FULL_PACKAGE_SHA256.txt covering every packaged file (docs/, examples/, validation/, root).
+$FullPkgSumsPath = Join-Path $VersionPath "FULL_PACKAGE_SHA256.txt"
+$ZipName = "ok-cfd-$ReleaseLabel-windows-x64.zip"
+$FullLines = New-Object System.Collections.Generic.List[string]
+Get-ChildItem -LiteralPath $VersionPath -Recurse -File | ForEach-Object {
+    $rel = $_.FullName.Substring($VersionPath.Length + 1).Replace('\', '/')
+    if ($rel -eq $ZipName -or $rel -eq "FULL_PACKAGE_SHA256.txt") { return }
+    $h = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+    $FullLines.Add("$h  $rel")
+}
+$FullSorted = @($FullLines | Sort-Object { $_.Substring(66) })
+[System.IO.File]::WriteAllLines($FullPkgSumsPath, $FullSorted, [System.Text.UTF8Encoding]::new($false))
+Write-Host "FULL_PACKAGE_SHA256_COUNT=$($FullSorted.Count)"
+
+# Optional self-contained student release zip archive inside VersionPath (includes docs/, examples/ & validation/).
 if ($CreateZip) {
-    $ZipName = "ok-cfd-$ReleaseLabel-windows-x64.zip"
     $ZipPath = Join-Path $VersionPath $ZipName
     if (Test-Path -LiteralPath $ZipPath) {
         Remove-Item -LiteralPath $ZipPath -Force
     }
-    $ArchiveInputs = @($ExistingSync + "SHA256SUMS.txt") | ForEach-Object { Join-Path $VersionPath $_ }
-    foreach ($sub in @("examples", "validation")) {
+    $ArchiveInputs = @($ExistingSync + @("SHA256SUMS.txt", "FULL_PACKAGE_SHA256.txt")) | ForEach-Object { Join-Path $VersionPath $_ }
+    foreach ($sub in @("docs", "examples", "validation")) {
         $subPath = Join-Path $VersionPath $sub
         if (Test-Path -LiteralPath $subPath) {
             $ArchiveInputs += $subPath
@@ -154,8 +168,8 @@ if ($CreateZip) {
     Write-Host "ZIP_CREATED: $ZipPath ($((Get-Item -LiteralPath $ZipPath).Length) bytes)"
 }
 
-# Copy all root deliverables + SHA256SUMS.txt + clean examples/ & validation/ into dist\current.
-foreach ($name in ($ExistingSync + "SHA256SUMS.txt")) {
+# Copy all root deliverables + SHA256SUMS.txt + FULL_PACKAGE_SHA256.txt + clean docs/examples/validation into dist\current.
+foreach ($name in ($ExistingSync + @("SHA256SUMS.txt", "FULL_PACKAGE_SHA256.txt"))) {
     $srcFile = Join-Path $VersionPath $name
     $dstFile = Join-Path $CurrentPath $name
     try {

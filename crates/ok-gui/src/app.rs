@@ -46,6 +46,7 @@ use crate::ui::model_tree::{
 };
 use crate::ui::ribbon::{draw_ribbon, RibbonAction, RibbonState, RibbonTab};
 use crate::ui::status_bar::{draw_status_bar, StatusBarInput};
+use crate::ui::sweep_panel::{draw_sweep_drawer, SweepDrawerState};
 use crate::ui::theme::{apply_theme, Palette, ThemeMode};
 use crate::ui::viewport_panel::{draw_interactive_viewport, ViewportAction, ViewportState};
 use crate::viewport::FieldSnapshot;
@@ -61,66 +62,13 @@ use crate::worker::{
 };
 
 // Re-exports preserving frozen test contracts (`phase9..phase14`).
-pub use crate::smoke::run_smoke_test;
+pub(crate) use crate::smoke::install_fonts;
+pub use crate::smoke::{load_window_icon, run_smoke_test};
 pub use crate::ui::drawers::format_vv_tier3_footer;
 pub use crate::ui::viewport_panel::format_stale_contour_banner;
 
 /// Official release label displayed in UI chrome and exported offline HTML reports.
-pub const RELEASE_LABEL: &str = "v1.0.0-rc1";
-
-const ICON_RGBA_64: &[u8] = include_bytes!("../../../assets/ok-cfd-icon-64.rgba");
-const ICON_DIM: u32 = 64;
-
-/// Load the embedded Clean-Room 64x64 `OK` window/taskbar icon (zero external decoder deps).
-pub fn load_window_icon() -> Result<egui::IconData, String> {
-    let expected = (ICON_DIM * ICON_DIM * 4) as usize;
-    if ICON_RGBA_64.len() != expected {
-        return Err(format!(
-            "embedded icon size mismatch: got {} bytes, expected {expected}",
-            ICON_RGBA_64.len()
-        ));
-    }
-    Ok(egui::IconData {
-        rgba: ICON_RGBA_64.to_vec(),
-        width: ICON_DIM,
-        height: ICON_DIM,
-    })
-}
-
-const FONT_CANDIDATES: &[&str] = &[
-    r"C:\Windows\Fonts\tahoma.ttf",
-    r"C:\Windows\Fonts\segoeui.ttf",
-    r"C:\Windows\Fonts\arial.ttf",
-];
-
-pub(crate) fn load_persian_font_bytes() -> Option<(String, Vec<u8>)> {
-    for path in FONT_CANDIDATES {
-        if let Ok(bytes) = std::fs::read(path) {
-            return Some(((*path).to_owned(), bytes));
-        }
-    }
-    None
-}
-
-pub(crate) fn install_fonts(ctx: &egui::Context) -> Option<String> {
-    let mut fonts = egui::FontDefinitions::default();
-    if let Some((path, bytes)) = load_persian_font_bytes() {
-        fonts.font_data.insert(
-            "ok_persian".to_owned(),
-            Arc::new(egui::FontData::from_owned(bytes)),
-        );
-        if let Some(fam) = fonts.families.get_mut(&egui::FontFamily::Proportional) {
-            fam.insert(0, "ok_persian".to_owned());
-        }
-        if let Some(fam) = fonts.families.get_mut(&egui::FontFamily::Monospace) {
-            fam.push("ok_persian".to_owned());
-        }
-        ctx.set_fonts(fonts);
-        return Some(path);
-    }
-    ctx.set_fonts(fonts);
-    None
-}
+pub const RELEASE_LABEL: &str = "v1.0.0-rc2";
 
 #[derive(Debug, Clone)]
 enum StatusState {
@@ -330,6 +278,7 @@ pub struct OkGuiApp {
     vv_drawer_open: bool,
     vv_entries: Vec<VvDatasetRow>,
     labs_drawer_open: bool,
+    sweep: SweepDrawerState,
     ai_hub_open: bool,
     ai_tab: AiTab,
     mcp_workspace_root: String,
@@ -443,6 +392,7 @@ impl OkGuiApp {
             vv_drawer_open: false,
             vv_entries: Vec::new(),
             labs_drawer_open: false,
+            sweep: SweepDrawerState::default(),
             ai_hub_open: false,
             ai_tab: AiTab::McpConnect,
             mcp_workspace_root: default_ws,
@@ -1912,6 +1862,7 @@ impl OkGuiApp {
             RibbonAction::ToggleLabsDrawer => {
                 self.labs_drawer_open = !self.labs_drawer_open;
             }
+            RibbonAction::ToggleSweepDrawer => self.sweep.open = !self.sweep.open,
             RibbonAction::ToggleAiHub => self.ai_hub_open = !self.ai_hub_open,
             RibbonAction::ToggleTheme => {
                 self.theme.toggle();
@@ -2012,6 +1963,7 @@ impl OkGuiApp {
 impl eframe::App for OkGuiApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_workers(ctx);
+        self.sweep.poll(ctx);
         self.handle_shortcuts(ctx);
         self.sync_window_title(ctx);
         let l = self.lang;
@@ -2065,6 +2017,7 @@ impl eframe::App for OkGuiApp {
                 convergence_tab_active: self.bottom_tab == BottomChartTab::Convergence,
                 vv_open: self.vv_drawer_open,
                 labs_open: self.labs_drawer_open,
+                sweep_open: self.sweep.open,
                 ai_open: self.ai_hub_open,
                 is_dirty: self.project_dirty,
                 transient_selected: self.transient_selected,
@@ -2318,13 +2271,24 @@ impl eframe::App for OkGuiApp {
                     self.latest_iter.unwrap_or(0),
                     self.max_iterations,
                 );
-                if let ViewportAction::PickedPatch(pname) = vp_act {
-                    self.active_tab = RibbonTab::PhysicsBcs;
-                    self.tree_expanded[3] = true;
-                    self.status_state = StatusState::Bilingual {
-                        en: format!("Selected boundary: {pname}"),
-                        fa: format!("مرز انتخاب شد: {pname}"),
-                    };
+                match vp_act {
+                    ViewportAction::None => {}
+                    ViewportAction::PickedPatch(pname) => {
+                        self.active_tab = RibbonTab::PhysicsBcs;
+                        self.tree_expanded[3] = true;
+                        self.status_state = StatusState::Bilingual {
+                            en: format!("Selected boundary: {pname}"),
+                            fa: format!("مرز انتخاب شد: {pname}"),
+                        };
+                    }
+                    ViewportAction::CutLineCurves(curves) => {
+                        if let Some(first) = curves.first() {
+                            self.selected_xy_id = first.id.to_owned();
+                        }
+                        self.cached_xy_curves.retain(|c| !c.id.starts_with("rake_"));
+                        self.cached_xy_curves.extend(curves);
+                        self.bottom_tab = BottomChartTab::XyPlots;
+                    }
                 }
                 ui.add_space(6.0);
                 draw_charts_panel(
@@ -2348,6 +2312,14 @@ impl eframe::App for OkGuiApp {
                 self.load_lab_by_index(lab_idx);
             }
         }
+        draw_sweep_drawer(
+            ctx,
+            l,
+            &pal,
+            &mut self.sweep,
+            &self.mcp_workspace_root,
+            RELEASE_LABEL,
+        );
         if self.ai_hub_open {
             let ai_act = draw_ai_hub_drawer(
                 ctx,

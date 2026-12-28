@@ -7,10 +7,61 @@ use std::sync::Arc;
 use ok_io::{extract_xy_profiles, HtmlReportData, ReportLang, ResidualPoint};
 
 use crate::ai_hub::{build_mcp_config_json, McpClientKind};
-use crate::app::{
-    build_preset_preview_snapshot, install_fonts, load_persian_font_bytes, load_window_icon,
-    RELEASE_LABEL,
-};
+use crate::app::{build_preset_preview_snapshot, RELEASE_LABEL};
+
+const ICON_RGBA_64: &[u8] = include_bytes!("../../../assets/ok-cfd-icon-64.rgba");
+const ICON_DIM: u32 = 64;
+
+/// Load the embedded Clean-Room 64x64 `OK` window/taskbar icon (zero external decoder deps).
+pub fn load_window_icon() -> Result<egui::IconData, String> {
+    let expected = (ICON_DIM * ICON_DIM * 4) as usize;
+    if ICON_RGBA_64.len() != expected {
+        return Err(format!(
+            "embedded icon size mismatch: got {} bytes, expected {expected}",
+            ICON_RGBA_64.len()
+        ));
+    }
+    Ok(egui::IconData {
+        rgba: ICON_RGBA_64.to_vec(),
+        width: ICON_DIM,
+        height: ICON_DIM,
+    })
+}
+
+const FONT_CANDIDATES: &[&str] = &[
+    r"C:\Windows\Fonts\tahoma.ttf",
+    r"C:\Windows\Fonts\segoeui.ttf",
+    r"C:\Windows\Fonts\arial.ttf",
+];
+
+pub(crate) fn load_persian_font_bytes() -> Option<(String, Vec<u8>)> {
+    for path in FONT_CANDIDATES {
+        if let Ok(bytes) = std::fs::read(path) {
+            return Some(((*path).to_owned(), bytes));
+        }
+    }
+    None
+}
+
+pub(crate) fn install_fonts(ctx: &egui::Context) -> Option<String> {
+    let mut fonts = egui::FontDefinitions::default();
+    if let Some((path, bytes)) = load_persian_font_bytes() {
+        fonts.font_data.insert(
+            "ok_persian".to_owned(),
+            Arc::new(egui::FontData::from_owned(bytes)),
+        );
+        if let Some(fam) = fonts.families.get_mut(&egui::FontFamily::Proportional) {
+            fam.insert(0, "ok_persian".to_owned());
+        }
+        if let Some(fam) = fonts.families.get_mut(&egui::FontFamily::Monospace) {
+            fam.push("ok_persian".to_owned());
+        }
+        ctx.set_fonts(fonts);
+        return Some(path);
+    }
+    ctx.set_fonts(fonts);
+    None
+}
 use crate::fa_bidi;
 use crate::i18n::{sidebar_is_left, Lang, FIXED_SIDEBAR_SIDE};
 use crate::ui::model_tree::{compute_model_tree_nodes, draw_model_tree, ModelTreeStatusInput};
@@ -135,6 +186,7 @@ pub fn run_smoke_test() -> Result<(), String> {
                     convergence_tab_active: true,
                     vv_open: false,
                     labs_open: false,
+                    sweep_open: false,
                     ai_open: false,
                     is_dirty: false,
                     transient_selected: false,

@@ -81,6 +81,11 @@ pub fn ribbon_raw_fa_labels() -> Vec<&'static str> {
         "باز کردن",
         "ذخیره پروژه",
         "آزمایشگاه‌ها",
+        "خطوط جریان",
+        "کانتور گسسته",
+        "چرخندگی",
+        "برش خطی",
+        "جاروب پارامتریک",
         "نقشه کیفیت مش",
         "بررسی Ollama محلی",
         "کشیدگی دیواره",
@@ -133,6 +138,7 @@ pub enum RibbonAction {
     FitView,
     ToggleVvDrawer,
     ToggleLabsDrawer,
+    ToggleSweepDrawer,
     ToggleAiHub,
     ToggleTheme,
     ToggleLang,
@@ -185,6 +191,7 @@ pub struct RibbonState<'a> {
     pub convergence_tab_active: bool,
     pub vv_open: bool,
     pub labs_open: bool,
+    pub sweep_open: bool,
     pub ai_open: bool,
     pub is_dirty: bool,
     pub transient_selected: bool,
@@ -290,6 +297,23 @@ pub fn draw_ribbon(ctx: &egui::Context, state: &mut RibbonState<'_>) -> RibbonAc
                 .clicked()
                 {
                     action = RibbonAction::ToggleLabsDrawer;
+                }
+                if icon_label_button(
+                    ui,
+                    IconKind::Results,
+                    &l.t("Sweep", "جاروب پارامتریک"),
+                    state.sweep_open,
+                    true,
+                    &pal,
+                    None,
+                )
+                .on_hover_text(l.t(
+                    "Parametric Sweep (CSV + FA/EN HTML)",
+                    "جاروب پارامتریک (CSV + گزارش HTML)",
+                ))
+                .clicked()
+                {
+                    action = RibbonAction::ToggleSweepDrawer;
                 }
                 if icon_label_button(
                     ui,
@@ -959,6 +983,9 @@ pub fn draw_ribbon(ctx: &egui::Context, state: &mut RibbonState<'_>) -> RibbonAc
                             .clicked()
                         {
                             action = RibbonAction::RunGci;
+                        }
+                        if ui.button(l.t("Sweep", "جاروب پارامتریک")).clicked() {
+                            action = RibbonAction::ToggleSweepDrawer;
                         }
                         if icon_label_button(
                             ui,

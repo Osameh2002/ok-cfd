@@ -88,8 +88,8 @@ pub fn draw_status_bar(ctx: &egui::Context, lang: Lang, pal: &Palette, inp: &Sta
                         let t_part = pr.t.map_or_else(String::new, |t| format!(" T={t:.2}K"));
                         ui.label(
                             RichText::new(format!(
-                                "x={:.3} y={:.3} | |u|={:.3} p={:.2e}{t_part}",
-                                pr.cell_x, pr.cell_y, pr.u_mag, pr.p
+                                "x={:.3} y={:.3} | |u|={:.3} p={:.2e} q={:.2e} ωz={:.2e}{t_part}",
+                                pr.cell_x, pr.cell_y, pr.u_mag, pr.p, pr.q_dyn, pr.omega_z
                             ))
                             .monospace()
                             .small()

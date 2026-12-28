@@ -6,6 +6,7 @@
 use egui::{Color32, ColorImage, Painter, Pos2, Rect, Stroke, Vec2};
 use ok_mesh::Mesh;
 
+use crate::postproc::{compute_dynamic_pressure, compute_vorticity_z, ContourStyle};
 use crate::ui::theme::Palette;
 
 /// Active scalar field visualized in the contour viewport.
@@ -15,6 +16,8 @@ pub enum FieldKind {
     VelocityMag,
     Pressure,
     Temperature,
+    VorticityZ,
+    DynamicPressure,
     MeshNonOrth,
     MeshSkewness,
     MeshAspectRatio,
@@ -45,6 +48,9 @@ pub struct FieldSnapshot {
     pub uz: Vec<f64>,
     pub p: Vec<f64>,
     pub t: Option<Vec<f64>>,
+    pub rho: f64,
+    pub omega_z: Vec<f64>,
+    pub q_dyn: Vec<f64>,
     pub x_min: f64,
     pub x_max: f64,
     pub y_min: f64,
@@ -77,6 +83,9 @@ impl FieldSnapshot {
             y_min = 0.0;
             y_max = 1.0;
         }
+        let rho = 1.0_f64;
+        let omega_z = compute_vorticity_z(&mesh, &ux, &uy);
+        let q_dyn = compute_dynamic_pressure(&ux, &uy, rho);
         Self {
             case_label,
             mesh,
@@ -85,10 +94,21 @@ impl FieldSnapshot {
             uz,
             p,
             t,
+            rho,
+            omega_z,
+            q_dyn,
             x_min,
             x_max,
             y_min,
             y_max,
+        }
+    }
+
+    /// Update snapshot fluid density and refresh dynamic pressure `q = 0.5 * rho * |u|^2`.
+    pub fn set_density(&mut self, rho: f64) {
+        if rho.is_finite() && rho > 0.0 {
+            self.rho = rho;
+            self.q_dyn = compute_dynamic_pressure(&self.ux, &self.uy, rho);
         }
     }
 
@@ -105,6 +125,8 @@ impl FieldSnapshot {
             }
             FieldKind::Pressure => Some((self.p.clone(), "p [Pa]")),
             FieldKind::Temperature => self.t.as_ref().map(|tv| (tv.clone(), "T [K]")),
+            FieldKind::VorticityZ => Some((self.omega_z.clone(), "ω_z [1/s]")),
+            FieldKind::DynamicPressure => Some((self.q_dyn.clone(), "q [Pa]")),
             FieldKind::MeshNonOrth => {
                 let q = self.mesh.cell_quality_map();
                 Some((q.non_orth_deg, "non_orth [deg]"))
@@ -262,6 +284,8 @@ pub struct ProbeSample {
     pub u_mag: f64,
     pub p: f64,
     pub t: Option<f64>,
+    pub omega_z: f64,
+    pub q_dyn: f64,
 }
 
 /// Result of direct boundary picking on the CAD viewport.
@@ -325,6 +349,14 @@ fn point_in_convex_or_simple_poly(px: f64, py: f64, poly: &[(f64, f64)]) -> bool
         j = i;
     }
     inside
+}
+
+pub(crate) fn cell_2d_ring_pub(mesh: &Mesh, c: usize) -> Vec<(f64, f64)> {
+    cell_2d_ring(mesh, c)
+}
+
+pub(crate) fn point_in_poly_pub(px: f64, py: f64, poly: &[(f64, f64)]) -> bool {
+    point_in_convex_or_simple_poly(px, py, poly)
 }
 
 /// Probe the cell containing physical point `(wx, wy)` [m]. Returns `None` outside the mesh
@@ -392,6 +424,8 @@ fn build_probe_sample(snap: &FieldSnapshot, c: usize, wx: f64, wy: f64) -> Probe
     let v = snap.uy.get(c).copied().unwrap_or(0.0);
     let p = snap.p.get(c).copied().unwrap_or(0.0);
     let t = snap.t.as_ref().and_then(|tv| tv.get(c).copied());
+    let omega_z = snap.omega_z.get(c).copied().unwrap_or(0.0);
+    let q_dyn = snap.q_dyn.get(c).copied().unwrap_or(0.0);
     ProbeSample {
         cell_index: c,
         cell_x: snap.mesh.cell_centers_x[c],
@@ -403,6 +437,8 @@ fn build_probe_sample(snap: &FieldSnapshot, c: usize, wx: f64, wy: f64) -> Probe
         u_mag: (u * u + v * v).sqrt(),
         p,
         t,
+        omega_z,
+        q_dyn,
     }
 }
 
@@ -720,6 +756,20 @@ pub fn build_contour_image_with_bg(
     tex_h: usize,
     bg: [u8; 4],
 ) -> (ColorImage, f64, f64, &'static str) {
+    build_contour_image_with_style(snap, kind, tex_w, tex_h, bg, ContourStyle::Smooth)
+}
+
+/// Rasterize contour pixels in either continuous (`Smooth`) or discrete (`Bands(8|12|16)`)
+/// mode with crisp 1-pixel isoline edges between adjacent contour bands.
+#[must_use]
+pub fn build_contour_image_with_style(
+    snap: &FieldSnapshot,
+    kind: FieldKind,
+    tex_w: usize,
+    tex_h: usize,
+    bg: [u8; 4],
+    style: ContourStyle,
+) -> (ColorImage, f64, f64, &'static str) {
     let (vals, unit_label) = snap
         .field_values(kind)
         .unwrap_or_else(|| (vec![0.0; snap.mesh.n_cells], "N/A"));
@@ -756,6 +806,14 @@ pub fn build_contour_image_with_bg(
     for px in pixels.as_chunks_mut::<4>().0 {
         px.copy_from_slice(&bg);
     }
+    let bands_n = style
+        .band_count()
+        .filter(|&n| n >= 2 && !kind.is_mesh_quality());
+    let mut band_ids: Vec<i16> = if bands_n.is_some() {
+        vec![-1_i16; tex_w * tex_h]
+    } else {
+        Vec::new()
+    };
 
     let dx = (snap.x_max - snap.x_min).max(1e-12);
     let dy = (snap.y_max - snap.y_min).max(1e-12);
@@ -769,7 +827,14 @@ pub fn build_contour_image_with_bg(
         if ring.len() < 3 {
             continue;
         }
-        let norm_v = (val - vmin) * inv_span;
+        let raw_norm = ((val - vmin) * inv_span).clamp(0.0, 1.0);
+        let (norm_v, b_idx) = if let Some(nb) = bands_n {
+            let bi = ((raw_norm * nb as f64).floor() as usize).min(nb - 1);
+            let qn = (bi as f64 + 0.5) / nb as f64;
+            (qn, bi as i16)
+        } else {
+            (raw_norm, -1)
+        };
         let rgba = if use_q_map {
             colormap_quality(norm_v)
         } else {
@@ -805,7 +870,6 @@ pub fn build_contour_image_with_bg(
                 }
             }
             if hits.len() < 2 {
-                // Ensure thin horizontal cells still cover at least their bbox row span.
                 if r0 == r1 {
                     let x_lo = ppts.iter().map(|p| p.0).fold(f64::INFINITY, f64::min);
                     let x_hi = ppts.iter().map(|p| p.0).fold(f64::NEG_INFINITY, f64::max);
@@ -820,8 +884,32 @@ pub fn build_contour_image_with_bg(
                 let c0 = pair[0].floor().max(0.0) as usize;
                 let c1 = pair[1].ceil().min(tex_w as f64 - 1.0) as usize;
                 for px in c0..=c1 {
-                    let off = (row * tex_w + px) * 4;
+                    let idx = row * tex_w + px;
+                    let off = idx * 4;
                     pixels[off..off + 4].copy_from_slice(&rgba);
+                    if !band_ids.is_empty() {
+                        band_ids[idx] = b_idx;
+                    }
+                }
+            }
+        }
+    }
+
+    // Crisp 1-pixel isoline boundary edges between distinct contour bands.
+    if !band_ids.is_empty() {
+        let edge_rgb = [18_u8, 24_u8, 34_u8, 255_u8];
+        for row in 0..(tex_h.saturating_sub(1)) {
+            for col in 0..(tex_w.saturating_sub(1)) {
+                let i = row * tex_w + col;
+                let b0 = band_ids[i];
+                if b0 < 0 {
+                    continue;
+                }
+                let br = band_ids[i + 1];
+                let bd = band_ids[i + tex_w];
+                if (br >= 0 && br != b0) || (bd >= 0 && bd != b0) {
+                    let off = i * 4;
+                    pixels[off..off + 4].copy_from_slice(&edge_rgb);
                 }
             }
         }

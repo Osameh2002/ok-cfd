@@ -41,3 +41,5 @@ At the close of every release/update or phase:
    - Delete **all** contents of `E:\ok-cfd\tmp\*`.
    - The final QA report **must** print `Get-ChildItem E:\ok-cfd\qa_artifacts\current\` confirming **exact count = `2` files**: `<current_release>_report.txt` and `phase_<N>_bundle.zip` (flat bundle verified with `tar -tf`).
    - Remove obsolete binaries in `E:\ok-cfd\target\release\` while preserving the active build outputs and active regression suite `tests/frozen/*.rs`.
+3. **Local-Only Git Commit Policy (No `git push` through Phase 26):**
+   - GitHub push is paused through Phase 26; after each phase's QA passes, create one local-only `git commit` after verifying zero binaries/screenshots/artifacts are staged. Keep `qa_artifacts\current\` strictly to 2 files (latest report + latest flat bundle zip).

@@ -85,6 +85,10 @@ path = "../../tests/frozen/phase17_project_labs_polish.rs"
 name = "phase18_release_gate"
 path = "../../tests/frozen/phase18_release_gate.rs"
 
+[[test]]
+name = "phase19_postproc_sweep_fix"
+path = "../../tests/frozen/phase19_postproc_sweep_fix.rs"
+
 [features]
 default = ["gpu", "gui"]
 gpu = ["ok-linalg/gpu", "ok-solver/gpu", "ok-mcp/gpu"]

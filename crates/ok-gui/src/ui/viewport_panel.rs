@@ -8,28 +8,42 @@ use egui::{
 };
 
 use crate::i18n::Lang;
+use crate::postproc::{
+    cutline_to_xy_curves, paint_cut_line, paint_streamlines, sample_cut_line, trace_streamlines,
+    write_cutline_csv, write_cutline_html, ContourStyle, CutLinePreset, CutLineResult, CutLineSpec,
+};
 use crate::ui::theme::{icon_label_button, IconKind, Palette};
 use crate::viewport::{
-    build_contour_image_with_bg, paint_boundary_patches, paint_cad_overlay,
+    build_contour_image_with_style, paint_boundary_patches, paint_cad_overlay,
     paint_colorbar_themed_ex, paint_mesh_wireframe_transformed, paint_velocity_vectors_transformed,
     pick_boundary_patch, probe_at_world, FieldKind, FieldSnapshot, ProbeSample, ViewTransform,
 };
+use ok_io::{ReportLang, XyCurve};
 
 /// Action emitted by the interactive CAD viewport back to `OkGuiApp`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum ViewportAction {
     None,
     PickedPatch(String),
+    CutLineCurves(Vec<XyCurve>),
 }
 
 /// Persistent interactive viewport state stored inside `OkGuiApp`.
 pub struct ViewportState {
     pub field_kind: FieldKind,
     pub show_vectors: bool,
+    pub show_streamlines: bool,
     pub show_wireframe: bool,
     pub smooth_contour: bool,
+    pub contour_style: ContourStyle,
     pub contour_tex: Option<TextureHandle>,
     pub contour_dirty: bool,
+    pub streamlines_dirty: bool,
+    pub cached_streamlines: Vec<Vec<(f64, f64)>>,
+    pub cut_line_open: bool,
+    pub cut_line: CutLineSpec,
+    pub cut_line_result: Option<CutLineResult>,
+    pub cut_line_status: String,
     pub contour_vmin: f64,
     pub contour_vmax: f64,
     pub contour_label: &'static str,
@@ -49,10 +63,18 @@ impl Default for ViewportState {
         Self {
             field_kind: FieldKind::VelocityMag,
             show_vectors: true,
+            show_streamlines: false,
             show_wireframe: false,
             smooth_contour: true,
+            contour_style: ContourStyle::Smooth,
             contour_tex: None,
             contour_dirty: false,
+            streamlines_dirty: true,
+            cached_streamlines: Vec::new(),
+            cut_line_open: false,
+            cut_line: CutLineSpec::default(),
+            cut_line_result: None,
+            cut_line_status: String::new(),
             contour_vmin: 0.0,
             contour_vmax: 1.0,
             contour_label: "|u| [m/s]",
@@ -76,6 +98,7 @@ impl ViewportState {
 
     pub fn invalidate_texture(&mut self) {
         self.contour_dirty = true;
+        self.streamlines_dirty = true;
     }
 }
 
@@ -178,14 +201,58 @@ pub fn draw_interactive_viewport(
             vp.field_kind = FieldKind::Temperature;
             vp.contour_dirty = true;
         }
-        ui.checkbox(&mut vp.show_vectors, lang.t("Vectors", "بردارهای سرعت"));
-        ui.checkbox(&mut vp.show_wireframe, lang.t("Mesh", "شبکه مش"));
         if ui
-            .checkbox(&mut vp.smooth_contour, lang.t("Smooth", "نرم‌سازی کانتور"))
-            .changed()
+            .selectable_label(vp.field_kind == FieldKind::VorticityZ, "ω_z")
+            .on_hover_text(lang.t("Vorticity ω_z [1/s]", "چرخندگی ω_z [1/s]"))
+            .clicked()
         {
+            vp.field_kind = FieldKind::VorticityZ;
             vp.contour_dirty = true;
         }
+        if ui
+            .selectable_label(vp.field_kind == FieldKind::DynamicPressure, "q")
+            .on_hover_text(lang.t("Dynamic Pressure q [Pa]", "فشار دینامیکی q [Pa]"))
+            .clicked()
+        {
+            vp.field_kind = FieldKind::DynamicPressure;
+            vp.contour_dirty = true;
+        }
+        ui.checkbox(&mut vp.show_vectors, lang.t("Vectors", "بردارهای سرعت"));
+        if ui
+            .checkbox(
+                &mut vp.show_streamlines,
+                lang.t("Streamlines", "خطوط جریان"),
+            )
+            .changed()
+            && vp.show_streamlines
+        {
+            vp.streamlines_dirty = true;
+        }
+        ui.checkbox(&mut vp.show_wireframe, lang.t("Mesh", "شبکه مش"));
+        let band_lbl = match vp.contour_style {
+            ContourStyle::Smooth => lang.t("Smooth", "پیوسته"),
+            ContourStyle::Bands(n) => format!("{n} {}", lang.t("Bands", "باند")),
+        };
+        egui::ComboBox::from_id_salt("contour_style_cb")
+            .selected_text(band_lbl)
+            .width(84.0)
+            .show_ui(ui, |ui| {
+                for (st, lbl) in [
+                    (ContourStyle::Smooth, lang.t("Smooth", "پیوسته")),
+                    (ContourStyle::Bands(8), "8 Bands".to_owned()),
+                    (ContourStyle::Bands(12), "12 Bands".to_owned()),
+                    (ContourStyle::Bands(16), "16 Bands".to_owned()),
+                ] {
+                    if ui
+                        .selectable_value(&mut vp.contour_style, st, lbl)
+                        .changed()
+                    {
+                        vp.smooth_contour = st.is_smooth();
+                        vp.contour_dirty = true;
+                    }
+                }
+            });
+        ui.toggle_value(&mut vp.cut_line_open, lang.t("Cut-Line", "برش خطی"));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if icon_label_button(
                 ui,
@@ -221,6 +288,102 @@ pub fn draw_interactive_viewport(
             }
         });
     });
+
+    // Optional compact Cut-Line / Rake bar directly below viewport toolbar.
+    if vp.cut_line_open {
+        if let Some(snap) = snapshot {
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .small_button(lang.t("H-Center", "خط مرکزی افقی"))
+                    .clicked()
+                {
+                    vp.cut_line
+                        .apply_preset(CutLinePreset::HorizontalCenter, snap);
+                }
+                if ui
+                    .small_button(lang.t("V-Center", "خط مرکزی عمودی"))
+                    .clicked()
+                {
+                    vp.cut_line
+                        .apply_preset(CutLinePreset::VerticalCenter, snap);
+                }
+                if ui.small_button(lang.t("x/H=3", "پشت پله x/H=3")).clicked() {
+                    vp.cut_line.apply_preset(CutLinePreset::BehindStepXH3, snap);
+                }
+                ui.add(
+                    egui::DragValue::new(&mut vp.cut_line.x1)
+                        .prefix("x1=")
+                        .speed(0.01),
+                );
+                ui.add(
+                    egui::DragValue::new(&mut vp.cut_line.y1)
+                        .prefix("y1=")
+                        .speed(0.01),
+                );
+                ui.add(
+                    egui::DragValue::new(&mut vp.cut_line.x2)
+                        .prefix("x2=")
+                        .speed(0.01),
+                );
+                ui.add(
+                    egui::DragValue::new(&mut vp.cut_line.y2)
+                        .prefix("y2=")
+                        .speed(0.01),
+                );
+                ui.add(
+                    egui::DragValue::new(&mut vp.cut_line.n_samples)
+                        .prefix("N=")
+                        .range(10..=200),
+                );
+                if ui.button(lang.t("Sample", "نمونه‌برداری")).clicked() && !vp.is_preview_only
+                {
+                    vp.cut_line.active = true;
+                    let res = sample_cut_line(snap, &vp.cut_line, snap.rho);
+                    let curves = cutline_to_xy_curves(&res);
+                    vp.cut_line_status = format!("{} pts", res.samples.len());
+                    vp.cut_line_result = Some(res);
+                    if !curves.is_empty() {
+                        action = ViewportAction::CutLineCurves(curves);
+                    }
+                }
+                if ui
+                    .button(lang.t("Cut-Line CSV", "خروجی Cut-Line CSV"))
+                    .clicked()
+                {
+                    if let Some(res) = &vp.cut_line_result {
+                        let out = std::path::PathBuf::from("ok-cfd-workspace/cutline_profile.csv");
+                        vp.cut_line_status = match write_cutline_csv(res, &out) {
+                            Ok(p) => format!("CSV: {}", p.display()),
+                            Err(e) => e.to_string(),
+                        };
+                    }
+                }
+                if ui
+                    .button(lang.t("Cut-Line HTML", "گزارش HTML برش"))
+                    .clicked()
+                {
+                    if let Some(res) = &vp.cut_line_result {
+                        let rlang = match lang {
+                            Lang::En => ReportLang::En,
+                            Lang::Fa => ReportLang::Fa,
+                        };
+                        let out = std::path::PathBuf::from("ok-cfd-workspace/cutline_report.html");
+                        vp.cut_line_status = match write_cutline_html(res, rlang, &out) {
+                            Ok(p) => format!("HTML: {}", p.display()),
+                            Err(e) => e.to_string(),
+                        };
+                    }
+                }
+                if !vp.cut_line_status.is_empty() {
+                    ui.label(
+                        RichText::new(&vp.cut_line_status)
+                            .small()
+                            .color(pal.accent_text),
+                    );
+                }
+            });
+        }
+    }
 
     // Reserve canvas area leaving space for bottom plot panel (show colorbar for quality maps too).
     let show_quality_map = vp.field_kind.is_mesh_quality() && snapshot.is_some();
@@ -343,8 +506,14 @@ pub fn draw_interactive_viewport(
     // Draw GPU contour texture for solved fields OR mesh-quality heatmaps (even in preview mode).
     if show_contour {
         if vp.contour_dirty || vp.contour_tex.is_none() || vp.last_bg != bg_arr {
-            let (img, vmin, vmax, lbl) =
-                build_contour_image_with_bg(snap, vp.field_kind, 512, 256, bg_arr);
+            let (img, vmin, vmax, lbl) = build_contour_image_with_style(
+                snap,
+                vp.field_kind,
+                512,
+                256,
+                bg_arr,
+                vp.contour_style,
+            );
             vp.contour_vmin = vmin;
             vp.contour_vmax = vmax;
             vp.contour_label = lbl;
@@ -392,6 +561,22 @@ pub fn draw_interactive_viewport(
         );
     }
 
+    if !vp.is_preview_only && vp.show_streamlines {
+        if vp.streamlines_dirty || vp.cached_streamlines.is_empty() {
+            vp.cached_streamlines = trace_streamlines(snap, 32);
+            vp.streamlines_dirty = false;
+        }
+        paint_streamlines(
+            &painter,
+            canvas_rect,
+            &vp.transform,
+            &vp.cached_streamlines,
+            pal,
+        );
+    }
+
+    paint_cut_line(&painter, canvas_rect, &vp.transform, &vp.cut_line, pal);
+
     // Corner CAD triad (X/Y) & scale ruler
     paint_cad_overlay(&painter, canvas_rect, &vp.transform, pal);
 
@@ -401,8 +586,8 @@ pub fn draw_interactive_viewport(
             if canvas_rect.contains(pos) {
                 let t_line = pr.t.map_or_else(String::new, |t| format!("\nT = {t:.2} K"));
                 let tip = format!(
-                    "x={:.3}, y={:.3} m\n|u|={:.3}  (u={:.3}, v={:.3})\np={:.3e} Pa{t_line}",
-                    pr.cell_x, pr.cell_y, pr.u_mag, pr.u, pr.v, pr.p
+                    "x={:.3}, y={:.3} m\n|u|={:.3}  (u={:.3}, v={:.3})\np={:.3e} Pa  q={:.3e} Pa\nω_z={:.3e} 1/s{t_line}",
+                    pr.cell_x, pr.cell_y, pr.u_mag, pr.u, pr.v, pr.p, pr.q_dyn, pr.omega_z
                 );
                 let font = egui::FontId::monospace(10.0);
                 let galley = painter.layout_no_wrap(tip, font, pal.text_primary);

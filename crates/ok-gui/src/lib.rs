@@ -5,6 +5,7 @@ pub mod ai_hub;
 pub mod app;
 pub mod fa_bidi;
 pub mod i18n;
+pub mod postproc;
 pub mod project_bridge;
 pub mod smoke;
 pub mod ui;

@@ -4,6 +4,7 @@
 pub mod export;
 pub mod profiles;
 pub mod project;
+pub mod sweep;
 
 pub use export::{
     forces_csv_path, profile_csv_path, render_offline_html_report,
@@ -19,6 +20,10 @@ pub use project::{
     load_okproj, save_okproj, OkProject, ProjectCaseSpec, ProjectFluid, ProjectPatchBc,
     ProjectResults, ProjectSolverSettings, ProjectXyCurve, OKPROJ_APP_TARGET,
     OKPROJ_SCHEMA_VERSION,
+};
+pub use sweep::{
+    parse_sweep_values, render_sweep_html_report, write_sweep_csv, write_sweep_outputs,
+    SweepCaseKind, SweepParamKind, SweepRow, SweepSpec,
 };
 
 use std::fs::File;
