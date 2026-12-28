@@ -1,0 +1,16 @@
+[package]
+name = "ok-linalg"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Preallocated Owner-Neighbor LDU sparse matrices, PCG, and BiCGSTAB for OK (ok-cfd)"
+
+[features]
+default = []
+gpu = ["dep:wgpu", "dep:pollster", "dep:bytemuck"]
+
+[dependencies]
+rayon.workspace = true
+wgpu = { workspace = true, optional = true }
+pollster = { workspace = true, optional = true }
+bytemuck = { workspace = true, optional = true }

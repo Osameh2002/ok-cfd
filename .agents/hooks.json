@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command|edit_file|write_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"C:/Users/winte/AppData/Roaming/uv/python/cpython-3.14-windows-x86_64-none/python.exe\" \"E:/ok-cfd/scripts/hooks/safety_gate.py\""
+          }
+        ]
+      }
+    ]
+  }
+}

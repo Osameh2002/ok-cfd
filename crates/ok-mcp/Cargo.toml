@@ -1,0 +1,21 @@
+[package]
+name = "ok-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Pure-Rust JSON-RPC 2.0 stdio MCP server for OK (ok-cfd)"
+
+[features]
+default = []
+gpu = ["ok-linalg/gpu", "ok-solver/gpu"]
+
+[dependencies]
+ok-core.workspace = true
+ok-fvm.workspace = true
+ok-io.workspace = true
+ok-linalg.workspace = true
+ok-mesh.workspace = true
+ok-solver.workspace = true
+rayon.workspace = true
+serde.workspace = true
+serde_json.workspace = true

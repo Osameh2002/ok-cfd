@@ -1,0 +1,26 @@
+[package]
+name = "ok-gui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Bilingual (FA/RTL & EN/LTR) 100% GPU-rendered desktop GUI for OK (ok-cfd)"
+
+[[bin]]
+name = "ok-cfd-gui"
+path = "src/main.rs"
+
+[dependencies]
+eframe = { version = "0.31", default-features = false, features = ["wgpu", "default_fonts"] }
+egui = "0.31"
+wgpu = { workspace = true }
+pollster = { workspace = true }
+bytemuck = { workspace = true }
+rfd = "0.15"
+rayon = { workspace = true }
+serde_json = { workspace = true }
+ok-core = { workspace = true }
+ok-mesh = { workspace = true }
+ok-linalg = { workspace = true, features = ["gpu"] }
+ok-fvm = { workspace = true }
+ok-solver = { workspace = true, features = ["gpu"] }
+ok-io = { workspace = true }

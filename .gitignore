@@ -1,0 +1,57 @@
+# Build outputs & temporary directories
+/target/
+target/
+/tmp/
+tmp/
+/qa_artifacts/
+qa_artifacts/
+
+# Secrets & environment
+.env
+.env.*
+*.key
+*.pem
+*.pfx
+*.p12
+
+# Reference documents & archives
+*.pdf
+*.zip
+*.tar.gz
+*.7z
+
+# Large CFD meshes and simulation outputs
+*.msh
+*.cgns
+*.cas
+*.cas.h5
+*.dat
+*.dat.h5
+*.vtu
+*.vtp
+*.vtk
+*.pvd
+*.pvtu
+*.foam
+*.h5
+*.hdf5
+*.xdmf
+*.plt
+*.szplt
+*.csv
+*.bin
+*.raw
+*.dump
+
+# Python / editor noise
+__pycache__/
+*.pyc
+*.pyo
+.vscode/
+.idea/
+*.swp
+*.bak
+Thumbs.db
+
+# Release staging binaries
+dist/

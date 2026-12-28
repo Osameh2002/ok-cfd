@@ -1,0 +1,28 @@
+{
+  "schema_version": "1.0",
+  "case_name": "invalid_unknown_key_case",
+  "flow_regime": "LaminarIncompressible",
+  "fluid": {
+    "density_kg_m3": 1.225,
+    "dynamic_viscosity_pa_s": 1.81e-5,
+    "specific_heat_j_kg_k": 1005.0,
+    "thermal_conductivity_w_m_k": 0.0257
+  },
+  "mesh_path": "meshes/dummy.msh",
+  "boundaries": [
+    {
+      "patch_name": "inlet",
+      "kind": {
+        "type": "VelocityInlet",
+        "velocity_m_s": [1.0, 0.0, 0.0]
+      }
+    }
+  ],
+  "solver": {
+    "max_iterations": 100,
+    "residual_tolerance": 1e-6,
+    "velocity_urf": 0.7,
+    "pressure_urf": 0.3
+  },
+  "unexpected_extra_key": true
+}

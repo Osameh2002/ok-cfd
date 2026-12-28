@@ -1,0 +1,570 @@
+//! Command-line interface for OK (`ok-cfd`).
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::time::Instant;
+
+mod gci_cmd;
+
+use clap::{Parser, Subcommand};
+use ok_core::{sha256_hex, CaseSpec, RunVerdict, OK_LICENSE, OK_VERSION, SCHEMA_VERSION};
+use ok_io::{write_vtu, CellField};
+use ok_linalg::{configure_max_threads, ComputeBackend, Preconditioner};
+use ok_mesh::gmsh::parse_gmsh_v41_file;
+use ok_mesh::{generate_rect_2d, Mesh, MeshQualityStatus};
+use ok_solver::{BackendOptions, SimpleSolver};
+
+#[derive(Debug, Parser)]
+#[command(
+    name = "ok-cfd",
+    version = OK_VERSION,
+    about = "OK (ok-cfd): Clean-Room, lightweight, AI-native CFD engine"
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: Commands,
+}
+
+#[derive(Debug, Subcommand)]
+enum Commands {
+    /// Strictly validate a CFD case JSON specification and emit its SHA256 digest.
+    Validate {
+        /// Path to the case JSON file.
+        case_file: PathBuf,
+    },
+    /// Inspect mesh topology, boundary patches, volume, quality metrics, and Gauss closure.
+    InspectMesh {
+        /// Path to an ASCII Gmsh `.msh` v4.1 file.
+        #[arg(conflicts_with = "structured_2d")]
+        mesh_path: Option<PathBuf>,
+        /// Generate and inspect a structured extruded 2D mesh: `<NX> <NY> <LX> <LY>`.
+        #[arg(long, num_args = 4, value_names = ["NX", "NY", "LX", "LY"], allow_hyphen_values = false)]
+        structured_2d: Option<Vec<String>>,
+    },
+    /// Export a mesh to ParaView `.vtu` with an analytical Poiseuille velocity field sample.
+    ExportVtu {
+        /// Path to an ASCII Gmsh `.msh` v4.1 file (mutually exclusive with --nx/--ny/--lx/--ly).
+        #[arg(long, conflicts_with_all = ["nx", "ny", "lx", "ly"])]
+        mesh: Option<PathBuf>,
+        /// Structured 2D cell count along X.
+        #[arg(long, requires_all = ["ny", "lx", "ly"])]
+        nx: Option<usize>,
+        /// Structured 2D cell count along Y.
+        #[arg(long, requires_all = ["nx", "lx", "ly"])]
+        ny: Option<usize>,
+        /// Structured 2D domain length along X (`m`).
+        #[arg(long, requires_all = ["nx", "ny", "ly"])]
+        lx: Option<f64>,
+        /// Structured 2D domain height along Y (`m`).
+        #[arg(long, requires_all = ["nx", "ny", "lx"])]
+        ly: Option<f64>,
+        /// Destination `.vtu` file path.
+        #[arg(long)]
+        out: PathBuf,
+    },
+    /// Solve a validated CFD case with the steady SIMPLE solver and export `.vtu` results.
+    Run {
+        /// Path to the case JSON file.
+        case_file: PathBuf,
+        /// Destination ParaView `.vtu` file path for solved fields.
+        #[arg(long)]
+        out: PathBuf,
+        /// Optional print interval for outer SIMPLE iterations.
+        #[arg(long)]
+        log_every: Option<usize>,
+        /// Linear solver backend (`auto`, `cpu`, or `gpu`).
+        #[arg(long, default_value = "auto")]
+        backend: String,
+        /// Prefer GPU-resident linear solvers for `n_cells >= 50_000` (CPU `f64` AMG below threshold; pass `--backend gpu` to force GPU) and default `max-threads` to `2`.
+        #[arg(long, default_value_t = false)]
+        gpu_first: bool,
+        /// Cap `rayon` CPU worker threads (keeps desktop responsive in GPU-First mode).
+        #[arg(long)]
+        max_threads: Option<usize>,
+    },
+    /// Run an automated 3-grid ASME V&V 20 / Roache GCI study and write JSON + Markdown reports.
+    Gci {
+        /// Benchmark case (`poiseuille`, `couette`, `de_vahl_davis`, `cavity`, `bfs`).
+        #[arg(long)]
+        case: String,
+        /// Three systematic grid size parameters (`r >= 1.3` required).
+        #[arg(long, num_args = 3, value_names = ["N1", "N2", "N3"])]
+        grids: Vec<usize>,
+        /// Target scalar metric (`dpdx`, `nu_hot`, `vortex_x`, `max_u`, `reattachment_length`).
+        #[arg(long)]
+        metric: String,
+        /// Spatial dimension for representative spacing `h` (`2d` or `3d`; defaults to `2d`).
+        #[arg(long)]
+        dim: Option<String>,
+        /// Optional convection scheme for SST/BFS (`upwind`, `bj`, `venkat`; defaults to `upwind`).
+        #[arg(long)]
+        scheme: Option<String>,
+        /// Optional pressure preconditioner (`sgs`, `jacobi`, `amg`; defaults to `sgs`).
+        #[arg(long)]
+        precond: Option<String>,
+        /// Optional dimensionless parameter (`Ra` for `de_vahl_davis`, `Re` for `cavity`/`bfs`).
+        #[arg(long)]
+        param: Option<f64>,
+        /// Directory where `gci_report.json` and `gci_report.md` are written.
+        #[arg(long)]
+        out_dir: PathBuf,
+    },
+    /// Run the pure-Rust JSON-RPC 2.0 MCP server over stdio jailed to `--workspace-root`.
+    Mcp {
+        /// Authorized root directory (defaults to current working directory).
+        #[arg(long)]
+        workspace_root: Option<PathBuf>,
+    },
+    /// Display GPU adapter info and `wgpu` compute capability (requires `--features gpu`).
+    GpuInfo,
+    /// Display engine version, Clean-Room license, and workspace module status.
+    Version,
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    match cli.command {
+        Commands::Validate { case_file } => match CaseSpec::from_json_file(&case_file) {
+            Ok((spec, raw_bytes)) => {
+                let digest = sha256_hex(&raw_bytes);
+                let verdict = RunVerdict::validated_schema_only(
+                    spec.case_name.clone(),
+                    digest.clone(),
+                    spec.schema_version.clone(),
+                );
+                println!("PASS");
+                println!("case_name: {}", spec.case_name);
+                println!("schema_version: {}", spec.schema_version);
+                println!("flow_regime: {:?}", spec.flow_regime);
+                println!("sha256: {digest}");
+                println!("termination: {:?}", verdict.termination);
+                println!("verification: {:?}", verdict.verification);
+                println!("validation: {:?}", verdict.validation);
+                ExitCode::SUCCESS
+            }
+            Err(err) => {
+                eprintln!("FAILED: {err}");
+                ExitCode::FAILURE
+            }
+        },
+        Commands::InspectMesh {
+            mesh_path,
+            structured_2d,
+        } => run_inspect_mesh(mesh_path, structured_2d),
+        Commands::ExportVtu {
+            mesh,
+            nx,
+            ny,
+            lx,
+            ly,
+            out,
+        } => run_export_vtu(mesh, nx, ny, lx, ly, out),
+        Commands::Run {
+            case_file,
+            out,
+            log_every,
+            backend,
+            gpu_first,
+            max_threads,
+        } => run_solve_case(case_file, out, log_every, backend, gpu_first, max_threads),
+        Commands::Gci {
+            case,
+            grids,
+            metric,
+            dim,
+            scheme,
+            precond,
+            param,
+            out_dir,
+        } => gci_cmd::run_gci_command(case, grids, metric, dim, scheme, precond, param, out_dir),
+        Commands::Mcp { workspace_root } => {
+            let root = workspace_root
+                .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
+            let mut server = ok_mcp::OkMcpServer::new(root);
+            match server.serve_stdio() {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(err) => {
+                    eprintln!("MCP server error: {err}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        Commands::GpuInfo => run_gpu_info(),
+        Commands::Version => {
+            println!("ok-cfd {OK_VERSION}");
+            println!("license: {OK_LICENSE} (Clean-Room)");
+            println!("schema_version: {SCHEMA_VERSION}");
+            println!("phase: 6B / v0.9.0-rc1 (Verification-Passed / External Validation Pending)");
+            println!("release_target: v0.9.0-rc1 (internal crate version 0.1.0 kept for frozen Phase 0 contract)");
+            println!("modules:");
+            println!("  ok-core   : implemented (schema, sha256, gci 2D/3D)");
+            println!(
+                "  ok-mesh   : implemented (SoA/LDU, CSR, 2D/3D/skewed/stretched/BFS, Gmsh v4.1, BVH+rayon)"
+            );
+            println!(
+                "  ok-linalg : implemented (LDU, CSR+rayon, PCG, BiCGSTAB, Jacobi/SGS/AMG, optional wgpu)"
+            );
+            println!(
+                "  ok-fvm    : implemented (WLS+rayon, Barth-Jespersen/Venkatakrishnan, Rhie-Chow)"
+            );
+            println!(
+                "  ok-solver : implemented (SIMPLE+AMG, Boussinesq, PISO, PIMPLE, k-omega SST O1/O2 smooth all-y+)"
+            );
+            println!("  ok-io     : implemented (ParaView XML .vtu + .pvd)");
+            println!("  ok-mcp    : implemented (JSON-RPC 2.0 stdio, 7 tools, sandbox guard)");
+            println!(
+                "  ok-cli    : implemented (validate, inspect-mesh, export-vtu, run, gci, mcp, gpu-info, version)"
+            );
+            ExitCode::SUCCESS
+        }
+    }
+}
+
+fn run_gpu_info() -> ExitCode {
+    #[cfg(feature = "gpu")]
+    {
+        match ok_linalg::gpu::GpuContext::try_init() {
+            Ok(ctx) => {
+                println!("gpu_status: AVAILABLE");
+                println!("adapter_name: {}", ctx.info.name);
+                println!("vendor_id: 0x{:04x}", ctx.info.vendor);
+                println!("device_type: {}", ctx.info.device_type);
+                println!("backend: {}", ctx.info.backend);
+                println!("shader_f64: {}", ctx.info.supports_shader_f64);
+                println!("max_buffer_size: {}", ctx.info.max_buffer_size);
+                println!(
+                    "max_storage_buffer_binding_size: {}",
+                    ctx.info.max_storage_buffer_binding_size
+                );
+                println!(
+                    "safe_vram_budget_bytes: {}",
+                    ctx.info.safe_vram_budget_bytes
+                );
+                ExitCode::SUCCESS
+            }
+            Err(err) => {
+                println!("gpu_status: BLOCKED ({err})");
+                ExitCode::SUCCESS
+            }
+        }
+    }
+    #[cfg(not(feature = "gpu"))]
+    {
+        println!("gpu_status: DISABLED (binary built without --features gpu)");
+        ExitCode::SUCCESS
+    }
+}
+
+fn run_solve_case(
+    case_file: PathBuf,
+    out: PathBuf,
+    log_every: Option<usize>,
+    backend_raw: String,
+    gpu_first: bool,
+    max_threads: Option<usize>,
+) -> ExitCode {
+    let t0 = Instant::now();
+    let backend = match ComputeBackend::parse(&backend_raw) {
+        Ok(b) => b,
+        Err(err) => {
+            eprintln!("FAILED: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let effective_threads = max_threads.or(if gpu_first { Some(2) } else { None });
+    let (active_threads, thread_note) = configure_max_threads(effective_threads);
+    println!("[threads] rayon max_threads={active_threads} ({thread_note})");
+
+    let (spec, raw_bytes) = match CaseSpec::from_json_file(&case_file) {
+        Ok(res) => res,
+        Err(err) => {
+            eprintln!("FAILED: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let digest = sha256_hex(&raw_bytes);
+
+    let mesh_path = {
+        let candidate = PathBuf::from(&spec.mesh_path);
+        if candidate.is_absolute() || candidate.exists() {
+            candidate
+        } else if let Some(parent) = case_file.parent() {
+            parent.join(&candidate)
+        } else {
+            candidate
+        }
+    };
+
+    let mesh = match parse_gmsh_v41_file(&mesh_path) {
+        Ok(m) => m,
+        Err(err) => {
+            eprintln!(
+                "FAILED: could not load mesh '{}': {err}",
+                mesh_path.display()
+            );
+            return ExitCode::FAILURE;
+        }
+    };
+
+    let (mut cfg, bcs) = match SimpleSolver::from_case_spec(&spec, &mesh) {
+        Ok(pair) => pair,
+        Err(err) => {
+            eprintln!("FAILED: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
+    cfg.log_every = log_every;
+
+    let backend_opts = BackendOptions {
+        backend,
+        gpu_first,
+        max_threads: effective_threads,
+    };
+    let (sol, report, p_iters, backend_used) = match SimpleSolver::solve_with_options(
+        &mesh,
+        &bcs,
+        &cfg,
+        Preconditioner::Amg,
+        backend_opts,
+        None,
+        None,
+        &spec.case_name,
+        &digest,
+    ) {
+        Ok(res) => res,
+        Err(err) => {
+            eprintln!("FAILED: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
+    println!("[backend] {backend_used} (pressure_iters={p_iters})");
+
+    let mut fields: Vec<CellField<'_>> = vec![
+        CellField::Vector {
+            name: "velocity",
+            x: &sol.velocity.x,
+            y: &sol.velocity.y,
+            z: &sol.velocity.z,
+        },
+        CellField::Scalar {
+            name: "pressure",
+            values: &sol.pressure.values,
+        },
+    ];
+    if let Some(temp) = &sol.temperature {
+        fields.push(CellField::Scalar {
+            name: "temperature",
+            values: &temp.values,
+        });
+    }
+
+    if let Err(err) = write_vtu(&mesh, &fields, &out) {
+        eprintln!("FAILED: {err}");
+        return ExitCode::FAILURE;
+    }
+
+    let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    println!("case_name: {}", spec.case_name);
+    println!("sha256: {digest}");
+    println!("mesh: {}", mesh_path.display());
+    println!("n_cells: {}", mesh.n_cells);
+    println!("iterations: {}", report.iterations);
+    println!("termination: {:?}", report.termination);
+    println!("res_u: {:.6e}", report.res_u);
+    println!("res_v: {:.6e}", report.res_v);
+    println!("res_p: {:.6e}", report.res_p);
+    println!("res_t: {:.6e}", report.res_t);
+    println!("mass_imbalance: {:.6e}", report.mass_imbalance);
+    println!(
+        "max_cell_mass_residual: {:.6e}",
+        report.max_cell_mass_residual
+    );
+    println!("verification: {:?}", report.verdict.verification);
+    println!("validation: {:?}", report.verdict.validation);
+    println!("status: {:?}", report.verdict.overall_status);
+    println!("elapsed_ms: {elapsed_ms:.3}");
+    println!("exported: {}", out.display());
+
+    if matches!(
+        report.termination,
+        ok_core::TerminationReason::Converged | ok_core::TerminationReason::MaxIterationsReached
+    ) {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+fn run_inspect_mesh(mesh_path: Option<PathBuf>, structured_2d: Option<Vec<String>>) -> ExitCode {
+    let t0 = Instant::now();
+    let (source_label, mesh_res): (String, Result<Mesh, String>) = if let Some(args) = structured_2d
+    {
+        let parsed = (|| -> Result<(usize, usize, f64, f64), String> {
+            let nx = args[0]
+                .parse::<usize>()
+                .map_err(|e| format!("invalid NX '{}': {e}", args[0]))?;
+            let ny = args[1]
+                .parse::<usize>()
+                .map_err(|e| format!("invalid NY '{}': {e}", args[1]))?;
+            let lx = args[2]
+                .parse::<f64>()
+                .map_err(|e| format!("invalid LX '{}': {e}", args[2]))?;
+            let ly = args[3]
+                .parse::<f64>()
+                .map_err(|e| format!("invalid LY '{}': {e}", args[3]))?;
+            Ok((nx, ny, lx, ly))
+        })();
+        match parsed {
+            Ok((nx, ny, lx, ly)) => (
+                format!("structured_2d ({nx} x {ny}, Lx={lx}, Ly={ly})"),
+                generate_rect_2d(nx, ny, lx, ly).map_err(|e| e.to_string()),
+            ),
+            Err(msg) => {
+                eprintln!("FAIL: {msg}");
+                return ExitCode::FAILURE;
+            }
+        }
+    } else if let Some(path) = mesh_path {
+        (
+            path.display().to_string(),
+            parse_gmsh_v41_file(&path).map_err(|e| e.to_string()),
+        )
+    } else {
+        eprintln!("FAIL: provide either <mesh_path> or --structured-2d <NX> <NY> <LX> <LY>");
+        return ExitCode::FAILURE;
+    };
+
+    let mesh = match mesh_res {
+        Ok(m) => m,
+        Err(err) => {
+            eprintln!("FAIL: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
+
+    let report = mesh.inspect_quality();
+    let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+    println!("source: {source_label}");
+    println!("n_nodes: {}", mesh.n_nodes());
+    println!("n_cells: {}", mesh.n_cells);
+    println!("n_internal_faces: {}", mesh.n_internal_faces);
+    println!("n_boundary_faces: {}", mesh.n_boundary_faces);
+    println!("patches:");
+    for patch in &mesh.patches {
+        println!(
+            "  {} : {}..{} ({} faces)",
+            patch.name,
+            patch.start,
+            patch.end,
+            patch.face_count()
+        );
+    }
+    println!("min_cell_volume: {:.12e}", report.min_cell_volume);
+    println!("max_cell_volume: {:.12e}", report.max_cell_volume);
+    println!("total_volume: {:.12e}", report.total_volume);
+    println!(
+        "max_non_orthogonality_deg: {:.6e}",
+        report.max_non_orthogonality_deg
+    );
+    println!("max_skewness: {:.6e}", report.max_skewness);
+    println!("max_aspect_ratio: {:.6}", report.max_aspect_ratio);
+    println!(
+        "max_gauss_closure_error: {:.6e}",
+        report.max_gauss_closure_error
+    );
+    println!("min_s_dot_d: {:.12e}", report.min_s_dot_d);
+    println!("elapsed_ms: {elapsed_ms:.3}");
+    println!("status: {}", report.status.as_str());
+
+    if report.status == MeshQualityStatus::Fail {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+fn run_export_vtu(
+    mesh_path: Option<PathBuf>,
+    nx: Option<usize>,
+    ny: Option<usize>,
+    lx: Option<f64>,
+    ly: Option<f64>,
+    out: PathBuf,
+) -> ExitCode {
+    let mesh = if let Some(path) = mesh_path {
+        match parse_gmsh_v41_file(&path) {
+            Ok(m) => m,
+            Err(err) => {
+                eprintln!("FAILED: {err}");
+                return ExitCode::FAILURE;
+            }
+        }
+    } else if let (Some(nx), Some(ny), Some(lx), Some(ly)) = (nx, ny, lx, ly) {
+        match generate_rect_2d(nx, ny, lx, ly) {
+            Ok(m) => m,
+            Err(err) => {
+                eprintln!("FAILED: {err}");
+                return ExitCode::FAILURE;
+            }
+        }
+    } else {
+        eprintln!("FAILED: specify either --mesh <path.msh> or --nx --ny --lx --ly");
+        return ExitCode::FAILURE;
+    };
+
+    // Analytical planar Poiseuille sample field for visual verification in ParaView.
+    let mut y_min = f64::INFINITY;
+    let mut y_max = f64::NEG_INFINITY;
+    let mut x_min = f64::INFINITY;
+    let mut x_max = f64::NEG_INFINITY;
+    for i in 0..mesh.n_nodes() {
+        y_min = y_min.min(mesh.nodes_y[i]);
+        y_max = y_max.max(mesh.nodes_y[i]);
+        x_min = x_min.min(mesh.nodes_x[i]);
+        x_max = x_max.max(mesh.nodes_x[i]);
+    }
+    let height = (y_max - y_min).max(1e-12);
+    let length = (x_max - x_min).max(1e-12);
+    let u_max = 1.0_f64;
+
+    let mut ux = Vec::with_capacity(mesh.n_cells);
+    let uy = vec![0.0_f64; mesh.n_cells];
+    let uz = vec![0.0_f64; mesh.n_cells];
+    let mut pressure = Vec::with_capacity(mesh.n_cells);
+
+    for c in 0..mesh.n_cells {
+        let eta = ((mesh.cell_centers_y[c] - y_min) / height).clamp(0.0, 1.0);
+        ux.push(4.0 * u_max * eta * (1.0 - eta));
+        let xi = ((mesh.cell_centers_x[c] - x_min) / length).clamp(0.0, 1.0);
+        pressure.push(1.0 - xi);
+    }
+
+    let fields = [
+        CellField::Scalar {
+            name: "cell_volume",
+            values: &mesh.cell_volumes,
+        },
+        CellField::Scalar {
+            name: "pressure",
+            values: &pressure,
+        },
+        CellField::Vector {
+            name: "velocity",
+            x: &ux,
+            y: &uy,
+            z: &uz,
+        },
+    ];
+
+    if let Err(err) = write_vtu(&mesh, &fields, &out) {
+        eprintln!("FAILED: {err}");
+        return ExitCode::FAILURE;
+    }
+
+    println!("PASS");
+    println!("exported: {}", out.display());
+    println!("n_cells: {}", mesh.n_cells);
+    println!("n_points: {}", mesh.n_nodes());
+    ExitCode::SUCCESS
+}

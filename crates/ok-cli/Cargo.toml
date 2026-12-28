@@ -1,0 +1,61 @@
+[package]
+name = "ok-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Command-line interface (ok-cfd) for OK CFD engine"
+
+[[bin]]
+name = "ok-cfd"
+path = "src/main.rs"
+
+[[test]]
+name = "phase0_contract"
+path = "../../tests/frozen/phase0_contract.rs"
+
+[[test]]
+name = "phase1_mesh_contract"
+path = "../../tests/frozen/phase1_mesh_contract.rs"
+
+[[test]]
+name = "phase2_solver_contract"
+path = "../../tests/frozen/phase2_solver_contract.rs"
+
+[[test]]
+name = "phase3_advanced_contract"
+path = "../../tests/frozen/phase3_advanced_contract.rs"
+
+[[test]]
+name = "phase4_turbulence_mcp_contract"
+path = "../../tests/frozen/phase4_turbulence_mcp_contract.rs"
+
+[[test]]
+name = "phase5_hpc_contract"
+path = "../../tests/frozen/phase5_hpc_contract.rs"
+
+[[test]]
+name = "phase6a_gpu_wall_contract"
+path = "../../tests/frozen/phase6a_gpu_wall_contract.rs"
+
+[[test]]
+name = "phase6b_v1_contract"
+path = "../../tests/frozen/phase6b_v1_contract.rs"
+
+[features]
+default = []
+gpu = ["ok-linalg/gpu", "ok-solver/gpu", "ok-mcp/gpu"]
+
+[dependencies]
+clap.workspace = true
+ok-core.workspace = true
+ok-fvm.workspace = true
+ok-io.workspace = true
+ok-linalg.workspace = true
+ok-mcp.workspace = true
+ok-mesh.workspace = true
+ok-solver.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+rayon.workspace = true

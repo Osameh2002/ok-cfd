@@ -1,0 +1,17 @@
+OK (ok-cfd) is dual-licensed under either of:
+
+  - Apache License, Version 2.0 (see LICENSE-APACHE or http://www.apache.org/licenses/LICENSE-2.0)
+  - MIT License (see LICENSE-MIT or https://opensource.org/licenses/MIT)
+
+at your option.
+
+Copyright (c) 2026 OK (ok-cfd) Contributors
+
+Unless you explicitly state otherwise, any contribution intentionally submitted
+for inclusion in this project by you, as defined in the Apache-2.0 license,
+shall be dual-licensed as above, without any additional terms or conditions.
+
+Clean-Room Statement:
+No source code or configuration files are copied, translated, or ported from
+OpenFOAM (GPL-3.0) or commercial CFD solvers. Zero GPL/LGPL/AGPL dependencies
+are permitted in Cargo.lock.

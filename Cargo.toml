@@ -1,0 +1,36 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/ok-core",
+    "crates/ok-mesh",
+    "crates/ok-linalg",
+    "crates/ok-fvm",
+    "crates/ok-solver",
+    "crates/ok-io",
+    "crates/ok-cli",
+    "crates/ok-mcp",
+    "crates/ok-gui",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+thiserror = "2"
+clap = { version = "4", features = ["derive"] }
+rayon = "1"
+wgpu = { version = "24", default-features = false, features = ["wgsl", "dx12"] }
+pollster = "0.4"
+bytemuck = { version = "1", features = ["derive"] }
+ok-core = { path = "crates/ok-core" }
+ok-mesh = { path = "crates/ok-mesh" }
+ok-linalg = { path = "crates/ok-linalg" }
+ok-fvm = { path = "crates/ok-fvm" }
+ok-solver = { path = "crates/ok-solver" }
+ok-io = { path = "crates/ok-io" }
+ok-mcp = { path = "crates/ok-mcp" }

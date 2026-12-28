@@ -1,0 +1,10 @@
+[package]
+name = "ok-io"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Clean-Room ParaView VTU/PVD export for OK (ok-cfd)"
+
+[dependencies]
+ok-core.workspace = true
+ok-mesh.workspace = true

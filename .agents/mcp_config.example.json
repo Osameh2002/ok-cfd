@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "ok-cfd": {
+      "command": "E:/ok-cfd/target/release/ok-cfd.exe",
+      "args": ["mcp", "--workspace-root", "E:/ok-cfd"],
+      "enabled": false,
+      "lazy": true,
+      "timeoutSeconds": 600
+    }
+  }
+}

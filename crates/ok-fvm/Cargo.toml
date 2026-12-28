@@ -1,0 +1,11 @@
+[package]
+name = "ok-fvm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Collocated FVM fields, WLS gradients, transport assembly, and Rhie-Chow for OK (ok-cfd)"
+
+[dependencies]
+ok-linalg.workspace = true
+ok-mesh.workspace = true
+rayon.workspace = true

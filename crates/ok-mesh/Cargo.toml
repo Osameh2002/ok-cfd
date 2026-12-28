@@ -1,0 +1,10 @@
+[package]
+name = "ok-mesh"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Unstructured SoA/LDU mesh topology, Gmsh v4.1 parser, and quality metrics for OK (ok-cfd)"
+
+[dependencies]
+ok-core.workspace = true
+rayon.workspace = true
