@@ -1009,6 +1009,7 @@ fn finalize_built_mesh(
         d_pn_y: geom.d_pn_y,
         d_pn_z: geom.d_pn_z,
         weights: geom.weights,
+        axisym: None,
     };
     mesh.verify_topology_invariants()?;
     Ok(mesh)

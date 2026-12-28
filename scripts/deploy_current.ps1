@@ -56,6 +56,35 @@ function Assert-BinaryNotLocked {
     }
 }
 
+# Helper to copy clean student bundle subdirectories (no temp files or raw screenshots).
+function Sync-BundledAssets {
+    param(
+        [string]$SourceRoot,
+        [string]$DestRoot
+    )
+    $AssetGroups = @(
+        @{ Rel = "examples\lab_manual";        Patterns = @("*.okproj", "lab_handbook_fa.html", "lab_handbook_en.html") },
+        @{ Rel = "examples\student_templates"; Patterns = @("*.json", "*.geo", "README.md") },
+        @{ Rel = "validation";                 Patterns = @("README.md", "schema.json") },
+        @{ Rel = "validation\datasets";        Patterns = @("*.json") },
+        @{ Rel = "validation\datasets\raw";    Patterns = @("*.dat", "SHA256SUMS.txt") }
+    )
+    foreach ($grp in $AssetGroups) {
+        $srcDir = Join-Path $SourceRoot $grp.Rel
+        if (-not (Test-Path -LiteralPath $srcDir)) { continue }
+        $dstDir = Join-Path $DestRoot $grp.Rel
+        if (Test-Path -LiteralPath $dstDir) {
+            Remove-Item -LiteralPath $dstDir -Recurse -Force
+        }
+        New-Item -ItemType Directory -Force -Path $dstDir | Out-Null
+        foreach ($pat in $grp.Patterns) {
+            Get-ChildItem -LiteralPath $srcDir -Filter $pat -File -ErrorAction SilentlyContinue | ForEach-Object {
+                Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $dstDir $_.Name) -Force
+            }
+        }
+    }
+}
+
 # Optionally stage release directory from target\release + repo assets.
 if ($StageFromTarget -or -not (Test-Path -LiteralPath (Join-Path $VersionPath "ok-cfd.exe"))) {
     if (-not (Test-Path -LiteralPath $TargetExe)) {
@@ -73,6 +102,7 @@ if ($StageFromTarget -or -not (Test-Path -LiteralPath (Join-Path $VersionPath "o
             Copy-Item -LiteralPath $src -Destination (Join-Path $VersionPath $lic) -Force
         }
     }
+    Sync-BundledAssets -SourceRoot $ResolvedRepo -DestRoot $VersionPath
 }
 
 $ReleaseExe = Join-Path $VersionPath "ok-cfd.exe"
@@ -86,7 +116,7 @@ New-Item -ItemType Directory -Force -Path $CurrentPath | Out-Null
 $CurrentExe = Join-Path $CurrentPath "ok-cfd.exe"
 Assert-BinaryNotLocked -ExePath $CurrentExe
 
-# Build ordered list of files to sync into dist\current (and hash for SHA256SUMS.txt).
+# Build ordered list of root files to sync into dist\current (and hash for SHA256SUMS.txt).
 $SyncNames = @("ok-cfd.exe", "ok-cfd-icon.ico", "LICENSE", "LICENSE-MIT", "LICENSE-APACHE", "README.md")
 $ExistingSync = @()
 foreach ($name in $SyncNames) {
@@ -96,7 +126,7 @@ foreach ($name in $SyncNames) {
     }
 }
 
-# Write deterministic SHA256SUMS.txt in VersionPath first (matching synced deliverables).
+# Write deterministic SHA256SUMS.txt in VersionPath first (matching root deliverables).
 $SumLines = @()
 foreach ($name in $ExistingSync) {
     $srcFile = Join-Path $VersionPath $name
@@ -106,19 +136,25 @@ foreach ($name in $ExistingSync) {
 $VersionSumsPath = Join-Path $VersionPath "SHA256SUMS.txt"
 [System.IO.File]::WriteAllLines($VersionSumsPath, $SumLines, [System.Text.UTF8Encoding]::new($false))
 
-# Optional release zip archive inside VersionPath.
+# Optional self-contained student release zip archive inside VersionPath (includes examples/ & validation/).
 if ($CreateZip) {
     $ZipName = "ok-cfd-$ReleaseLabel-windows-x64.zip"
     $ZipPath = Join-Path $VersionPath $ZipName
     if (Test-Path -LiteralPath $ZipPath) {
         Remove-Item -LiteralPath $ZipPath -Force
     }
-    $FilesForZip = @($ExistingSync + "SHA256SUMS.txt") | ForEach-Object { Join-Path $VersionPath $_ }
-    Compress-Archive -Path $FilesForZip -DestinationPath $ZipPath -CompressionLevel Optimal
+    $ArchiveInputs = @($ExistingSync + "SHA256SUMS.txt") | ForEach-Object { Join-Path $VersionPath $_ }
+    foreach ($sub in @("examples", "validation")) {
+        $subPath = Join-Path $VersionPath $sub
+        if (Test-Path -LiteralPath $subPath) {
+            $ArchiveInputs += $subPath
+        }
+    }
+    Compress-Archive -Path $ArchiveInputs -DestinationPath $ZipPath -CompressionLevel Optimal
     Write-Host "ZIP_CREATED: $ZipPath ($((Get-Item -LiteralPath $ZipPath).Length) bytes)"
 }
 
-# Copy all deliverables + SHA256SUMS.txt into dist\current.
+# Copy all root deliverables + SHA256SUMS.txt + clean examples/ & validation/ into dist\current.
 foreach ($name in ($ExistingSync + "SHA256SUMS.txt")) {
     $srcFile = Join-Path $VersionPath $name
     $dstFile = Join-Path $CurrentPath $name
@@ -129,6 +165,7 @@ foreach ($name in ($ExistingSync + "SHA256SUMS.txt")) {
         exit 1
     }
 }
+Sync-BundledAssets -SourceRoot $VersionPath -DestRoot $CurrentPath
 
 # Verify SHA256(dist\current\ok-cfd.exe) == SHA256(dist\<release>\ok-cfd.exe).
 $ReleaseHash = (Get-FileHash -LiteralPath $ReleaseExe -Algorithm SHA256).Hash.ToLowerInvariant()

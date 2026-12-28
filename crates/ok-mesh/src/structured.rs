@@ -436,6 +436,7 @@ pub fn generate_bfs_2d(
         d_pn_y: geom.d_pn_y,
         d_pn_z: geom.d_pn_z,
         weights: geom.weights,
+        axisym: None,
     };
     mesh.verify_topology_invariants()?;
     Ok(mesh)
@@ -736,5 +737,6 @@ fn build_hex_grid(
         d_pn_y: geom.d_pn_y,
         d_pn_z: geom.d_pn_z,
         weights: geom.weights,
+        axisym: None,
     })
 }

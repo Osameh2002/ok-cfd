@@ -34,4 +34,10 @@ At the close of every release/update or phase:
    - Both Windows shortcuts **`Desktop\OK CFD.lnk`** and **`%APPDATA%\Microsoft\Windows\Start Menu\Programs\OK CFD.lnk`** are rewritten with fixed target `E:\ok-cfd\dist\current\ok-cfd.exe`, `WorkingDirectory = E:\ok-cfd\dist\current`, `IconLocation = E:\ok-cfd\dist\current\ok-cfd-icon.ico,0`, and updated `Description`.
    - The Windows shell icon cache is refreshed (`ie4uinit.exe -show`).
    - **`SHA256(dist\current\ok-cfd.exe) == SHA256(dist\<release>\ok-cfd.exe)`** is verified and recorded alongside a readback of both `.lnk` files' properties.
-2. **Cleanup policy:** Delete older `dist\v*\`, obsolete `qa_artifacts\*`, and contents of `tmp\*` so only the current `dist\<release>\`, `dist\current\`, and `qa_artifacts\current\` (containing the latest report and optional flat bundle zip verified with `tar -tf`) remain. Remove obsolete binaries in `E:\ok-cfd\target\release\` while preserving the active build outputs and active regression suite `tests/frozen/*.rs`.
+2. **Mandatory Single-Phase, Single-Report Cleanup Policy:** At the close of every phase/release:
+   - Delete **all** previous phase report and bundle files inside `E:\ok-cfd\qa_artifacts\current\` (every `*_report*.txt` and `phase_*_bundle*.zip` other than the current phase).
+   - Delete **all** older directories inside `E:\ok-cfd\dist\` (except `dist\<current_release>\` and `dist\current\`).
+   - Delete **all** extra directories/files inside `E:\ok-cfd\qa_artifacts\*` (except `current\`).
+   - Delete **all** contents of `E:\ok-cfd\tmp\*`.
+   - The final QA report **must** print `Get-ChildItem E:\ok-cfd\qa_artifacts\current\` confirming **exact count = `2` files**: `<current_release>_report.txt` and `phase_<N>_bundle.zip` (flat bundle verified with `tar -tf`).
+   - Remove obsolete binaries in `E:\ok-cfd\target\release\` while preserving the active build outputs and active regression suite `tests/frozen/*.rs`.

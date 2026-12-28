@@ -18,7 +18,9 @@ use ok_mesh::{
     generate_bfs_2d, generate_parametric_bfs_2d, generate_rect_2d, generate_rect_2d_stretched,
     parse_gmsh_v41, Mesh, ParametricBfsParams,
 };
-use ok_solver::{BoussinesqConfig, SimpleConfig, SimpleSolver, SstConfig, SstSolver};
+use ok_solver::{
+    BoussinesqConfig, DevelopedInletProfile, SimpleConfig, SimpleSolver, SstConfig, SstSolver,
+};
 
 /// NASA TMR 2DZP reference geometry/Reynolds convention:
 /// `Re_unit = 5.0e6` per unit length (`L = 2.0`), so at `x_ref = 0.970084071`:
@@ -368,6 +370,8 @@ struct BfsRun {
     res_u: f64,
     res_v: f64,
     res_p: f64,
+    res_k: f64,
+    res_omega: f64,
     tol_eff: f64,
     mass_imbalance: f64,
     y_plus_min: f64,
@@ -461,6 +465,8 @@ fn solve_bfs_sst(
         res_u: rep.res_u,
         res_v: rep.res_v,
         res_p: rep.res_p,
+        res_k: rep.res_k,
+        res_omega: rep.res_omega,
         tol_eff: cfg.residual_tolerance,
         mass_imbalance: rep.mass_imbalance,
         y_plus_min: rep.y_plus_min,
@@ -472,6 +478,7 @@ fn solve_bfs_sst(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn solve_bfs_sst_er1125(
     n: usize,
     re_h: f64,
@@ -480,6 +487,7 @@ fn solve_bfs_sst_er1125(
     momentum_scheme: ConvectionScheme,
     scheme_label: &'static str,
     is_coarse_o1: bool,
+    developed_inlet: bool,
 ) -> Result<BfsRun, String> {
     let p = ParametricBfsParams::driver_seegmiller_er1125(n);
     let mesh = generate_parametric_bfs_2d(&p).map_err(|e| e.to_string())?;
@@ -529,17 +537,39 @@ fn solve_bfs_sst_er1125(
         ],
         log_every: None,
     };
-    let (sol, rep) = SstSolver::solve_with_options(
-        &mesh,
-        &bcs,
-        &cfg,
-        momentum_scheme,
-        ConvectionScheme::Upwind,
-        Preconditioner::Amg,
-        "bfs_tier2_er1125",
-        "phase13",
-    )
-    .map_err(|e| e.to_string())?;
+    let (sol, rep) = if developed_inlet {
+        let prof = DevelopedInletProfile {
+            u_bulk: 1.0,
+            y_min: p.step_height,
+            y_max: p.step_height + p.inlet_height,
+            power_n: 7.0,
+            ti: 0.045,
+        };
+        SstSolver::solve_with_inlet_profile(
+            &mesh,
+            &bcs,
+            &cfg,
+            momentum_scheme,
+            ConvectionScheme::Upwind,
+            Preconditioner::Amg,
+            prof,
+            "bfs_tier2_er1125_dev",
+            "phase14",
+        )
+        .map_err(|e| e.to_string())?
+    } else {
+        SstSolver::solve_with_options(
+            &mesh,
+            &bcs,
+            &cfg,
+            momentum_scheme,
+            ConvectionScheme::Upwind,
+            Preconditioner::Amg,
+            "bfs_tier2_er1125",
+            "phase14",
+        )
+        .map_err(|e| e.to_string())?
+    };
     let xr_over_h = SstSolver::bfs_reattachment_x(&mesh, &sol);
     let (cf_curve, cp_curve) = SstSolver::bfs_full_bottom_wall_cf_cp(&mesh, 1.0, mu, 1.0, &sol);
     Ok(BfsRun {
@@ -552,6 +582,8 @@ fn solve_bfs_sst_er1125(
         res_u: rep.res_u,
         res_v: rep.res_v,
         res_p: rep.res_p,
+        res_k: rep.res_k,
+        res_omega: rep.res_omega,
         tol_eff: cfg.residual_tolerance,
         mass_imbalance: rep.mass_imbalance,
         y_plus_min: rep.y_plus_min,
@@ -630,6 +662,25 @@ fn audit_raw_dir(raw_dir: &Path) {
             println!("RAW_DERIVED: NASA TMR FUN3D incompressible SST/SST-V Cf(x=0.970084, Re_unit=5e6, Re_x=4.850e6, N=208896) = {cf_ref:.6}");
         }
     }
+}
+
+/// Resolve the `validation/` directory checking beside `current_exe()` FIRST so extracted
+/// student ZIP packages run `validate-tier2` from any folder without a Git repo.
+#[must_use]
+pub fn resolve_default_validation_dir() -> PathBuf {
+    let mut candidates = Vec::with_capacity(4);
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join("validation"));
+            candidates.push(dir.join("../../validation"));
+        }
+    }
+    candidates.push(PathBuf::from("validation"));
+    candidates.push(PathBuf::from(r"E:\ok-cfd\validation"));
+    candidates
+        .into_iter()
+        .find(|p| p.join("datasets").is_dir())
+        .unwrap_or_else(|| PathBuf::from("validation"))
 }
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
@@ -898,7 +949,7 @@ pub fn run_validate_tier2(
                         .xr_over_h
                         .map_or_else(|| "NONE".to_owned(), |v| format!("{v:.4}"));
                     println!(
-                        "BFS_SST | scheme={} | N={} | n_cells={} | Re_H={:.0} | iters={} | conv={} | res_u={:.2e} res_v={:.2e} res_p={:.2e} | tol_eff={:.1e} | mass={:.2e} | y+=[{:.2},{:.2}] | xr/H_sim={xr_s}",
+                        "BFS_SST | scheme={} | N={} | n_cells={} | Re_H={:.0} | iters={} | conv={} | res_u={:.2e} res_v={:.2e} res_p={:.2e} | tol_req={tol_req:.1e} tol_eff={:.1e} | mass={:.2e} | y+=[{:.2},{:.2}] | xr/H_sim={xr_s}",
                         b.scheme_label, b.n, b.n_cells, b.re_h, b.iters, b.converged, b.res_u, b.res_v, b.res_p, b.tol_eff, b.mass_imbalance, b.y_plus_min, b.y_plus_max
                     );
                     let mut cf_l2_rel = None;
@@ -990,22 +1041,45 @@ pub fn run_validate_tier2(
             }
         }
 
-        // Phase 13: Driver & Seegmiller (1985) matched geometry (ER = 1.125, H=1, H_in=8, x/H in [-9, 40])
+        // Phase 13/14: Driver & Seegmiller (1985) matched geometry (ER = 1.125, H=1, H_in=8, x/H in [-9, 40])
+        // Includes O1, O2(BJ) N=24 uniform, and Phase 14 3-way developed-inlet comparison (N=24, N=36).
         let er1125_n_o1 = bfs_n.max(12);
         let er1125_n_o2 = 24_usize.max(bfs_n);
         println!(
             "\n=== BFS ER=1.125 (Driver & Seegmiller Matched Geometry, H=1, H_in=8, L_up=9, L_down=40, Re_H=36000) ==="
         );
         let er1125_plans = [
-            (er1125_n_o1, ConvectionScheme::Upwind, "O1", true),
+            (er1125_n_o1, ConvectionScheme::Upwind, "O1", true, false),
             (
                 er1125_n_o2,
                 ConvectionScheme::LimitedLinearUpwind(SlopeLimiter::BarthJespersen),
                 "O2(BJ)",
                 false,
+                false,
+            ),
+            (
+                er1125_n_o2,
+                ConvectionScheme::LimitedLinearUpwind(SlopeLimiter::BarthJespersen),
+                "O2(BJ)+DevIn",
+                false,
+                true,
+            ),
+            (
+                er1125_n_o2,
+                ConvectionScheme::LimitedLinearUpwind(SlopeLimiter::Venkatakrishnan { k: 1.0 }),
+                "O2(Venkat)+DevIn",
+                false,
+                true,
+            ),
+            (
+                36_usize,
+                ConvectionScheme::LimitedLinearUpwind(SlopeLimiter::Venkatakrishnan { k: 1.0 }),
+                "O2(Venkat)+DevIn",
+                false,
+                true,
             ),
         ];
-        for (n_run, scheme, scheme_label, is_coarse_o1) in er1125_plans {
+        for (n_run, scheme, scheme_label, is_coarse_o1, dev_in) in er1125_plans {
             match solve_bfs_sst_er1125(
                 n_run,
                 re_h,
@@ -1014,14 +1088,16 @@ pub fn run_validate_tier2(
                 scheme,
                 scheme_label,
                 is_coarse_o1,
+                dev_in,
             ) {
                 Ok(b) => {
                     let xr_s = b
                         .xr_over_h
                         .map_or_else(|| "NONE".to_owned(), |v| format!("{v:.4}"));
+                    let in_lbl = if dev_in { "developed_1/7" } else { "uniform" };
                     println!(
-                        "BFS_ER1125 | scheme={} | ER=1.125 | N={} | n_cells={} | iters={} | conv={} | res_u={:.2e} res_v={:.2e} res_p={:.2e} | tol_eff={:.1e} | mass={:.2e} | y+=[{:.2},{:.2}] | xr/H_sim={xr_s}",
-                        b.scheme_label, b.n, b.n_cells, b.iters, b.converged, b.res_u, b.res_v, b.res_p, b.tol_eff, b.mass_imbalance, b.y_plus_min, b.y_plus_max
+                        "BFS_ER1125 | scheme={} | inlet={in_lbl} | ER=1.125 | N={} | n_cells={} | iters={} | conv={} | res_u={:.2e} res_v={:.2e} res_p={:.2e} res_k={:.2e} res_w={:.2e} | tol_req={tol_req:.1e} tol_eff={:.1e} | mass={:.2e} | y+=[{:.2},{:.2}] | xr/H_sim={xr_s}",
+                        b.scheme_label, b.n, b.n_cells, b.iters, b.converged, b.res_u, b.res_v, b.res_p, b.res_k, b.res_omega, b.tol_eff, b.mass_imbalance, b.y_plus_min, b.y_plus_max
                     );
                     let mut cf_l2_rel = None;
                     if let Some(ref_cf) = &exp_cf_curve {
@@ -1081,7 +1157,13 @@ pub fn run_validate_tier2(
                         let note = if b.is_coarse_o1 {
                             "Coarse O1 screening ONLY (ER=1.125 matched; uniform inlet velocity vs developed lab channel)."
                         } else if honest == Tier2Verdict::OutOfTolerance {
-                            "OutOfTolerance vs strict 10% curve/xr criterion (tolerance NOT loosened; uniform inlet vs developed lab channel & finite wall y+)."
+                            if scheme_label.contains("DevIn") && !b.converged {
+                                "OutOfTolerance vs strict 10% curve/xr criterion (tolerance NOT loosened; 1/7-power-law inlet vs log-law lab profile, finite y+, and residual above 1e-5 at 3000 iters)."
+                            } else if scheme_label.contains("DevIn") {
+                                "OutOfTolerance vs strict 10% curve/xr criterion (tolerance NOT loosened; converged to tol_eff=1e-5, 1/7-power-law inlet vs log-law lab profile & finite wall y+)."
+                            } else {
+                                "OutOfTolerance vs strict 10% curve/xr criterion (tolerance NOT loosened; uniform inlet vs developed lab channel & finite wall y+)."
+                            }
                         } else {
                             "Matched LOCKED_PRIMARY xr/H and Cf/Cp curves within 10% on ER=1.125."
                         };

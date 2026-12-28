@@ -105,6 +105,10 @@ impl Lang {
                 "Channel Flow (Poiseuille 2D)",
                 "جریان داخل کانال (Poiseuille 2D)",
             ),
+            "pipe_axisym" => self.t(
+                "Circular Pipe (Hagen-Poiseuille)",
+                "لوله دایره‌ای (Hagen-Poiseuille)",
+            ),
             "cavity" => self.t("Lid-Driven Cavity (Cavity)", "حفره درب‌متحرک (Cavity)"),
             "de_vahl_davis" => self.t(
                 "Thermal Cavity (De Vahl Davis)",

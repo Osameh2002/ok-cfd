@@ -5,7 +5,12 @@ pub mod ai_hub;
 pub mod app;
 pub mod fa_bidi;
 pub mod i18n;
+pub mod project_bridge;
+pub mod smoke;
+pub mod ui;
 pub mod viewport;
 pub mod worker;
+pub mod worker_parametric;
 
 pub use app::{run_gui, run_smoke_test, OkGuiApp};
+pub use egui;

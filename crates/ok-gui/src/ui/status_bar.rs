@@ -1,0 +1,186 @@
+//! Fixed bottom Status Bar: execution progress bar, live Probe readout, cell count,
+//! active CPU/GPU backend, SI units, and color-coded Verification / Validation badges.
+
+use egui::{Color32, CornerRadius, Margin, RichText, Stroke, Vec2};
+
+use crate::i18n::Lang;
+use crate::ui::theme::{paint_icon, IconKind, Palette};
+use crate::viewport::ProbeSample;
+
+/// Snapshot of information rendered in the bottom Status Bar.
+pub struct StatusBarInput<'a> {
+    pub status_text: &'a str,
+    pub running: bool,
+    pub progress_frac: f32,
+    pub probe: Option<ProbeSample>,
+    pub cursor_world: Option<(f64, f64)>,
+    pub n_cells: Option<usize>,
+    pub backend_label: &'a str,
+    pub verification: &'a str,
+    pub validation: &'a str,
+    pub is_preview_only: bool,
+}
+
+/// Logical Persian labels rendered inside the Status Bar (single-pass tested).
+#[must_use]
+pub fn status_bar_raw_fa_labels() -> Vec<&'static str> {
+    vec![
+        "تأیید عددی",
+        "اعتبارسنجی تجربی",
+        "واحدها",
+        "سلول",
+        "پیش‌نمایش مش",
+    ]
+}
+
+/// Draw the fixed bottom Status Bar spanning the full window width.
+pub fn draw_status_bar(ctx: &egui::Context, lang: Lang, pal: &Palette, inp: &StatusBarInput<'_>) {
+    let frame = egui::Frame::new()
+        .fill(pal.status_bar_bg)
+        .stroke(Stroke::new(1.0_f32, pal.border))
+        .inner_margin(Margin::symmetric(8, 3));
+
+    egui::TopBottomPanel::bottom("ok_status_bar")
+        .frame(frame)
+        .show(ctx, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                // Status + real progress bar while solving
+                ui.label(
+                    RichText::new(inp.status_text)
+                        .small()
+                        .strong()
+                        .color(if inp.running {
+                            pal.warning
+                        } else {
+                            pal.text_primary
+                        }),
+                );
+                if inp.running {
+                    let frac = inp.progress_frac.clamp(0.0, 1.0);
+                    let bar = egui::ProgressBar::new(frac)
+                        .desired_width(110.0)
+                        .desired_height(12.0)
+                        .show_percentage();
+                    ui.add(bar);
+                }
+
+                status_sep(ui, pal);
+
+                // Live Probe readout (x, y, |u|, u, v, p, T)
+                let ic_rect = ui
+                    .allocate_exact_size(Vec2::splat(13.0), egui::Sense::hover())
+                    .0;
+                paint_icon(ui.painter(), ic_rect, IconKind::Probe, pal.accent_text);
+                if let Some(pr) = inp.probe {
+                    if inp.is_preview_only {
+                        ui.label(
+                            RichText::new(format!(
+                                "x={:.3} y={:.3} m ({})",
+                                pr.cursor_x,
+                                pr.cursor_y,
+                                lang.t("mesh preview", "پیش‌نمایش مش")
+                            ))
+                            .monospace()
+                            .small()
+                            .color(pal.text_secondary),
+                        );
+                    } else {
+                        let t_part = pr.t.map_or_else(String::new, |t| format!(" T={t:.2}K"));
+                        ui.label(
+                            RichText::new(format!(
+                                "x={:.3} y={:.3} | |u|={:.3} p={:.2e}{t_part}",
+                                pr.cell_x, pr.cell_y, pr.u_mag, pr.p
+                            ))
+                            .monospace()
+                            .small()
+                            .color(pal.text_primary),
+                        );
+                    }
+                } else if let Some((wx, wy)) = inp.cursor_world {
+                    ui.label(
+                        RichText::new(format!("x={wx:.3} y={wy:.3} m"))
+                            .monospace()
+                            .small()
+                            .color(pal.text_secondary),
+                    );
+                } else {
+                    ui.label(
+                        RichText::new("x=— y=— m")
+                            .monospace()
+                            .small()
+                            .color(pal.text_secondary),
+                    );
+                }
+
+                status_sep(ui, pal);
+
+                // Cell count & backend
+                if let Some(c) = inp.n_cells {
+                    ui.label(
+                        RichText::new(format!("{c} {}", lang.t("cells", "سلول")))
+                            .monospace()
+                            .small()
+                            .color(pal.text_secondary),
+                    );
+                    status_sep(ui, pal);
+                }
+                ui.label(
+                    RichText::new(inp.backend_label)
+                        .monospace()
+                        .small()
+                        .color(pal.accent_text),
+                );
+
+                // Pinned right: SI units + V/V badges
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let valid_bg = if inp.validation == "Validated" {
+                        pal.badge_ok_bg
+                    } else {
+                        pal.badge_warn_bg
+                    };
+                    status_badge(
+                        ui,
+                        &lang.t("Validation", "اعتبارسنجی تجربی"),
+                        &lang.vv_status_label(inp.validation),
+                        valid_bg,
+                    );
+                    let verif_bg = if inp.verification == "Verified" {
+                        pal.badge_verif_bg
+                    } else {
+                        pal.badge_neutral_bg
+                    };
+                    status_badge(
+                        ui,
+                        &lang.t("Verified", "تأیید عددی"),
+                        &lang.vv_status_label(inp.verification),
+                        verif_bg,
+                    );
+                    status_sep(ui, pal);
+                    ui.label(
+                        RichText::new("SI: m, s, kg, Pa, K")
+                            .monospace()
+                            .small()
+                            .color(pal.text_secondary),
+                    );
+                });
+            });
+        });
+}
+
+fn status_sep(ui: &mut egui::Ui, pal: &Palette) {
+    ui.label(RichText::new("|").small().color(pal.border));
+}
+
+fn status_badge(ui: &mut egui::Ui, key: &str, val: &str, bg: Color32) {
+    egui::Frame::new()
+        .fill(bg)
+        .corner_radius(CornerRadius::same(3))
+        .inner_margin(Margin::symmetric(5, 1))
+        .show(ui, |ui| {
+            ui.label(
+                RichText::new(format!("{key}: {val}"))
+                    .small()
+                    .color(Color32::WHITE),
+            );
+        });
+}

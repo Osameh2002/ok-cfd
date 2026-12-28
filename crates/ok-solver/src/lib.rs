@@ -5,15 +5,24 @@
 //! preallocated once inside [`SimpleWorkspace::new`]; zero heap allocations occur inside
 //! [`SimpleSolver::step`] or the outer loop of [`SimpleSolver::solve`].
 
+pub mod aerodynamics;
 pub mod cavity;
 pub mod transient;
 pub mod turbulence_sst;
 
+pub use aerodynamics::{
+    compute_axisym_mass_flow_rates, compute_local_h_and_nu_heat_flux, compute_patch_forces,
+    compute_pressure_drop_and_darcy_f, compute_strouhal_and_metrics, DarcyMetrics, ForceSample,
+    LocalConvectionSample, ObstacleForces, VortexMetrics,
+};
 pub use cavity::{extract_cavity_metrics, CavityMetrics};
-pub use transient::{PimpleSolver, PisoSolver, TimeScheme, TransientConfig, TransientReport};
+pub use transient::{
+    PimpleSolver, PisoSolver, TimeScheme, TransientConfig, TransientKickConfig, TransientReport,
+};
 pub use turbulence_sst::{
     sst_blending_functions, sst_eddy_viscosity, sst_limited_production, sst_wall_effective_mu,
-    sst_wall_omega, strain_rate_magnitude, SstConfig, SstReport, SstSolution, SstSolver,
+    sst_wall_omega, strain_rate_magnitude, DevelopedInletProfile, SstConfig, SstReport,
+    SstSolution, SstSolver,
 };
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -404,6 +413,21 @@ impl SimpleWorkspace {
         self.pressure_precond = precond;
     }
 
+    /// Scale `FixedInwardFlux(q'')` boundary conditions by `1 / cp` to match the
+    /// divided-by-`cp` energy transport equation (`gamma = k / cp`).
+    pub fn scale_thermal_flux_by_cp(&mut self, bcs: &BoundarySet, cp: f64) {
+        if !cp.is_finite() || cp <= 0.0 {
+            return;
+        }
+        for (pid, &bc) in bcs.thermal.iter().enumerate() {
+            if let ok_fvm::ThermalBc::FixedHeatFlux(q_in) = bc {
+                if let Some(slot) = self.t_bcs.get_mut(pid) {
+                    *slot = ScalarBoundaryCondition::FixedInwardFlux(q_in / cp);
+                }
+            }
+        }
+    }
+
     /// Build or refresh the pressure AMG hierarchy from the current `p_mat` matrix.
     pub fn refresh_pressure_amg(&mut self, mesh: &Mesh) {
         let ni = mesh.n_internal_faces;
@@ -506,19 +530,33 @@ impl SimpleSolver {
         };
         let need_grad = ws.has_non_ortho || limiter.is_some();
 
-        // 1. Pressure gradient (WLS)
-        ws.wls_p.compute_with_mode(
-            mesh,
-            &p.values,
-            |pid| match bcs.pressure.get(pid).copied() {
-                Some(PressureBc::FixedValue(v)) => Some(v),
-                _ => None,
-            },
-            &mut ws.grad_p_x,
-            &mut ws.grad_p_y,
-            &mut ws.grad_p_z,
-            use_par,
-        );
+        // 1. Pressure gradient (exact 1-radian wedge Gauss integral for axisymmetric meshes,
+        //    preserving exact quiescent balance `-sum(p_f * S_{f,r}) + p_P * A_{2d} == 0`).
+        if let Some(axi) = &mesh.axisym {
+            compute_axisym_pressure_gradient(
+                mesh,
+                axi,
+                &p.values,
+                &bcs.pressure,
+                false,
+                &mut ws.grad_p_x,
+                &mut ws.grad_p_y,
+                &mut ws.grad_p_z,
+            );
+        } else {
+            ws.wls_p.compute_with_mode(
+                mesh,
+                &p.values,
+                |pid| match bcs.pressure.get(pid).copied() {
+                    Some(PressureBc::FixedValue(v)) => Some(v),
+                    _ => None,
+                },
+                &mut ws.grad_p_x,
+                &mut ws.grad_p_y,
+                &mut ws.grad_p_z,
+                use_par,
+            );
+        }
 
         ws.u_prev.copy_from_slice(&u.x);
         ws.v_prev.copy_from_slice(&u.y);
@@ -661,6 +699,13 @@ impl SimpleSolver {
             Some(&ws.src_buf),
             &mut ws.u_mat,
         );
+        // Cylindrical hoop stress term in radial momentum: +mu * V_P / r_P^2 (strictly positive).
+        if let Some(axi) = &mesh.axisym {
+            for c in 0..nc {
+                let r_p = axi.cell_r[c].max(1e-12);
+                ws.u_mat.diag[c] += cfg.mu * mesh.cell_volumes[c] / (r_p * r_p);
+            }
+        }
         ws.u_mat
             .apply_implicit_relaxation(&ws.v_prev, cfg.urf_u, None);
         let res_v = ws
@@ -827,18 +872,31 @@ impl SimpleSolver {
             mass_flux,
         );
 
-        ws.wls_p.compute_with_mode(
-            mesh,
-            &ws.p_prime,
-            |pid| match bcs.pressure.get(pid).copied() {
-                Some(PressureBc::FixedValue(_)) => Some(0.0),
-                _ => None,
-            },
-            &mut ws.grad_pp_x,
-            &mut ws.grad_pp_y,
-            &mut ws.grad_pp_z,
-            use_par,
-        );
+        if let Some(axi) = &mesh.axisym {
+            compute_axisym_pressure_gradient(
+                mesh,
+                axi,
+                &ws.p_prime,
+                &bcs.pressure,
+                true,
+                &mut ws.grad_pp_x,
+                &mut ws.grad_pp_y,
+                &mut ws.grad_pp_z,
+            );
+        } else {
+            ws.wls_p.compute_with_mode(
+                mesh,
+                &ws.p_prime,
+                |pid| match bcs.pressure.get(pid).copied() {
+                    Some(PressureBc::FixedValue(_)) => Some(0.0),
+                    _ => None,
+                },
+                &mut ws.grad_pp_x,
+                &mut ws.grad_pp_y,
+                &mut ws.grad_pp_z,
+                use_par,
+            );
+        }
 
         for c in 0..nc {
             u.x[c] -= ws.d_cell[c] * ws.grad_pp_x[c];
@@ -1002,6 +1060,7 @@ impl SimpleSolver {
 
         let solve_energy = cfg.solve_energy || cfg.boussinesq.is_some();
         let mut ws = SimpleWorkspace::new(mesh, bcs);
+        ws.scale_thermal_flux_by_cp(bcs, cfg.cp);
         ws.set_pressure_precond(p_precond);
         ws.configure_backend(backend_opts, mesh.n_cells);
         let (mut u, mut p, mut t, mut mass_flux) = Self::init_fields(mesh, bcs, cfg);
@@ -1406,6 +1465,69 @@ fn solve_pressure_linear(
     ws.lin_ws
         .solve_pcg(&ws.p_mat, owners, neighbors, &mut ws.p_prime, cpu_params)
         .iterations
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn compute_axisym_pressure_gradient(
+    mesh: &Mesh,
+    axi: &ok_mesh::AxisymMeta,
+    p: &[f64],
+    p_bcs: &[PressureBc],
+    is_p_prime: bool,
+    gx: &mut [f64],
+    gr: &mut [f64],
+    gz: &mut [f64],
+) {
+    // Exact gauge-shifted wedge Gauss integral:
+    //   grad_x(p)_P = (sum_f (p_f - p_P) * S_{f,x}) / V_P
+    //   grad_r(p)_P = (sum_f (p_f - p_P) * S_{f,r}) / V_P
+    // Because `sum_f S_{f,x} == 0` and `sum_f S_{f,r} == A_2d_P`, subtracting `p_P` per face
+    // cancels catastrophic floating-point error at large uniform pressures (e.g. 101325 Pa).
+    gx.fill(0.0);
+    gr.fill(0.0);
+    gz.fill(0.0);
+    let ni = mesh.n_internal_faces;
+    for f in 0..ni {
+        let p_id = mesh.owner[f];
+        let n_id = mesh.neighbor[f];
+        let w = mesh.weights[f];
+        let pf = w * p[p_id] + (1.0 - w) * p[n_id];
+        let sx = mesh.face_areas_x[f];
+        let sr = mesh.face_areas_y[f];
+        let dp_p = pf - p[p_id];
+        let dp_n = pf - p[n_id];
+        gx[p_id] += dp_p * sx;
+        gr[p_id] += dp_p * sr;
+        gx[n_id] -= dp_n * sx;
+        gr[n_id] -= dp_n * sr;
+    }
+    for (pid, patch) in mesh.patches.iter().enumerate() {
+        let fixed_val = match p_bcs.get(pid).copied() {
+            Some(PressureBc::FixedValue(v)) => {
+                if is_p_prime {
+                    Some(0.0)
+                } else {
+                    Some(v)
+                }
+            }
+            _ => None,
+        };
+        for f in patch.start..patch.end {
+            if axi.is_empty_face[f] || axi.is_axis_face[f] {
+                continue;
+            }
+            let p_id = mesh.owner[f];
+            let pf = fixed_val.unwrap_or(p[p_id]);
+            let dp = pf - p[p_id];
+            gx[p_id] += dp * mesh.face_areas_x[f];
+            gr[p_id] += dp * mesh.face_areas_y[f];
+        }
+    }
+    for c in 0..mesh.n_cells {
+        let inv_v = 1.0 / mesh.cell_volumes[c];
+        gx[c] *= inv_v;
+        gr[c] *= inv_v;
+    }
 }
 
 pub(crate) fn compute_mass_imbalance(

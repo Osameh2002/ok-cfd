@@ -32,7 +32,7 @@ pub struct ResidualPoint {
 }
 
 /// Optional GCI study data embedded when computed in the same session.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ReportGciInfo {
     pub case_name: String,
     pub param_label: String,
@@ -84,6 +84,39 @@ pub struct HtmlReportData {
     pub xr_over_h: Option<f64>,
     pub history: Vec<ResidualPoint>,
     pub gci: Option<ReportGciInfo>,
+}
+
+/// Derive the companion force-history CSV path (`foo.csv` -> `foo_forces.csv`).
+#[must_use]
+pub fn forces_csv_path(main_csv: &Path) -> PathBuf {
+    let parent = main_csv.parent().unwrap_or_else(|| Path::new(""));
+    let stem = main_csv
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("ok_cfd");
+    parent.join(format!("{stem}_forces.csv"))
+}
+
+/// Export transient aerodynamic force time series (`t,Cd,Cl`) to CSV.
+pub fn write_forces_csv(samples: &[[f64; 3]], output_path: &Path) -> Result<PathBuf, CoreError> {
+    if samples.iter().flatten().any(|v| !v.is_finite()) {
+        return Err(CoreError::Validation(
+            "forces CSV export encountered non-finite value".to_owned(),
+        ));
+    }
+    if let Some(parent) = output_path.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent)?;
+        }
+    }
+    let f = File::create(output_path)?;
+    let mut w = BufWriter::new(f);
+    writeln!(w, "t,Cd,Cl")?;
+    for &[t, cd, cl] in samples {
+        writeln!(w, "{t:.8e},{cd:.8e},{cl:.8e}")?;
+    }
+    w.flush()?;
+    Ok(output_path.to_path_buf())
 }
 
 /// Derive the companion profile CSV path (`foo.csv` -> `foo_profile.csv`).
@@ -283,7 +316,7 @@ pub fn render_offline_html_report_with_xy(data: &HtmlReportData, xy_curves: &[Xy
             "تأیید عددی (Verification)",
             "اعتبارسنجی تجربی (Validation)",
             "در این نشست محاسبه نشده است (از دکمهٔ GCI استفاده کنید).",
-            "محدودیت‌های شفاف: داده‌های مرجع Ghia 1982 همچنان در وضعیت Pending Primary Source، مقایسهٔ خارجی Tier 3 (OpenFOAM) در وضعیت Blocked و نتایج مقایسهٔ صفحهٔ تخت با FUN3D فقط Code-to-Code Parity هستند. این فایل ۱۰۰٪ آفلاین تولید شده و فاقد هرگونه لینک یا فونت خارجی است.",
+            "محدودیت‌های شفاف: داده‌های مرجع Ghia 1982 همچنان در وضعیت Pending Primary Source، مقایسهٔ خارجی Tier 3 (OpenFOAM) در وضعیت Blocked و نتایج مقایسهٔ صفحهٔ تخت با FUN3D فقط Code-to-Code Parity هستند. ضریب اصطکاک دارسی جریان داخلی مسطح با D_h = 2H (f = 96/Re_Dh) و در لولهٔ متقارن‌محوری (2D Axisymmetric) با D = 2R (f = 64/Re_D) تعریف شده؛ عدد نوسلت محلی از Nu(x) = h(x)*D_h/k با h(x) = q''/(T_w(x)-T_bulk(x)) و دمای تودهٔ وزن‌دار شار جرمی T_bulk(x) محاسبه می‌شود (هدف تحلیلی شار ثابت: صفحات تخت 140/17 = 8.2353، لوله دایره‌ای 48/11 = 4.3636). این فایل ۱۰۰٪ آفلاین تولید شده و فاقد هرگونه لینک یا فونت خارجی است.",
         )
     } else {
         (
@@ -304,7 +337,7 @@ pub fn render_offline_html_report_with_xy(data: &HtmlReportData, xy_curves: &[Xy
             "Verification (Numerical)",
             "Validation (Experimental)",
             "Not computed in this session (use the GCI button or `ok-cfd gci`).",
-            "Honest limitations: Ghia 1982 remains Pending Primary Source; Tier 3 external OpenFOAM cross-comparison remains Blocked; Flat-Plate comparison against FUN3D is labeled Code-to-Code Parity (distinct from experimental validation). This HTML file is 100% offline with zero external links, fonts, CDNs, or scripts.",
+            "Honest limitations: Ghia 1982 remains Pending Primary Source; Tier 3 external OpenFOAM cross-comparison remains Blocked; Flat-Plate comparison against FUN3D is labeled Code-to-Code Parity (distinct from experimental validation). Internal-flow Darcy friction uses f = dP*D_h/(0.5*rho*U_m^2*L) with D_h = 2H (planar plates: 96/Re_Dh) or D = 2R (2D Axisymmetric pipe: 64/Re_D); local Nusselt uses Nu(x) = h(x)*D_h/k with h(x) = q''/(T_w(x)-T_bulk(x)) and cross-sectional mass-flux-weighted T_bulk(x) (exact constant-q'' limits: plates 140/17 = 8.2353, circular pipe 48/11 = 4.3636). This HTML file is 100% offline with zero external links, fonts, CDNs, or scripts.",
         )
     };
 
@@ -390,7 +423,7 @@ pub fn render_offline_html_report_with_xy(data: &HtmlReportData, xy_curves: &[Xy
 <style>
   :root {{ --bg:#f8fafc; --card:#ffffff; --ink:#0f172a; --muted:#475569; --line:#cbd5e1; --accent:#0284c7; --ok:#15803d; --warn:#b45309; }}
   * {{ box-sizing:border-box; }}
-  body {{ margin:0; padding:24px; background:var(--bg); color:var(--ink); font-family:Tahoma,"Segoe UI",Arial,sans-serif; line-height:1.55; }}
+  body {{ margin:0; padding:24px; background:var(--bg); color:var(--ink); font-family:"Vazirmatn","IRANSansX","Segoe UI","Tahoma",sans-serif; line-height:1.55; }}
   .sheet {{ max-width:920px; margin:0 auto; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:28px 32px; }}
   header {{ display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-start; gap:12px; border-bottom:2px solid var(--accent); padding-bottom:14px; margin-bottom:18px; }}
   h1 {{ margin:0; font-size:1.35rem; color:var(--ink); }}

@@ -70,8 +70,13 @@ impl FaceMetrics {
         let mut b_dist_n = Vec::with_capacity(nb);
         for bf in 0..nb {
             let f = ni + bf;
+            let s_mag = mesh.face_area_mag[f];
+            if s_mag <= 1e-30 {
+                // Axis symmetry edges and empty 2D planes carry zero flux; guard normal distance.
+                b_dist_n.push(1.0);
+                continue;
+            }
             let p = mesh.owner[f];
-            let s_mag = mesh.face_area_mag[f].max(1e-30);
             let nx = mesh.face_areas_x[f] / s_mag;
             let ny = mesh.face_areas_y[f] / s_mag;
             let nz = mesh.face_areas_z[f] / s_mag;

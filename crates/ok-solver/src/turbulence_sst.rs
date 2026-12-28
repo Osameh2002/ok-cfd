@@ -151,6 +151,48 @@ pub struct SstConfig {
     pub log_every: Option<usize>,
 }
 
+/// Developed turbulent channel inlet velocity & turbulence profile (1/7-power-law by default,
+/// normalized so cross-section mean velocity equals `u_bulk` identically).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DevelopedInletProfile {
+    pub u_bulk: f64,
+    pub y_min: f64,
+    pub y_max: f64,
+    /// Power-law exponent `n` (`u ~ eta^(1/n)`; `7.0` = classic turbulent channel flow).
+    pub power_n: f64,
+    /// Free-stream/core turbulence intensity fraction (e.g. `0.045`).
+    pub ti: f64,
+}
+
+impl DevelopedInletProfile {
+    /// Evaluate streamwise velocity `u(y)` strictly preserving exact mean `u_bulk`.
+    #[must_use]
+    pub fn velocity_at(&self, y: f64) -> f64 {
+        let half_h = (0.5 * (self.y_max - self.y_min)).max(1e-12);
+        let d_wall = (y - self.y_min).min(self.y_max - y).max(0.0);
+        let eta = (d_wall / half_h).clamp(0.01, 1.0);
+        let n = self.power_n.max(1.0);
+        self.u_bulk * ((n + 1.0) / n) * eta.powf(1.0 / n)
+    }
+
+    /// Evaluate developed turbulent kinetic energy `k(y)` consistent with `u(y)` and `ti`.
+    #[must_use]
+    pub fn k_at(&self, y: f64) -> f64 {
+        let u = self.velocity_at(y).max(0.05 * self.u_bulk);
+        (1.5 * (self.ti * u).powi(2)).max(K_MIN)
+    }
+
+    /// Evaluate developed specific dissipation `omega(y)` using mixing length `l_m = min(kappa*y, 0.09*delta)`.
+    #[must_use]
+    pub fn omega_at(&self, y: f64) -> f64 {
+        let half_h = (0.5 * (self.y_max - self.y_min)).max(1e-12);
+        let d_wall = (y - self.y_min).min(self.y_max - y).max(0.02 * half_h);
+        let l_mix = (KAPPA * d_wall).min(0.09 * half_h).max(1e-6);
+        let k_val = self.k_at(y);
+        (k_val.sqrt() / (BETA_STAR.powf(0.25) * l_mix)).max(OMEGA_MIN)
+    }
+}
+
 /// Complete RANS `k-omega` SST flow solution.
 #[derive(Debug, Clone)]
 pub struct SstSolution {
@@ -247,7 +289,7 @@ impl SstSolver {
     }
 
     /// Solve steady `k-omega` SST with optional cancellation flag and live progress callback.
-    #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+    #[allow(clippy::too_many_arguments)]
     pub fn solve_with_hooks(
         mesh: &Mesh,
         bcs: &BoundarySet,
@@ -255,6 +297,64 @@ impl SstSolver {
         momentum_scheme: ConvectionScheme,
         turb_scheme: ConvectionScheme,
         p_precond: Preconditioner,
+        cancel: Option<&AtomicBool>,
+        on_progress: Option<&mut dyn FnMut(crate::SolveProgress)>,
+        case_name: &str,
+        case_sha256: &str,
+    ) -> Result<(SstSolution, SstReport), CoreError> {
+        Self::solve_core(
+            mesh,
+            bcs,
+            cfg,
+            momentum_scheme,
+            turb_scheme,
+            p_precond,
+            None,
+            cancel,
+            on_progress,
+            case_name,
+            case_sha256,
+        )
+    }
+
+    /// Solve steady `k-omega` SST using a per-face developed turbulent channel inlet profile
+    /// (`u(y)`, `k(y)`, `omega(y)` on patch `"inlet"`), keeping all legacy `solve*` methods untouched.
+    #[allow(clippy::too_many_arguments)]
+    pub fn solve_with_inlet_profile(
+        mesh: &Mesh,
+        bcs: &BoundarySet,
+        cfg: &SstConfig,
+        momentum_scheme: ConvectionScheme,
+        turb_scheme: ConvectionScheme,
+        p_precond: Preconditioner,
+        inlet_profile: DevelopedInletProfile,
+        case_name: &str,
+        case_sha256: &str,
+    ) -> Result<(SstSolution, SstReport), CoreError> {
+        Self::solve_core(
+            mesh,
+            bcs,
+            cfg,
+            momentum_scheme,
+            turb_scheme,
+            p_precond,
+            Some(&inlet_profile),
+            None,
+            None,
+            case_name,
+            case_sha256,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+    fn solve_core(
+        mesh: &Mesh,
+        bcs: &BoundarySet,
+        cfg: &SstConfig,
+        momentum_scheme: ConvectionScheme,
+        turb_scheme: ConvectionScheme,
+        p_precond: Preconditioner,
+        inlet_profile: Option<&DevelopedInletProfile>,
         cancel: Option<&AtomicBool>,
         mut on_progress: Option<&mut dyn FnMut(crate::SolveProgress)>,
         case_name: &str,
@@ -518,6 +618,26 @@ impl SstSolver {
                 Some(&src_buf),
                 &mut u_mat,
             );
+            if let Some(prof) = inlet_profile {
+                if let Some((in_pid, in_patch)) = mesh
+                    .patches
+                    .iter()
+                    .enumerate()
+                    .find(|(_, pt)| pt.name == "inlet")
+                {
+                    let u_base = scalar_fixed(&u_bcs, in_pid).unwrap_or(prof.u_bulk);
+                    for f in in_patch.start..in_patch.end {
+                        let c = mesh.owner[f];
+                        let area = mesh.face_area_mag[f];
+                        let dn = metrics.b_dist_n[f - ni];
+                        let mu_f = wall_mu_override[f - ni].unwrap_or(mu_eff[c]);
+                        let a_b = mu_f * area / dn;
+                        let u_f = prof.velocity_at(mesh.face_centers_y[f]);
+                        let m_dot = mass_flux[f];
+                        u_mat.rhs[c] += (a_b - m_dot) * (u_f - u_base);
+                    }
+                }
+            }
             u_mat.apply_implicit_relaxation(&u_prev, cfg.urf_u, None);
             res_u = u_mat.fvm_scaled_residual(owners, neighbors, &u_prev, &mut res_buf);
             let _ = lin_ws.solve_bicgstab(&u_mat, owners, neighbors, &mut u.x, u_params);
@@ -570,6 +690,14 @@ impl SstSolver {
                 &bcs.velocity,
                 &mut mass_flux,
             );
+            if let Some(prof) = inlet_profile {
+                if let Some(in_patch) = mesh.patches.iter().find(|pt| pt.name == "inlet") {
+                    for f in in_patch.start..in_patch.end {
+                        let u_f = prof.velocity_at(mesh.face_centers_y[f]);
+                        mass_flux[f] = cfg.rho * u_f * mesh.face_areas_x[f];
+                    }
+                }
+            }
             assemble_pressure_correction(
                 mesh,
                 &metrics,
@@ -763,6 +891,22 @@ impl SstSolver {
                 None,
                 &mut w_mat,
             );
+            if let Some(prof) = inlet_profile {
+                if let Some((in_pid, in_patch)) = mesh
+                    .patches
+                    .iter()
+                    .enumerate()
+                    .find(|(_, pt)| pt.name == "inlet")
+                {
+                    let w_base = scalar_fixed(&w_bcs, in_pid).unwrap_or(cfg.omega_inlet);
+                    for f in in_patch.start..in_patch.end {
+                        let c = mesh.owner[f];
+                        let a_b = gamma_w[c] * mesh.face_area_mag[f] / metrics.b_dist_n[f - ni];
+                        let w_f = prof.omega_at(mesh.face_centers_y[f]);
+                        w_mat.rhs[c] += (a_b - mass_flux[f]) * (w_f - w_base);
+                    }
+                }
+            }
             for c in 0..nc {
                 let f1 = f1_arr[c];
                 let alpha = f1 * ALPHA_1 + (1.0 - f1) * ALPHA_2;
@@ -827,6 +971,23 @@ impl SstSolver {
                 None,
                 &mut k_mat,
             );
+            if let Some(prof) = inlet_profile {
+                if let Some((in_pid, in_patch)) = mesh
+                    .patches
+                    .iter()
+                    .enumerate()
+                    .find(|(_, pt)| pt.name == "inlet")
+                {
+                    let k_base = scalar_fixed(&k_bcs, in_pid).unwrap_or(cfg.k_inlet);
+                    for f in in_patch.start..in_patch.end {
+                        let c = mesh.owner[f];
+                        let g_f = wall_k_gamma_override[f - ni].unwrap_or(gamma_k[c]);
+                        let a_b = g_f * mesh.face_area_mag[f] / metrics.b_dist_n[f - ni];
+                        let k_f = prof.k_at(mesh.face_centers_y[f]);
+                        k_mat.rhs[c] += (a_b - mass_flux[f]) * (k_f - k_base);
+                    }
+                }
+            }
             for c in 0..nc {
                 let vol = mesh.cell_volumes[c];
                 k_mat.diag[c] += BETA_STAR * cfg.rho * w_field.values[c] * vol;

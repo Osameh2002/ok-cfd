@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8"/>
+<title>OK CFD v1.0.0-rc1 — Offline Lab Handbook (6 Solved Labs)</title>
+<style>
+:root { --bg:#ffffff; --ink:#1e293b; --muted:#475569; --accent:#0b63ce; --line:#cbd5e1; --card:#f8fafc; --ok:#15803d; --warn:#b45309; }
+* { box-sizing:border-box; }
+body { margin:0 auto; max-width:960px; padding:28px 32px; background:var(--bg); color:var(--ink); font-family:"Vazirmatn","IRANSansX","Segoe UI","Tahoma",sans-serif; line-height:1.65; }
+h1 { margin:0 0 6px; color:var(--accent); font-size:1.7rem; }
+h2 { margin:28px 0 8px; padding-bottom:4px; border-bottom:2px solid var(--accent); font-size:1.25rem; }
+h3 { margin:12px 0 4px; font-size:1.0rem; color:#0f172a; }
+.meta { color:var(--muted); font-size:0.86rem; margin-bottom:20px; }
+.lab { border:1px solid var(--line); border-radius:8px; background:var(--card); padding:16px 20px; margin:18px 0; page-break-inside:avoid; }
+.eq { font-family:Consolas,"Courier New",monospace; direction:ltr; unicode-bidi:embed; background:#eef2ff; padding:6px 10px; border-radius:5px; margin:6px 0; font-size:0.9rem; }
+table { width:100%; border-collapse:collapse; margin:10px 0; font-size:0.86rem; }
+th, td { border:1px solid var(--line); padding:6px 8px; text-align:left; }
+[dir="rtl"] th, [dir="rtl"] td { text-align:right; }
+th { background:#e2e8f0; }
+.num { font-family:Consolas,"Courier New",monospace; direction:ltr; unicode-bidi:embed; }
+.tag-ok { color:var(--ok); font-weight:700; }
+.tag-warn { color:var(--warn); font-weight:700; }
+ol, ul { margin:6px 0 6px 20px; }
+[dir="rtl"] ol, [dir="rtl"] ul { margin:6px 20px 6px 0; }
+@media print { body { padding:10px; } .lab { break-inside:avoid; } .no-print { display:none; } }
+</style>
+</head>
+<body>
+<h1>OK CFD (v1.0.0-rc1) — Offline University Lab Handbook</h1>
+<div class="meta">6 Solved Fluid Mechanics &amp; Heat Transfer Labs | 100% Offline (Zero External Links) | Print via Ctrl+P → Save as PDF | Internal Binary Version: 0.1.0 | License: MIT OR Apache-2.0</div>
+<p class="no-print"><strong>Tip:</strong> Open any companion <code>.okproj</code> file from the GUI (<strong>Labs</strong> button or <code>Ctrl+O</code>) to inspect the live mesh quality map, residual history, XY profiles, and rerun the simulation.</p>
+
+<section class="lab">
+<h2>Lab 01 — Laminar Channel Flow (Poiseuille 2D)</h2>
+<p><strong>File:</strong> <code>01_poiseuille_channel.okproj</code> | <strong>Objective:</strong> Verify parabolic velocity profile and developed Darcy friction factor between parallel plates.</p>
+<div class="eq">D_h = 2H = 0.2 m,  Re_Dh = ρ·U·D_h / μ = 20.00,  f = (ΔP/L)·D_h / (0.5·ρ·U²),  f_exact = 96 / Re_Dh</div>
+<p><strong>GUI Steps:</strong> Click <em>Labs → Lab 01</em> → inspect wireframe &amp; Mesh Quality Map in <em>2. Mesh</em> → press <code>Ctrl+R</code> → open <em>5. Results &amp; Report → XY Plots → u_y</em>.</p>
+<table>
+<tr><th>Mesh</th><th>iters</th><th>mass_imb</th><th>u_max / U</th><th>f_dev (sim)</th><th>96 / Re_Dh</th><th>Error</th><th>Status</th></tr>
+<tr><td class="num">50x20 (1000)</td><td class="num">103</td><td class="num">8.33e-16</td><td class="num">1.4926</td><td class="num">4.7761</td><td class="num">4.8000</td><td class="num">0.50%</td><td class="tag-ok">Verified</td></tr>
+</table>
+<h3>Analytical Report Questions</h3>
+<ol>
+<li>Why does <code>f_full</code> (inlet to outlet) differ slightly from <code>f_dev</code> measured over <code>x ∈ [0.5, 0.85] m</code>?</li>
+<li>How does doubling <code>H</code> while keeping <code>U</code> and <code>μ</code> fixed change <code>ΔP/L</code> for laminar Poiseuille flow?</li>
+<li>Compare <code>u_max/U</code> with the theoretical value <code>1.5</code>; what causes the small discretization difference on finite meshes?</li>
+</ol>
+</section>
+
+<section class="lab">
+<h2>Lab 02 — Circular Pipe (2D Axisymmetric Hagen-Poiseuille + Constant Heat Flux)</h2>
+<p><strong>File:</strong> <code>02_axisym_hagen_poiseuille.okproj</code> | <strong>Objective:</strong> Validate 1-radian cylindrical wedge FVM, centerline velocity ratio, Darcy friction factor, and fully developed Nusselt number.</p>
+<div class="eq">V_P = r̄·A_2d,  u_max / U_mean = 2.0,  f = 64 / Re_D,  Nu_D = h·D / k = 48 / 11 ≈ 4.3636 (constant q'')</div>
+<p><strong>GUI Steps:</strong> Load <em>Lab 02</em> → verify <em>Axisymmetric 2D</em> in <em>3. Physics &amp; BCs</em> and patch <code>axis</code> → press <code>Ctrl+R</code> → check <code>qoi_summary</code> and <code>T</code> contours.</p>
+<table>
+<tr><th>Mesh</th><th>iters</th><th>mass_imb</th><th>u_max / U</th><th>f_dev vs 64/Re_D</th><th>Nu_dev vs 48/11</th><th>Status</th></tr>
+<tr><td class="num">60x24 (1440)</td><td class="num">605</td><td class="num">3.19e-14</td><td class="num">1.9966</td><td class="num">3.1944 / 3.2000 (0.17%)</td><td class="num">4.3697 / 4.3636 (0.14%)</td><td class="tag-ok">Verified</td></tr>
+</table>
+<h3>Analytical Report Questions</h3>
+<ol>
+<li>Explain physically why a circular pipe has <code>u_max/U_mean = 2.0</code> while a 2D parallel channel has <code>1.5</code>.</li>
+<li>Why must the axisymmetric momentum equation include the implicit radial hoop term <code>+μ·V_P / r_P²</code>?</li>
+<li>Why does <code>Nu_D</code> remain constant in the thermally fully developed region under uniform wall heat flux <code>q''</code>?</li>
+</ol>
+</section>
+
+<section class="lab">
+<h2>Lab 03 — Natural Convection Cavity (De Vahl Davis, Pr = 0.71)</h2>
+<p><strong>File:</strong> <code>03_de_vahl_davis_cavity.okproj</code> | <strong>Objective:</strong> Measure average hot-wall Nusselt number across <code>Ra = 1e3..1e6</code> using Boussinesq buoyancy and boundary-layer stretching.</p>
+<div class="eq">Ra = g·β·ΔT·L³ / (ν·α),  Pr = ν / α = 0.71,  Nu_avg = q''_hot / (k·ΔT / L)</div>
+<p><strong>GUI Steps:</strong> Load <em>Lab 03</em> → adjust <code>Ra</code> in <em>3. Physics &amp; BCs</em> and enable <em>Wall β = 1.8</em> in <em>2. Mesh</em> for <code>Ra ≥ 1e5</code> → solve &amp; inspect <code>T</code> contour.</p>
+<table>
+<tr><th>Ra</th><th>Grid</th><th>β</th><th>iters</th><th>mass_imb</th><th>Nu_sim</th><th>Nu_ref (secondary)</th><th>Error</th></tr>
+<tr><td class="num">1e3</td><td class="num">32x32</td><td class="num">0.0</td><td class="num">478</td><td class="num">6.76e-11</td><td class="num">1.1190</td><td class="num">1.118</td><td class="num">0.09%</td></tr>
+<tr><td class="num">1e4</td><td class="num">32x32</td><td class="num">0.0</td><td class="num">285</td><td class="num">3.71e-10</td><td class="num">2.2644</td><td class="num">2.243</td><td class="num">0.95%</td></tr>
+<tr><td class="num">1e5</td><td class="num">64x64</td><td class="num">1.8</td><td class="num">1664</td><td class="num">2.19e-12</td><td class="num">4.5203</td><td class="num">4.519</td><td class="num">0.03%</td></tr>
+<tr><td class="num">1e6</td><td class="num">64x64</td><td class="num">1.8</td><td class="num">1310</td><td class="num">6.28e-12</td><td class="num">8.8275</td><td class="num">8.800</td><td class="num">0.31%</td></tr>
+
+</table>
+<p><em>Status:</em> <span class="tag-warn">Unproven (SECONDARY_BENCHMARK)</span> — secondary reference values from literature summary; tolerance never loosened.</p>
+<h3>Analytical Report Questions</h3>
+<ol>
+<li>Explain why heat transfer is dominated by conduction at <code>Ra = 1e3</code> (<code>Nu ≈ 1.12</code>) and thin thermal boundary layers at <code>Ra = 1e6</code>.</li>
+<li>Why does wall stretching (<code>β = 1.8</code>) dramatically improve <code>Nu_avg</code> accuracy at high <code>Ra</code> compared to uniform grids?</li>
+<li>Estimate the thermal boundary layer thickness scaling <code>δ_T / L ~ Ra^(-1/4)</code> from your plotted temperature field.</li>
+</ol>
+</section>
+
+<section class="lab">
+<h2>Lab 04 — Internal Pressure Drop (Diffuser, 90° Elbow, CD Nozzle)</h2>
+<p><strong>File:</strong> <code>04_internal_pressure_drop_elbow.okproj</code> | <strong>Objective:</strong> Evaluate total static pressure drop <code>ΔP</code> and total dimensionless loss coefficient <code>K_L,total</code> across curved/varying ducts without external Gmsh.</p>
+<div class="eq">ΔP = p_in_avg − p_out_avg,  K_L,total = ΔP / (0.5 · ρ · U_in²)  (ρ = 1.0 kg/m³, U_in = 1.0 m/s, μ = 0.01 Pa·s)</div>
+<p><strong>GUI Steps:</strong> Load <em>Lab 04</em> → open <em>Geometry Builder</em> to switch between Diffuser, 90° Elbow, and CD Nozzle → inspect <em>Non-Orth [deg]</em>, <em>Skewness</em> &amp; in-plane 2D <em>Aspect Ratio</em> heatmap in <em>2. Mesh</em> → solve.</p>
+<table>
+<tr><th>Geometry</th><th>Cells</th><th>max non_orth</th><th>iters</th><th>mass_imb</th><th>ΔP [Pa]</th><th>K_L,total</th></tr>
+<tr><td>Diffuser (0.20->0.35 m)</td><td class="num">512</td><td class="num">6.29°</td><td class="num">118</td><td class="num">9.02e-13</td><td class="num">1.3240</td><td class="num">2.6481</td></tr>
+<tr><td>90° Elbow (R_in=0.15, W=0.10 m)</td><td class="num">480</td><td class="num">1.45°</td><td class="num">61</td><td class="num">6.54e-13</td><td class="num">9.8960</td><td class="num">19.7921</td></tr>
+<tr><td>CD Nozzle (0.20->0.12->0.35 m)</td><td class="num">512</td><td class="num">17.02°</td><td class="num">141</td><td class="num">3.87e-12</td><td class="num">5.5618</td><td class="num">11.1236</td></tr>
+
+</table>
+<p><em>Important Educational Note on <code>K_L,total</code> vs Textbook Minor-Loss <code>K_L</code>:</em> At low laminar Reynolds number (<code>Re_Dh = ρ·U·2W / μ = 20.0</code>), <strong><code>K_L,total = 19.7921</code></strong> includes <strong>both</strong> straight-arm/wall laminar friction (<code>f · L_tot / D_h</code>) <strong>and</strong> curvature loss — do <strong>not</strong> confuse it with high-<code>Re</code> turbulent minor-loss tables (<code>~0.3–1.5</code>). Worked estimate for the 90° elbow: <code>D_h = 2W = 0.20 m</code>, <code>f = 96/Re_Dh = 4.80</code>, <code>L_tot = L_in + L_out + (π/2)·R_mid = 0.25 + 0.25 + 0.314 = 0.814 m</code> ⇒ pure friction share <code>f·L_tot/D_h = 4.80 × 0.814 / 0.20 ≈ 19.54</code>, leaving <code>~0.25</code> attributable to curvature/secondary flow.</p>
+<h3>Analytical Report Questions</h3>
+<ol>
+<li>Why is <code>max non_orth</code> higher in the converging-diverging nozzle than in the 90° elbow?</li>
+<li>How does Bernoulli static pressure recovery compete with viscous losses inside an expanding diffuser?</li>
+<li>What changes in <code>K_L,total</code> (and its friction share <code>f·L/D_h</code>) if you double inlet velocity <code>U_in</code> while keeping fluid viscosity constant?</li>
+</ol>
+</section>
+
+<section class="lab">
+<h2>Lab 05 — Turbulent Backward-Facing Step (BFS ER = 1.125, k-ω SST)</h2>
+<p><strong>File:</strong> <code>05_bfs_turbulent_er1125.okproj</code> | <strong>Objective:</strong> Compare reattachment length <code>x_r/H</code>, wall skin friction <code>C_f</code>, and pressure coefficient <code>C_p</code> against locked NASA TMR raw experimental files (Driver &amp; Seegmiller 1985, <code>x_r/H_exp = 6.2787</code>).</p>
+<div class="eq">ER = (H_in + H) / H_in = 1.125,  Re_H = ρ·U·H / μ = 36,000,  O2(Venkatakrishnan k=1.0) + 1/7-power-law inlet</div>
+<p><strong>GUI Steps:</strong> Load <em>Lab 05</em> (or run CLI <code>ok-cfd validate-tier2 --run-bfs</code> to compare directly against locked <code>cf.exp.dat</code> and <code>cp.expnew.dat</code> with explicit <code>tol_req</code> &amp; <code>tol_eff</code>).</p>
+<table>
+<tr><th>Grid</th><th>Cells</th><th>iters / conv</th><th>tol_eff</th><th>mass_imb</th><th>y+ range</th><th>xr/H (err vs 6.2787)</th><th>Cf L2_rel</th><th>Cp L2_rel</th><th>Verdict</th></tr>
+<tr><td class="num">N=24</td><td class="num">7488</td><td class="num">1109 / true</td><td class="num">1.0e-5</td><td class="num">5.14e-13</td><td class="num">[0.33, 56.66]</td><td class="num">6.0480 (3.67%)</td><td class="num">20.49%</td><td class="num">39.21%</td><td class="tag-warn">OutOfTolerance</td></tr>
+<tr><td class="num">N=36</td><td class="num">16848</td><td class="num">2003 / true</td><td class="num">1.0e-5</td><td class="num">9.80e-11</td><td class="num">[0.36, 31.76]</td><td class="num">6.3376 (0.94%)</td><td class="num">17.65%</td><td class="num">35.44%</td><td class="tag-warn">OutOfTolerance</td></tr>
+
+</table>
+<p><em>Honest Audit:</em> Even though <code>O2(Venkat)+DevIn</code> converges cleanly to <code>tol_eff = 1.0e-5</code> with <code>x_r/H</code> error under <code>4%</code> (<code>0.94%</code> at <code>N=36</code>), the strict <code>10%</code> tolerance also checks full <code>Cf</code> and <code>Cp</code> curves, so the verdict honestly stays <span class="tag-warn">OutOfTolerance</span>.</p>
+<h3>Analytical Report Questions</h3>
+<ol>
+<li>Why did replacing the uniform inlet with a <code>1/7</code>-power-law turbulent profile substantially reduce <code>x_r/H</code> error?</li>
+<li>Why does smooth Venkatakrishnan limiting converge to <code>1e-5</code> while non-differentiable Barth–Jespersen stalls?</li>
+<li>Why is matching <code>x_r/H</code> alone insufficient to declare a turbulence model experimentally <code>Validated</code>?</li>
+</ol>
+</section>
+
+<section class="lab">
+<h2>Lab 06 — Transient von Kármán Vortex Shedding (Channel+Block, Re = 100)</h2>
+<p><strong>File:</strong> <code>06_vortex_shedding_channel_block.okproj</code> | <strong>Objective:</strong> Capture self-sustained periodic vortex shedding via <code>PIMPLE/BDF2</code> and compute drag, lift amplitude, and Strouhal number.</p>
+<div class="eq">St = f · D / U_in,  C_d = F_x / (0.5·ρ·U²·D),  C_l = F_y / (0.5·ρ·U²·D)  (88×48 mesh, CentralDeferred(1.0), dt = 0.08 s, 1000 steps)</div>
+<p><strong>GUI Steps:</strong> Load <em>Lab 06</em> → notice transient controls now appear inside <em>4. Solve</em> → run or inspect saved <code>Cd(t)</code> / <code>Cl(t)</code> force series inside <em>XY Plots</em>.</p>
+<table>
+<tr><th>Cells</th><th>Steps (t_end)</th><th>max CFL</th><th>mass_imb</th><th>Cd_mean</th><th>Cl_amp</th><th>St</th><th>Cycles</th><th>decay_ratio</th><th>Status</th></tr>
+<tr><td class="num">4194</td><td class="num">1000 (80.0 s)</td><td class="num">0.970</td><td class="num">2.20e-6</td><td class="num">1.8230</td><td class="num">0.1985</td><td class="num">0.1613</td><td class="num">6</td><td class="num">1.020</td><td class="tag-warn">SecondaryLitRange</td></tr>
+</table>
+<p><em>Honest Note:</em> Self-sustained oscillation confirmed (<code>decay_ratio = 1.020 ≥ 0.85</code>). Unconfined square-cylinder literature ranges at <code>Re=100</code> are typically <code>St ≈ 0.14–0.16</code>; here blockage ratio <code>D/H = 12.5%</code> raises <code>St</code> slightly.</p>
+<h3>Analytical Report Questions</h3>
+<ol>
+<li>Explain how numerical upwind dissipation suppresses vortex shedding at low mesh resolution.</li>
+<li>How does channel blockage (<code>D/H = 12.5%</code>) affect the shedding frequency <code>f</code> and Strouhal number <code>St</code>?</li>
+<li>Why is <code>decay_ratio ≥ 0.85</code> needed to distinguish a true limit cycle from a damped transient kick?</li>
+</ol>
+</section>
+</body>
+</html>

@@ -137,9 +137,9 @@ enum Commands {
     Gui,
     /// Audit Tier 2 validation datasets (`validation/datasets/*.json`) and Tier 3 OpenFOAM availability.
     ValidateTier2 {
-        /// Path to the `validation/` directory.
-        #[arg(long, default_value = "validation")]
-        validation_dir: PathBuf,
+        /// Path to the `validation/` directory (defaults to `validation/` beside `ok-cfd.exe`, then cwd).
+        #[arg(long)]
+        validation_dir: Option<PathBuf>,
         /// Execute De Vahl Davis (`Ra=1e3..1e6`) comparison against `docs/VV_PLAN.md` secondary values.
         #[arg(long, default_value_t = false)]
         run_dvd: bool,
@@ -332,7 +332,7 @@ fn main() -> ExitCode {
             run_bfs,
             bfs_n,
         } => validation_cmd::run_validate_tier2(
-            validation_dir,
+            validation_dir.unwrap_or_else(validation_cmd::resolve_default_validation_dir),
             run_dvd,
             dvd_profile,
             dvd_stretched,
@@ -347,9 +347,9 @@ fn main() -> ExitCode {
             println!("license: {OK_LICENSE} (Clean-Room)");
             println!("schema_version: {SCHEMA_VERSION}");
             println!(
-                "phase: 13 / v0.9.6-beta (Parametric 2D Mesher, Single-Source XY Plots in GUI/HTML, BFS ER=1.125; builds on Phase 12 v0.9.5-beta, Phase 11 v1.0.0-rc1, Phase 10 v0.9.4-rc1, Phase 9 v0.9.3-rc1, Phase 8 v0.9.2, Phase 7 v0.9.1)"
+                "phase: 18 / v1.0.0-rc1 (Student Edition Release Gate: self-contained ZIP with examples/ & validation/, exe-relative path lookup, K_L,total clarification, 2D in-plane aspect_ratio fix, ci.yml sync, isolated release test; builds on Phase 17 v0.9.10-beta, Phase 16 v0.9.9-beta, Phase 15 v0.9.8-beta, Phase 14 v0.9.7-beta, Phase 13 v0.9.6-beta, Phase 12 v0.9.5-beta, Phase 11 v1.0.0-rc1, Phase 10 v0.9.4-rc1, Phase 9 v0.9.3-rc1, Phase 8 v0.9.2, Phase 7 v0.9.1)"
             );
-            println!("release_target: v0.9.6-beta (internal crate version 0.1.0 kept for frozen Phase 0 contract)");
+            println!("release_target: v1.0.0-rc1 (internal crate version 0.1.0 kept for frozen Phase 0 contract)");
             println!("modules:");
             println!("  ok-core   : implemented (schema, sha256, gci 2D/3D)");
             println!(
@@ -602,7 +602,7 @@ fn run_solve_case(
         );
         let report_data = HtmlReportData {
             lang: report_lang,
-            release_label: "v0.9.6-beta".to_owned(),
+            release_label: "v1.0.0-rc1".to_owned(),
             internal_version: OK_VERSION.to_owned(),
             title: format!("CFD Report: {}", spec.case_name),
             case_name: spec.case_name.clone(),

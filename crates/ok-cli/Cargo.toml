@@ -65,6 +65,26 @@ path = "../../tests/frozen/phase12_student_workbench.rs"
 name = "phase13_parametric_xy_bfs1125"
 path = "../../tests/frozen/phase13_parametric_xy_bfs1125.rs"
 
+[[test]]
+name = "phase14_transient_heat_gaps"
+path = "../../tests/frozen/phase14_transient_heat_gaps.rs"
+
+[[test]]
+name = "phase15_cad_ui_ux"
+path = "../../tests/frozen/phase15_cad_ui_ux.rs"
+
+[[test]]
+name = "phase16_axi_vortex_bfs"
+path = "../../tests/frozen/phase16_axi_vortex_bfs.rs"
+
+[[test]]
+name = "phase17_project_labs_polish"
+path = "../../tests/frozen/phase17_project_labs_polish.rs"
+
+[[test]]
+name = "phase18_release_gate"
+path = "../../tests/frozen/phase18_release_gate.rs"
+
 [features]
 default = ["gpu", "gui"]
 gpu = ["ok-linalg/gpu", "ok-solver/gpu", "ok-mcp/gpu"]

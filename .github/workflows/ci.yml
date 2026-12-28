@@ -15,10 +15,32 @@ jobs:
           components: rustfmt, clippy
       - name: Check formatting
         run: cargo fmt --all -- --check
+      - name: Clippy (-D warnings)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Verify bundled raw NASA TMR data & offline lab assets exist
+        shell: pwsh
+        run: |
+          $raw = @(Get-ChildItem validation/datasets/raw/*.dat)
+          if ($raw.Count -lt 8) { throw "Expected >= 8 raw .dat files, got $($raw.Count)" }
+          $labs = @(Get-ChildItem examples/lab_manual/*.okproj)
+          if ($labs.Count -ne 6) { throw "Expected 6 .okproj labs, got $($labs.Count)" }
+          foreach ($h in @("examples/lab_manual/lab_handbook_fa.html", "examples/lab_manual/lab_handbook_en.html")) {
+            if (-not (Test-Path $h)) { throw "Missing $h" }
+          }
+      - name: Core crate unit tests (ok-core, ok-mesh, ok-fvm, ok-io, ok-gui, ok-mcp)
+        run: cargo test -p ok-core -p ok-mesh -p ok-fvm -p ok-io -p ok-gui -p ok-mcp --lib
       - name: Lean CPU CLI Phase 0 contract
         run: cargo test -p ok-cli --no-default-features --test phase0_contract
-      - name: GUI unit tests
-        run: cargo test -p ok-gui --lib
-      # Note: `ok-gui` uses `ureq` with `native-tls` (Windows Schannel).
-      # Once TLS switches to pure-Rust `rustls` (or `libssl-dev` is installed in CI),
-      # add a matching `ubuntu-latest` job here for cross-platform checks.
+      - name: Release build (unified CPU+GPU+GUI+CLI+MCP binary)
+        run: cargo build --release -p ok-cli --features gui
+      - name: Phase 17 offline labs / okproj / quality map / Ollama mock contract
+        run: cargo test --release -p ok-cli --features gpu --test phase17_project_labs_polish -- --test-threads=1
+      - name: Stage self-contained student ZIP and run Phase 18 isolated release gate
+        shell: pwsh
+        run: |
+          .\scripts\deploy_current.ps1 -VersionDir "dist\v1.0.0-rc1" -ReleaseLabel "v1.0.0-rc1" -StageFromTarget -CreateZip
+          cargo test --release -p ok-cli --features gpu --test phase18_release_gate -- --test-threads=1
+      # Note for future `ubuntu-latest` cross-platform job:
+      # `ok-gui` currently uses `ureq` with `native-tls` (Windows Schannel).
+      # To enable `ubuntu-latest`, either install `libssl-dev pkg-config` (plus windowing dev libs
+      # `libxkbcommon-dev libwayland-dev libgtk-3-dev`) in the CI runner or switch `ureq` to pure-Rust `rustls`.

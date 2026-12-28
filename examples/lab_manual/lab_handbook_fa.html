@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8"/>
+<title>OK CFD v1.0.0-rc1 — کتابچه آفلاین ۶ آزمایشگاه حل‌شده</title>
+<style>
+:root { --bg:#ffffff; --ink:#1e293b; --muted:#475569; --accent:#0b63ce; --line:#cbd5e1; --card:#f8fafc; --ok:#15803d; --warn:#b45309; }
+* { box-sizing:border-box; }
+body { margin:0 auto; max-width:960px; padding:28px 32px; background:var(--bg); color:var(--ink); font-family:"Vazirmatn","IRANSansX","Segoe UI","Tahoma",sans-serif; line-height:1.65; }
+h1 { margin:0 0 6px; color:var(--accent); font-size:1.7rem; }
+h2 { margin:28px 0 8px; padding-bottom:4px; border-bottom:2px solid var(--accent); font-size:1.25rem; }
+h3 { margin:12px 0 4px; font-size:1.0rem; color:#0f172a; }
+.meta { color:var(--muted); font-size:0.86rem; margin-bottom:20px; }
+.lab { border:1px solid var(--line); border-radius:8px; background:var(--card); padding:16px 20px; margin:18px 0; page-break-inside:avoid; }
+.eq { font-family:Consolas,"Courier New",monospace; direction:ltr; unicode-bidi:embed; background:#eef2ff; padding:6px 10px; border-radius:5px; margin:6px 0; font-size:0.9rem; }
+table { width:100%; border-collapse:collapse; margin:10px 0; font-size:0.86rem; }
+th, td { border:1px solid var(--line); padding:6px 8px; text-align:left; }
+[dir="rtl"] th, [dir="rtl"] td { text-align:right; }
+th { background:#e2e8f0; }
+.num { font-family:Consolas,"Courier New",monospace; direction:ltr; unicode-bidi:embed; }
+.tag-ok { color:var(--ok); font-weight:700; }
+.tag-warn { color:var(--warn); font-weight:700; }
+ol, ul { margin:6px 0 6px 20px; }
+[dir="rtl"] ol, [dir="rtl"] ul { margin:6px 20px 6px 0; }
+@media print { body { padding:10px; } .lab { break-inside:avoid; } .no-print { display:none; } }
+</style>
+</head>
+<body>
+<h1>کتابچه آفلاین آزمایشگاه‌های OK CFD (نسخه v1.0.0-rc1)</h1>
+<div class="meta">۶ آزمایشگاه حل‌شده مکانیک سیالات و انتقال حرارت | ۱۰۰٪ آفلاین بدون هیچ لینک اینترنتی | چاپ مستقیم: Ctrl+P ← Save as PDF | نسخه داخلی باینری: 0.1.0 | مجوز: MIT OR Apache-2.0</div>
+<p class="no-print"><strong>راهنما:</strong> از دکمه <strong>آزمایشگاه‌ها</strong> یا کلید <code>Ctrl+O</code> در برنامه، هر فایل <code>.okproj</code> را مستقیماً باز کنید و نقشه کیفیت مش، تاریخچه باقیمانده‌ها و نمودارهای <code>XY</code> را ببینید.</p>
+
+<section class="lab">
+<h2>آزمایش ۰۱ — جریان آرام کانال (Poiseuille 2D)</h2>
+<p><strong>فایل پروژه:</strong> <code>01_poiseuille_channel.okproj</code> | <strong>هدف:</strong> راستی‌آزمایی پروفیل سهموی سرعت و ضریب اصطکاک دارسی توسعه‌یافته بین دو صفحه موازی.</p>
+<div class="eq">D_h = 2H = 0.2 m,  Re_Dh = ρ·U·D_h / μ = 20.00,  f = (ΔP/L)·D_h / (0.5·ρ·U²),  f_exact = 96 / Re_Dh</div>
+<p><strong>گام‌های اجرا در GUI:</strong> دکمه <em>آزمایشگاه‌ها ← آزمایش ۱</em> → بررسی نقشه کیفیت مش در تب <em>2. مش</em> → فشردن <code>Ctrl+R</code> → مشاهده نمودار <em>u_y</em> در تب <em>نمودارهای تحلیلی XY</em>.</p>
+<table>
+<tr><th>مش</th><th>تکرار</th><th>خطای جرم</th><th>u_max / U</th><th>f_dev (محاسباتی)</th><th>96 / Re_Dh</th><th>خطا</th><th>وضعیت</th></tr>
+<tr><td class="num">50x20 (1000)</td><td class="num">103</td><td class="num">8.33e-16</td><td class="num">1.4926</td><td class="num">4.7761</td><td class="num">4.8000</td><td class="num">0.50%</td><td class="tag-ok">Verified</td></tr>
+</table>
+<h3>۳ سؤال تحلیلی گزارش کار</h3>
+<ol>
+<li>چرا ضریب اصطکاک کل کانال (<code>f_full</code>) با مقدار ناحیه توسعه‌یافته (<code>f_dev</code> در بازه <code>0.5..0.85 m</code>) تفاوت اندکی دارد؟</li>
+<li>با دو برابر کردن ارتفاع کانال <code>H</code> در سرعت <code>U</code> و لزجت ثابت، افت فشار بر واحد طول <code>ΔP/L</code> چگونه تغییر می‌کند؟</li>
+<li>نسبت <code>u_max/U</code> محاسباتی را با مقدار نظری <code>1.5</code> مقایسه کنید و دلیل اختلاف جزئی روی مش محدود را توضیح دهید.</li>
+</ol>
+</section>
+
+<section class="lab">
+<h2>آزمایش ۰۲ — لوله دایره‌ای متقارن‌محوری (Hagen-Poiseuille + شار حرارتی ثابت)</h2>
+<p><strong>فایل پروژه:</strong> <code>02_axisym_hagen_poiseuille.okproj</code> | <strong>هدف:</strong> بررسی فرمولاسیون گوه یک‌رادیانی <code>2D Axisymmetric</code>، نسبت سرعت ماکزیمم به میانگین، ضریب اصطکاک دارسی و عدد ناسلت توسعه‌یافته.</p>
+<div class="eq">V_P = r̄·A_2d,  u_max / U_mean = 2.0,  f = 64 / Re_D,  Nu_D = h·D / k = 48 / 11 ≈ 4.3636 (constant q'')</div>
+<p><strong>گام‌های اجرا در GUI:</strong> بارگذاری <em>آزمایش ۲</em> → تأیید حالت <em>متقارن‌محوری (2D Axisymmetric)</em> و شرط مرزی <code>axis</code> → اجرا با <code>Ctrl+R</code> → مشاهده <code>qoi_summary</code> و کانتور <code>T</code>.</p>
+<table>
+<tr><th>مش</th><th>تکرار</th><th>خطای جرم</th><th>u_max / U</th><th>f_dev در برابر 64/Re_D</th><th>Nu_dev در برابر 48/11</th><th>وضعیت</th></tr>
+<tr><td class="num">60x24 (1440)</td><td class="num">605</td><td class="num">3.19e-14</td><td class="num">1.9966</td><td class="num">3.1944 / 3.2000 (0.17%)</td><td class="num">4.3697 / 4.3636 (0.14%)</td><td class="tag-ok">Verified</td></tr>
+</table>
+<h3>۳ سؤال تحلیلی گزارش کار</h3>
+<ol>
+<li>از نظر فیزیکی چرا در لوله دایره‌ای نسبت <code>u_max/U_mean = 2.0</code> است اما در کانال دوبعدی <code>1.5</code> می‌شود؟</li>
+<li>چرا در معادله مومنتوم شعاعی متقارن‌محوری وجود جمله ضمنی تنش حلقوی <code>+μ·V_P / r_P²</code> ضروری است؟</li>
+<li>چرا تحت شار حرارتی ثابت دیواره <code>q''</code> در ناحیه توسعه‌یافته حرارتی، عدد ناسلت <code>Nu_D</code> مقدار ثابتی می‌گیرد؟</li>
+</ol>
+</section>
+
+<section class="lab">
+<h2>آزمایش ۰۳ — جابه‌جایی طبیعی حفره (De Vahl Davis, Pr = 0.71)</h2>
+<p><strong>فایل پروژه:</strong> <code>03_de_vahl_davis_cavity.okproj</code> | <strong>هدف:</strong> محاسبه عدد ناسلت متوسط دیواره داغ در <code>Ra = 1e3..1e6</code> با تقریب بوزینسک و کشیدگی مش نزدیک دیواره.</p>
+<div class="eq">Ra = g·β·ΔT·L³ / (ν·α),  Pr = ν / α = 0.71,  Nu_avg = q''_hot / (k·ΔT / L)</div>
+<p><strong>گام‌های اجرا در GUI:</strong> بارگذاری <em>آزمایش ۳</em> → انتخاب <code>Ra</code> در تب <em>3. فیزیک و مرزها</em> و فعال کردن <em>کشیدگی دیواره β = 1.8</em> در تب <em>2. مش</em> برای <code>Ra ≥ 1e5</code>.</p>
+<table>
+<tr><th>Ra</th><th>مش</th><th>β</th><th>تکرار</th><th>خطای جرم</th><th>Nu محاسباتی</th><th>Nu مرجع ثانویه</th><th>خطا</th></tr>
+<tr><td class="num">1e3</td><td class="num">32x32</td><td class="num">0.0</td><td class="num">478</td><td class="num">6.76e-11</td><td class="num">1.1190</td><td class="num">1.118</td><td class="num">0.09%</td></tr>
+<tr><td class="num">1e4</td><td class="num">32x32</td><td class="num">0.0</td><td class="num">285</td><td class="num">3.71e-10</td><td class="num">2.2644</td><td class="num">2.243</td><td class="num">0.95%</td></tr>
+<tr><td class="num">1e5</td><td class="num">64x64</td><td class="num">1.8</td><td class="num">1664</td><td class="num">2.19e-12</td><td class="num">4.5203</td><td class="num">4.519</td><td class="num">0.03%</td></tr>
+<tr><td class="num">1e6</td><td class="num">64x64</td><td class="num">1.8</td><td class="num">1310</td><td class="num">6.28e-12</td><td class="num">8.8275</td><td class="num">8.800</td><td class="num">0.31%</td></tr>
+
+</table>
+<p><em>وضعیت:</em> <span class="tag-warn">Unproven (SECONDARY_BENCHMARK)</span> — مرجع ثانویه ادبیات؛ هیچ تلرانسی دستکاری نشده است.</p>
+<h3>۳ سؤال تحلیلی گزارش کار</h3>
+<ol>
+<li>چرا در <code>Ra = 1e3</code> انتقال حرارت تقریباً رسانشی است (<code>Nu ≈ 1.12</code>) اما در <code>Ra = 1e6</code> لایه مرزی نازک حرارتی تشکیل می‌شود؟</li>
+<li>چرا کشیدگی مش دیواره (<code>β = 1.8</code>) در اعداد رایلی بالا دقت محاسبه <code>Nu_avg</code> را به‌شدت افزایش می‌دهد؟</li>
+<li>مقیاس ضخامت لایه مرزی حرارتی <code>δ_T / L ~ Ra^(-1/4)</code> را از روی کانتور دما تخمین بزنید.</li>
+</ol>
+</section>
+
+<section class="lab">
+<h2>آزمایش ۰۴ — افت فشار داخلی (دیفیوزر، زانویی ۹۰ درجه، نازل CD)</h2>
+<p><strong>فایل پروژه:</strong> <code>04_internal_pressure_drop_elbow.okproj</code> | <strong>هدف:</strong> محاسبه افت فشار استاتیک <code>ΔP</code> و ضریب تلفات کل بدون‌بُعد <code>K_L,total</code> در هندسه‌های منحنی و متغیر بدون نیاز به Gmsh.</p>
+<div class="eq">ΔP = p_in_avg − p_out_avg,  K_L,total = ΔP / (0.5 · ρ · U_in²)  (ρ = 1.0 kg/m³, U_in = 1.0 m/s, μ = 0.01 Pa·s)</div>
+<p><strong>گام‌های اجرا در GUI:</strong> بارگذاری <em>آزمایش ۴</em> → جابه‌جایی بین دیفیوزر، زانویی ۹۰ درجه و نازل CD در <em>سازنده هندسه</em> → بررسی نقشه کیفیت مش <em>عدم تعامد</em>، <em>کجی سلول</em> و <em>نسبت منظر صفحه‌ای 2D</em>.</p>
+<table>
+<tr><th>هندسه</th><th>سلول‌ها</th><th>بیشینه عدم تعامد</th><th>تکرار</th><th>خطای جرم</th><th>ΔP [Pa]</th><th>K_L,total</th></tr>
+<tr><td>Diffuser (0.20->0.35 m)</td><td class="num">512</td><td class="num">6.29°</td><td class="num">118</td><td class="num">9.02e-13</td><td class="num">1.3240</td><td class="num">2.6481</td></tr>
+<tr><td>90° Elbow (R_in=0.15, W=0.10 m)</td><td class="num">480</td><td class="num">1.45°</td><td class="num">61</td><td class="num">6.54e-13</td><td class="num">9.8960</td><td class="num">19.7921</td></tr>
+<tr><td>CD Nozzle (0.20->0.12->0.35 m)</td><td class="num">512</td><td class="num">17.02°</td><td class="num">141</td><td class="num">3.87e-12</td><td class="num">5.5618</td><td class="num">11.1236</td></tr>
+
+</table>
+<p><em>توضیح مهم علمی درباره <code>K_L,total</code> در برابر <code>K_L</code> موضعی کتاب‌های درسی:</em> در عدد رینولدز آرام پایین (<code>Re_Dh = ρ·U·2W / μ = 20.0</code>)، مقدار <strong><code>K_L,total = 19.7921</code></strong> شامل <strong>هر دو</strong> سهم افت اصطکاک دیواره‌های بازوهای مستقیم/مسیر (<code>f · L_tot / D_h</code>) <strong>به‌علاوهٔ</strong> تلفات انحنا است و نباید با ضریب افت موضعی توربولانس کتاب‌های درسی (<code>~0.3–1.5</code>) اشتباه گرفته شود. مثال عددی زانویی ۹۰ درجه: <code>D_h = 2W = 0.20 m</code>، <code>f = 96/Re_Dh = 4.80</code>، <code>L_tot = 0.25 + 0.25 + (π/2)·0.20 = 0.814 m</code> ⇒ سهم اصطکاک کانال مستقیم <code>f·L_tot/D_h = 4.80 × 0.814 / 0.20 ≈ 19.54</code> و باقی‌مانده (<code>~0.25</code>) مربوط به انحنا و جریان ثانویه است.</p>
+<h3>۳ سؤال تحلیلی گزارش کار</h3>
+<ol>
+<li>چرا بیشینه زاویه عدم تعامد در نازل همگرا-واگرا نسبت به زانویی ۹۰ درجه بیشتر است؟</li>
+<li>در یک دیفیوزر واگرا رقابت میان بازیابی فشار برنولی و تلفات لزجی چگونه بر <code>ΔP</code> اثر می‌گذارد؟</li>
+<li>اگر سرعت ورودی <code>U_in</code> دو برابر شود و ویسکوزیته ثابت بماند، ضریب تلفات کل <code>K_L,total</code> و سهم <code>f·L/D_h</code> چه تغییری می‌کنند؟</li>
+</ol>
+</section>
+
+<section class="lab">
+<h2>آزمایش ۰۵ — جریان توربولانس پله پس‌رو (BFS ER = 1.125, k-ω SST)</h2>
+<p><strong>فایل پروژه:</strong> <code>05_bfs_turbulent_er1125.okproj</code> | <strong>هدف:</strong> مقایسه طول بازاتصال <code>x_r/H</code>، ضریب اصطکاک <code>C_f</code> و ضریب فشار <code>C_p</code> با فایل‌های خام آزمایش Driver &amp; Seegmiller 1985 (<code>x_r/H_exp = 6.2787</code>).</p>
+<div class="eq">ER = (H_in + H) / H_in = 1.125,  Re_H = ρ·U·H / μ = 36,000,  O2(Venkatakrishnan k=1.0) + 1/7-power-law inlet</div>
+<p><strong>گام‌های اجرا:</strong> بارگذاری <em>آزمایش ۵</em> یا اجرای <code>ok-cfd validate-tier2 --run-bfs</code> برای مقایسه مستقیم با <code>cf.exp.dat</code> و <code>cp.expnew.dat</code> با نمایش شفاف <code>tol_req</code> و <code>tol_eff</code>.</p>
+<table>
+<tr><th>شبکه</th><th>سلول‌ها</th><th>تکرار / همگرایی</th><th>tol_eff</th><th>خطای جرم</th><th>بازه y+</th><th>xr/H (خطا)</th><th>Cf L2_rel</th><th>Cp L2_rel</th><th>حکم</th></tr>
+<tr><td class="num">N=24</td><td class="num">7488</td><td class="num">1109 / true</td><td class="num">1.0e-5</td><td class="num">5.14e-13</td><td class="num">[0.33, 56.66]</td><td class="num">6.0480 (3.67%)</td><td class="num">20.49%</td><td class="num">39.21%</td><td class="tag-warn">OutOfTolerance</td></tr>
+<tr><td class="num">N=36</td><td class="num">16848</td><td class="num">2003 / true</td><td class="num">1.0e-5</td><td class="num">9.80e-11</td><td class="num">[0.36, 31.76]</td><td class="num">6.3376 (0.94%)</td><td class="num">17.65%</td><td class="num">35.44%</td><td class="tag-warn">OutOfTolerance</td></tr>
+
+</table>
+<p><em>ممیزی صادقانه:</em> اگرچه <code>O2(Venkat)+DevIn</code> با <code>tol_eff = 1.0e-5</code> همگرا می‌شود و خطای <code>x_r/H</code> به زیر <code>4%</code> (و روی <code>N=36</code> به <code>0.94%</code>) می‌رسد، چون معیار سخت‌گیرانه <code>10%</code> کل منحنی‌های <code>Cf</code> و <code>Cp</code> را بررسی می‌کند، برچسب صادقانه همچنان <span class="tag-warn">OutOfTolerance</span> است.</p>
+<h3>۳ سؤال تحلیلی گزارش کار</h3>
+<ol>
+<li>چرا جایگزینی پروفیل سرعت یکنواخت با پروفیل قانون توان <code>1/7</code> خطای <code>x_r/H</code> را به شکل چشمگیری کاهش داد؟</li>
+<li>چرا محدودکننده هموار Venkatakrishnan به همگرایی <code>1e-5</code> می‌رسد اما Barth–Jespersen متوقف می‌شود؟</li>
+<li>چرا مطابقت عدد اسکالر <code>x_r/H</code> به‌تنهایی برای صدور حکم <code>Validated</code> کافی نیست؟</li>
+</ol>
+</section>
+
+<section class="lab">
+<h2>آزمایش ۰۶ — گردابه‌ریزی گذرای فون کارمان (Channel+Block, Re = 100)</h2>
+<p><strong>فایل پروژه:</strong> <code>06_vortex_shedding_channel_block.okproj</code> | <strong>هدف:</strong> ثبت نوسان خودپایدار گردابه‌ها با حلگر <code>PIMPLE/BDF2</code> و محاسبه ضرایب درگ، لیفت و عدد استروهال.</p>
+<div class="eq">St = f · D / U_in,  C_d = F_x / (0.5·ρ·U²·D),  C_l = F_y / (0.5·ρ·U²·D)  (88×48 mesh, CentralDeferred(1.0), dt = 0.08 s, 1000 steps)</div>
+<p><strong>گام‌های اجرا در GUI:</strong> بارگذاری <em>آزمایش ۶</em> → نمایش کنترل‌های گذرا در تب <em>4. حل</em> → بررسی سری زمانی <code>Cd(t)</code> و <code>Cl(t)</code> در تب <em>نمودارهای تحلیلی XY</em>.</p>
+<table>
+<tr><th>سلول‌ها</th><th>گام‌ها (زمان پایان)</th><th>بیشینه CFL</th><th>خطای جرم</th><th>Cd_mean</th><th>Cl_amp</th><th>St</th><th>سیکل‌ها</th><th>decay_ratio</th><th>وضعیت</th></tr>
+<tr><td class="num">4194</td><td class="num">1000 (80.0 s)</td><td class="num">0.970</td><td class="num">2.20e-6</td><td class="num">1.8230</td><td class="num">0.1985</td><td class="num">0.1613</td><td class="num">6</td><td class="num">1.020</td><td class="tag-warn">SecondaryLitRange</td></tr>
+</table>
+<p><em>یادداشت صادقانه:</em> نوسان خودپایدار تأیید شده (<code>decay_ratio = 1.020 ≥ 0.85</code>). در ادبیات استوانه مربعی آزاد بازه استروهال <code>0.14–0.16</code> است؛ در این کانال نسبت انسداد <code>D/H = 12.5%</code> باعث افزایش جزئی <code>St</code> می‌شود.</p>
+<h3>۳ سؤال تحلیلی گزارش کار</h3>
+<ol>
+<li>چگونه استهلاک عددی طرح Upwind باعث میرایی گردابه‌ریزی روی مش درشت می‌شود؟</li>
+<li>نسبت انسداد کانال (<code>D/H = 12.5%</code>) چه اثری روی فرکانس ریزش گردابه و عدد استروهال دارد؟</li>
+<li>چرا برای تشخیص سیکل حدی واقعی از نوسان میرای تحریک اولیه شرط <code>decay_ratio ≥ 0.85</code> بررسی می‌شود؟</li>
+</ol>
+</section>
+</body>
+</html>

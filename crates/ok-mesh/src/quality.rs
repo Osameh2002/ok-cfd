@@ -49,10 +49,21 @@ pub struct MeshQualityReport {
     pub status: MeshQualityStatus,
 }
 
+/// Returns `true` for standard extruded-2D empty front/back planes whose unit thickness (`dz = 1 m`)
+/// must be excluded when computing physical in-plane 2D cell aspect ratios.
+fn is_empty_extrusion_patch(name: &str) -> bool {
+    matches!(
+        name.trim().to_ascii_lowercase().as_str(),
+        "front_and_back" | "front_back" | "front" | "back" | "empty"
+    )
+}
+
 /// Audit cell volumes, non-orthogonality, skewness, aspect ratio, and Gauss closure.
 ///
 /// Allocates only three per-cell scratch arrays for Gauss closure and two for aspect ratio;
-/// internal face sweeps perform zero heap allocations.
+/// internal face sweeps perform zero heap allocations. For extruded 2D meshes carrying an empty
+/// `front_and_back` patch, `max_aspect_ratio` measures physical in-plane `(x, y)` spans rather
+/// than the arbitrary unit extrusion depth `dz = 1.0 m`.
 #[must_use]
 pub fn inspect_quality(mesh: &Mesh) -> MeshQualityReport {
     let n_cells = mesh.n_cells;
@@ -182,29 +193,34 @@ pub fn inspect_quality(mesh: &Mesh) -> MeshQualityReport {
         }
     }
 
-    for f in mesh.n_internal_faces..mesh.n_faces() {
-        let p = mesh.owner[f];
-        let sf = [
-            mesh.face_areas_x[f],
-            mesh.face_areas_y[f],
-            mesh.face_areas_z[f],
-        ];
-        sum_sx[p] += sf[0];
-        sum_sy[p] += sf[1];
-        sum_sz[p] += sf[2];
+    for patch in &mesh.patches {
+        let skip_ar_span = is_empty_extrusion_patch(&patch.name);
+        for f in patch.start..patch.end {
+            let p = mesh.owner[f];
+            let sf = [
+                mesh.face_areas_x[f],
+                mesh.face_areas_y[f],
+                mesh.face_areas_z[f],
+            ];
+            sum_sx[p] += sf[0];
+            sum_sy[p] += sf[1];
+            sum_sz[p] += sf[2];
 
-        let inv_s = 1.0 / mesh.face_area_mag[f];
-        update_span(
-            p,
-            mesh.face_centers_x[f],
-            mesh.face_centers_y[f],
-            mesh.face_centers_z[f],
-            sf[0] * inv_s,
-            sf[1] * inv_s,
-            sf[2] * inv_s,
-            &mut min_span,
-            &mut max_span,
-        );
+            if !skip_ar_span && mesh.face_area_mag[f] > 1e-30 {
+                let inv_s = 1.0 / mesh.face_area_mag[f];
+                update_span(
+                    p,
+                    mesh.face_centers_x[f],
+                    mesh.face_centers_y[f],
+                    mesh.face_centers_z[f],
+                    sf[0] * inv_s,
+                    sf[1] * inv_s,
+                    sf[2] * inv_s,
+                    &mut min_span,
+                    &mut max_span,
+                );
+            }
+        }
     }
 
     let mut max_closure = 0.0_f64;
@@ -249,5 +265,240 @@ pub fn inspect_quality(mesh: &Mesh) -> MeshQualityReport {
         max_gauss_closure_error: max_closure,
         min_s_dot_d,
         status,
+    }
+}
+
+/// Non-orthogonality warning threshold (degrees) for the CAD quality heatmap and Model Tree.
+pub const MESH_NON_ORTH_WARN_DEG: f64 = 45.0;
+/// Skewness warning threshold for the CAD quality heatmap and Model Tree.
+pub const MESH_SKEW_WARN: f64 = 0.7;
+/// Aspect-ratio warning threshold for poor cell counting in the quality heatmap.
+pub const MESH_AR_WARN: f64 = 20.0;
+
+/// Per-cell mesh quality distributions and summary statistics for CAD heatmap visualization.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CellQualityMap {
+    /// Worst internal face non-orthogonality angle (`deg`) touching each cell.
+    pub non_orth_deg: Vec<f64>,
+    /// Worst internal face skewness (`0..`) touching each cell.
+    pub skewness: Vec<f64>,
+    /// Cell aspect ratio (`max_span / min_span`, `>= 1.0`).
+    pub aspect_ratio: Vec<f64>,
+    /// Maximum / mean non-orthogonality (`deg`) and count of cells `> 45°`.
+    pub max_non_orth_deg: f64,
+    pub mean_non_orth_deg: f64,
+    pub poor_non_orth_count: usize,
+    /// Maximum / mean skewness and count of cells `> 0.7`.
+    pub max_skewness: f64,
+    pub mean_skewness: f64,
+    pub poor_skew_count: usize,
+    /// Maximum / mean aspect ratio and count of cells `> 20`.
+    pub max_aspect_ratio: f64,
+    pub mean_aspect_ratio: f64,
+    pub poor_ar_count: usize,
+}
+
+/// Compute finite per-cell `non_orth_deg`, `skewness`, and `aspect_ratio` fields in `f64`.
+///
+/// Guarantees zero `NaN`/`Inf` values even on degenerate zero-area axis or empty wedge faces.
+#[must_use]
+pub fn compute_cell_quality_map(mesh: &Mesh) -> CellQualityMap {
+    let n_cells = mesh.n_cells;
+    let mut non_orth = vec![0.0_f64; n_cells];
+    let mut skew = vec![0.0_f64; n_cells];
+    let mut min_span = vec![f64::INFINITY; n_cells];
+    let mut max_span = vec![0.0_f64; n_cells];
+
+    let update_span = |cell: usize,
+                       fx: f64,
+                       fy: f64,
+                       fz: f64,
+                       nx: f64,
+                       ny: f64,
+                       nz: f64,
+                       min_s: &mut [f64],
+                       max_s: &mut [f64]| {
+        let d = ((fx - mesh.cell_centers_x[cell]) * nx
+            + (fy - mesh.cell_centers_y[cell]) * ny
+            + (fz - mesh.cell_centers_z[cell]) * nz)
+            .abs();
+        if d.is_finite() && d > 1e-30 {
+            if d < min_s[cell] {
+                min_s[cell] = d;
+            }
+            if d > max_s[cell] {
+                max_s[cell] = d;
+            }
+        }
+    };
+
+    for f in 0..mesh.n_internal_faces {
+        let p = mesh.owner[f];
+        let n = mesh.neighbor[f];
+        let s_mag = mesh.face_area_mag[f];
+        if !s_mag.is_finite() || s_mag <= 1e-30 {
+            continue;
+        }
+        let sf = [
+            mesh.face_areas_x[f],
+            mesh.face_areas_y[f],
+            mesh.face_areas_z[f],
+        ];
+        let d = [mesh.d_pn_x[f], mesh.d_pn_y[f], mesh.d_pn_z[f]];
+        let d_mag = norm(d);
+        let inv_s = 1.0 / s_mag;
+        let nf = [sf[0] * inv_s, sf[1] * inv_s, sf[2] * inv_s];
+        let fx = mesh.face_centers_x[f];
+        let fy = mesh.face_centers_y[f];
+        let fz = mesh.face_centers_z[f];
+
+        update_span(
+            p,
+            fx,
+            fy,
+            fz,
+            nf[0],
+            nf[1],
+            nf[2],
+            &mut min_span,
+            &mut max_span,
+        );
+        update_span(
+            n,
+            fx,
+            fy,
+            fz,
+            nf[0],
+            nf[1],
+            nf[2],
+            &mut min_span,
+            &mut max_span,
+        );
+
+        if d_mag.is_finite() && d_mag > 1e-30 {
+            let s_dot_d = dot(sf, d);
+            let cos_theta = (s_dot_d / (s_mag * d_mag)).clamp(-1.0, 1.0);
+            let angle_deg = cos_theta.acos().to_degrees();
+            if angle_deg.is_finite() {
+                if angle_deg > non_orth[p] {
+                    non_orth[p] = angle_deg;
+                }
+                if angle_deg > non_orth[n] {
+                    non_orth[n] = angle_deg;
+                }
+            }
+            let den = dot(d, nf);
+            if den.abs() > 1e-30 {
+                let cf_minus_cp = [
+                    fx - mesh.cell_centers_x[p],
+                    fy - mesh.cell_centers_y[p],
+                    fz - mesh.cell_centers_z[p],
+                ];
+                let t = dot(cf_minus_cp, nf) / den;
+                let ix = mesh.cell_centers_x[p] + t * d[0];
+                let iy = mesh.cell_centers_y[p] + t * d[1];
+                let iz = mesh.cell_centers_z[p] + t * d[2];
+                let sk = norm([fx - ix, fy - iy, fz - iz]) / d_mag;
+                if sk.is_finite() {
+                    if sk > skew[p] {
+                        skew[p] = sk;
+                    }
+                    if sk > skew[n] {
+                        skew[n] = sk;
+                    }
+                }
+            }
+        }
+    }
+
+    for patch in &mesh.patches {
+        if is_empty_extrusion_patch(&patch.name) {
+            continue;
+        }
+        for f in patch.start..patch.end {
+            let s_mag = mesh.face_area_mag[f];
+            if !s_mag.is_finite() || s_mag <= 1e-30 {
+                continue;
+            }
+            let inv_s = 1.0 / s_mag;
+            update_span(
+                mesh.owner[f],
+                mesh.face_centers_x[f],
+                mesh.face_centers_y[f],
+                mesh.face_centers_z[f],
+                mesh.face_areas_x[f] * inv_s,
+                mesh.face_areas_y[f] * inv_s,
+                mesh.face_areas_z[f] * inv_s,
+                &mut min_span,
+                &mut max_span,
+            );
+        }
+    }
+
+    let mut ar = vec![1.0_f64; n_cells];
+    let (mut max_no, mut sum_no, mut poor_no) = (0.0_f64, 0.0_f64, 0_usize);
+    let (mut max_sk, mut sum_sk, mut poor_sk) = (0.0_f64, 0.0_f64, 0_usize);
+    let (mut max_ar, mut sum_ar, mut poor_ar) = (1.0_f64, 0.0_f64, 0_usize);
+
+    for c in 0..n_cells {
+        let val_ar = if min_span[c] > 0.0 && min_span[c].is_finite() {
+            let r = max_span[c] / min_span[c];
+            if r.is_finite() && r >= 1.0 {
+                r
+            } else {
+                1.0
+            }
+        } else {
+            1.0
+        };
+        ar[c] = val_ar;
+
+        let no = non_orth[c];
+        let sk = skew[c];
+        if no > max_no {
+            max_no = no;
+        }
+        sum_no += no;
+        if no > MESH_NON_ORTH_WARN_DEG {
+            poor_no += 1;
+        }
+        if sk > max_sk {
+            max_sk = sk;
+        }
+        sum_sk += sk;
+        if sk > MESH_SKEW_WARN {
+            poor_sk += 1;
+        }
+        if val_ar > max_ar {
+            max_ar = val_ar;
+        }
+        sum_ar += val_ar;
+        if val_ar > MESH_AR_WARN {
+            poor_ar += 1;
+        }
+    }
+
+    let inv_n = if n_cells > 0 {
+        1.0 / n_cells as f64
+    } else {
+        0.0
+    };
+    if n_cells == 0 {
+        max_ar = 0.0;
+    }
+
+    CellQualityMap {
+        non_orth_deg: non_orth,
+        skewness: skew,
+        aspect_ratio: ar,
+        max_non_orth_deg: max_no,
+        mean_non_orth_deg: sum_no * inv_n,
+        poor_non_orth_count: poor_no,
+        max_skewness: max_sk,
+        mean_skewness: sum_sk * inv_n,
+        poor_skew_count: poor_sk,
+        max_aspect_ratio: max_ar,
+        mean_aspect_ratio: sum_ar * inv_n,
+        poor_ar_count: poor_ar,
     }
 }

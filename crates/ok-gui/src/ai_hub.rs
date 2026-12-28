@@ -801,6 +801,107 @@ pub fn spawn_approved_tool(
     });
 }
 
+/// Non-blocking result returned by probing a local Ollama server (`GET /api/tags`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OllamaCheckResult {
+    pub online: bool,
+    pub endpoint: String,
+    pub models: Vec<String>,
+    pub message_en: String,
+    pub message_fa: String,
+}
+
+/// Derive the Ollama `/api/tags` URL from a base URL (strips trailing `/v1` if present).
+#[must_use]
+pub fn ollama_tags_url(base_url: &str) -> String {
+    let trimmed = base_url.trim().trim_end_matches('/');
+    let root = if trimmed.is_empty() {
+        "http://127.0.0.1:11434"
+    } else if let Some(stripped) = trimmed.strip_suffix("/v1") {
+        stripped
+    } else {
+        trimmed
+    };
+    format!("{root}/api/tags")
+}
+
+/// Probe a local Ollama endpoint (`GET <root>/api/tags`) with a short timeout (`2s` default).
+/// Sends **no** API key / `Authorization` header and never panics when Ollama is offline.
+#[must_use]
+pub fn check_local_ollama(base_url: &str, timeout: Duration) -> OllamaCheckResult {
+    let endpoint = ollama_tags_url(base_url);
+    let safe_timeout = timeout
+        .min(Duration::from_secs(5))
+        .max(Duration::from_millis(200));
+    let agent = ureq::AgentBuilder::new()
+        .timeout_connect(safe_timeout)
+        .timeout_read(safe_timeout)
+        .timeout_write(safe_timeout)
+        .timeout(safe_timeout)
+        .build();
+    match agent.get(&endpoint).call() {
+        Ok(resp) => match resp.into_json::<Value>() {
+            Ok(v) => {
+                let mut models = Vec::new();
+                if let Some(arr) = v.get("models").and_then(Value::as_array) {
+                    for item in arr {
+                        if let Some(name) = item
+                            .get("name")
+                            .or_else(|| item.get("model"))
+                            .and_then(Value::as_str)
+                        {
+                            if !name.trim().is_empty() {
+                                models.push(name.trim().to_owned());
+                            }
+                        }
+                    }
+                }
+                let count = models.len();
+                let preview = if models.is_empty() {
+                    "none pulled".to_owned()
+                } else {
+                    models.join(", ")
+                };
+                OllamaCheckResult {
+                    online: true,
+                    endpoint,
+                    models,
+                    message_en: format!("Ollama online — {count} local model(s): {preview}"),
+                    message_fa: format!("Ollama فعال است — {count} مدل محلی: {preview}"),
+                }
+            }
+            Err(e) => OllamaCheckResult {
+                online: false,
+                endpoint,
+                models: Vec::new(),
+                message_en: format!("Ollama responded with invalid JSON: {e}"),
+                message_fa: "پاسخ Ollama نامعتبر است (JSON خراب)".to_owned(),
+            },
+        },
+        Err(_) => OllamaCheckResult {
+            online: false,
+            endpoint,
+            models: Vec::new(),
+            message_en: "Offline / Local Ollama unavailable (start with `ollama serve`)."
+                .to_owned(),
+            message_fa: "آفلاین / Ollama محلی در دسترس نیست.".to_owned(),
+        },
+    }
+}
+
+/// Convenience wrapper probing local Ollama with a strict `2s` timeout (used by GUI & tests).
+#[must_use]
+pub fn check_local_ollama_offline(base_url: &str) -> OllamaCheckResult {
+    check_local_ollama(base_url, Duration::from_secs(2))
+}
+
+/// Spawn a non-blocking background thread to check local Ollama without freezing the UI.
+pub fn spawn_ollama_check(base_url: String, tx: Sender<OllamaCheckResult>) {
+    std::thread::spawn(move || {
+        let _ = tx.send(check_local_ollama_offline(&base_url));
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::{default_workspace_root, is_broad_workspace_root};

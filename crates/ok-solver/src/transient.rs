@@ -11,7 +11,17 @@ use ok_fvm::{
 use ok_linalg::{LduMatrix, LinearSolverWorkspace, Preconditioner, SolveParams};
 use ok_mesh::Mesh;
 
-use crate::{compute_mass_imbalance, FlowSolution};
+use crate::{compute_axisym_pressure_gradient, compute_mass_imbalance, FlowSolution};
+
+/// Optional controlled asymmetric startup perturbation to break mirror symmetry cleanly
+/// in transient vortex-shedding simulations (`t <= duration_s`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TransientKickConfig {
+    /// Transverse velocity perturbation magnitude `v_kick` (`m/s`).
+    pub v_amplitude: f64,
+    /// Active duration of the initial pulse (`s`).
+    pub duration_s: f64,
+}
 
 /// Temporal discretization scheme for transient equations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -99,7 +109,7 @@ impl PisoSolver {
         piso_cfg.n_outer_correctors = 1;
         piso_cfg.urf_u = 1.0;
         piso_cfg.urf_p = 1.0;
-        run_transient(mesh, bcs, &piso_cfg, initial, on_step)
+        run_transient(mesh, bcs, &piso_cfg, initial, None, on_step)
     }
 }
 
@@ -115,7 +125,23 @@ impl PimpleSolver {
     where
         F: FnMut(usize, f64, &FlowSolution) -> Result<(), CoreError>,
     {
-        run_transient(mesh, bcs, cfg, initial, on_step)
+        run_transient(mesh, bcs, cfg, initial, None, on_step)
+    }
+
+    /// Advance `initial` fields forward using PIMPLE with an optional controlled asymmetric
+    /// startup perturbation (`TransientKickConfig`) applied strictly during `t <= duration_s`.
+    pub fn solve_with_kick<F>(
+        mesh: &Mesh,
+        bcs: &BoundarySet,
+        cfg: &TransientConfig,
+        initial: FlowSolution,
+        kick: Option<TransientKickConfig>,
+        on_step: F,
+    ) -> Result<(FlowSolution, TransientReport), CoreError>
+    where
+        F: FnMut(usize, f64, &FlowSolution) -> Result<(), CoreError>,
+    {
+        run_transient(mesh, bcs, cfg, initial, kick, on_step)
     }
 }
 
@@ -125,6 +151,7 @@ fn run_transient<F>(
     bcs: &BoundarySet,
     cfg: &TransientConfig,
     mut sol: FlowSolution,
+    kick: Option<TransientKickConfig>,
     mut on_step: F,
 ) -> Result<(FlowSolution, TransientReport), CoreError>
 where
@@ -175,7 +202,7 @@ where
             }
             ok_fvm::ThermalBc::Adiabatic => t_bcs.push(ScalarBoundaryCondition::ZeroGradient),
             ok_fvm::ThermalBc::FixedHeatFlux(q) => {
-                t_bcs.push(ScalarBoundaryCondition::FixedInwardFlux(q));
+                t_bcs.push(ScalarBoundaryCondition::FixedInwardFlux(q / cfg.cp));
             }
         }
     }
@@ -237,17 +264,30 @@ where
     let mut final_res = 0.0_f64;
 
     // Initialize face mass fluxes consistently via Rhie–Chow from initial condition.
-    wls_p.compute(
-        mesh,
-        &sol.pressure.values,
-        |pid| match bcs.pressure.get(pid).copied() {
-            Some(PressureBc::FixedValue(v)) => Some(v),
-            _ => None,
-        },
-        &mut grad_p_x,
-        &mut grad_p_y,
-        &mut grad_p_z,
-    );
+    if let Some(axi) = &mesh.axisym {
+        compute_axisym_pressure_gradient(
+            mesh,
+            axi,
+            &sol.pressure.values,
+            &bcs.pressure,
+            false,
+            &mut grad_p_x,
+            &mut grad_p_y,
+            &mut grad_p_z,
+        );
+    } else {
+        wls_p.compute(
+            mesh,
+            &sol.pressure.values,
+            |pid| match bcs.pressure.get(pid).copied() {
+                Some(PressureBc::FixedValue(v)) => Some(v),
+                _ => None,
+            },
+            &mut grad_p_x,
+            &mut grad_p_y,
+            &mut grad_p_z,
+        );
+    }
     d_cell.fill(cfg.dt / cfg.rho);
     compute_rhie_chow_flux(
         mesh,
@@ -282,6 +322,33 @@ where
         let use_bdf2 = cfg.time_scheme == TimeScheme::Bdf2 && step >= 2;
         let diag_time_factor = if use_bdf2 { 1.5 } else { 1.0 };
 
+        // Optional temporary transverse pulse (zero after duration_s) to break exact symmetry.
+        let active_kick_v = kick.and_then(|k| {
+            if k.duration_s > 0.0 && time <= k.duration_s {
+                let phase = std::f64::consts::PI * (time / k.duration_s);
+                Some(k.v_amplitude * phase.sin())
+            } else {
+                None
+            }
+        });
+        let mut step_v_bcs;
+        let mut step_vel_bcs;
+        let (v_bcs_ref, vel_bcs_ref) = if let Some(vk) = active_kick_v {
+            step_v_bcs = v_bcs.clone();
+            step_vel_bcs = bcs.velocity.clone();
+            for (pid, patch) in mesh.patches.iter().enumerate() {
+                if patch.name == "inlet" {
+                    if let Some(VelocityBc::Fixed([ux, _, uz])) = step_vel_bcs.get(pid).copied() {
+                        step_vel_bcs[pid] = VelocityBc::Fixed([ux, vk, uz]);
+                        step_v_bcs[pid] = ScalarBoundaryCondition::FixedValue(vk);
+                    }
+                }
+            }
+            (step_v_bcs.as_slice(), step_vel_bcs.as_slice())
+        } else {
+            (v_bcs.as_slice(), bcs.velocity.as_slice())
+        };
+
         let n_outer = cfg.n_outer_correctors.max(1);
         let n_piso = cfg.n_piso_correctors.max(1);
 
@@ -290,17 +357,30 @@ where
             let urf_u = if apply_urf { cfg.urf_u } else { 1.0 };
             let urf_p = if n_outer > 1 { cfg.urf_p } else { 1.0 };
 
-            wls_p.compute(
-                mesh,
-                &sol.pressure.values,
-                |pid| match bcs.pressure.get(pid).copied() {
-                    Some(PressureBc::FixedValue(v)) => Some(v),
-                    _ => None,
-                },
-                &mut grad_p_x,
-                &mut grad_p_y,
-                &mut grad_p_z,
-            );
+            if let Some(axi) = &mesh.axisym {
+                compute_axisym_pressure_gradient(
+                    mesh,
+                    axi,
+                    &sol.pressure.values,
+                    &bcs.pressure,
+                    false,
+                    &mut grad_p_x,
+                    &mut grad_p_y,
+                    &mut grad_p_z,
+                );
+            } else {
+                wls_p.compute(
+                    mesh,
+                    &sol.pressure.values,
+                    |pid| match bcs.pressure.get(pid).copied() {
+                        Some(PressureBc::FixedValue(v)) => Some(v),
+                        _ => None,
+                    },
+                    &mut grad_p_x,
+                    &mut grad_p_y,
+                    &mut grad_p_z,
+                );
+            }
 
             u_prev.copy_from_slice(&sol.velocity.x);
             v_prev.copy_from_slice(&sol.velocity.y);
@@ -369,14 +449,14 @@ where
                 wls_v.compute(
                     mesh,
                     &v_prev,
-                    |pid| fixed_val(&v_bcs, pid),
+                    |pid| fixed_val(v_bcs_ref, pid),
                     &mut grad_fx,
                     &mut grad_fy,
                     &mut grad_fz,
                 );
                 if let Some(lim) = limiter {
                     lim_ws.compute(mesh, lim, &v_prev, &grad_fx, &grad_fy, &grad_fz, |pid| {
-                        fixed_val(&v_bcs, pid)
+                        fixed_val(v_bcs_ref, pid)
                     });
                 }
             }
@@ -395,10 +475,16 @@ where
                 &grad_fy,
                 &grad_fz,
                 psi_opt,
-                &v_bcs,
+                v_bcs_ref,
                 Some(&src_buf),
                 &mut u_mat,
             );
+            if let Some(axi) = &mesh.axisym {
+                for c in 0..nc {
+                    let r_p = axi.cell_r[c].max(1e-12);
+                    u_mat.diag[c] += cfg.mu * mesh.cell_volumes[c] / (r_p * r_p);
+                }
+            }
             add_time_term(
                 mesh,
                 cfg.rho,
@@ -477,17 +563,30 @@ where
 
             // --- Inner PISO pressure-correction loop ---
             for _corr in 0..n_piso {
-                wls_p.compute(
-                    mesh,
-                    &sol.pressure.values,
-                    |pid| match bcs.pressure.get(pid).copied() {
-                        Some(PressureBc::FixedValue(v)) => Some(v),
-                        _ => None,
-                    },
-                    &mut grad_p_x,
-                    &mut grad_p_y,
-                    &mut grad_p_z,
-                );
+                if let Some(axi) = &mesh.axisym {
+                    compute_axisym_pressure_gradient(
+                        mesh,
+                        axi,
+                        &sol.pressure.values,
+                        &bcs.pressure,
+                        false,
+                        &mut grad_p_x,
+                        &mut grad_p_y,
+                        &mut grad_p_z,
+                    );
+                } else {
+                    wls_p.compute(
+                        mesh,
+                        &sol.pressure.values,
+                        |pid| match bcs.pressure.get(pid).copied() {
+                            Some(PressureBc::FixedValue(v)) => Some(v),
+                            _ => None,
+                        },
+                        &mut grad_p_x,
+                        &mut grad_p_y,
+                        &mut grad_p_z,
+                    );
+                }
                 compute_rhie_chow_flux(
                     mesh,
                     &metrics,
@@ -498,7 +597,7 @@ where
                     &grad_p_y,
                     &grad_p_z,
                     &d_cell,
-                    &bcs.velocity,
+                    vel_bcs_ref,
                     &mut sol.mass_flux,
                 );
                 assemble_pressure_correction(
@@ -573,17 +672,30 @@ where
                     &bcs.pressure,
                     &mut sol.mass_flux,
                 );
-                wls_p.compute(
-                    mesh,
-                    &p_prime,
-                    |pid| match bcs.pressure.get(pid).copied() {
-                        Some(PressureBc::FixedValue(_)) => Some(0.0),
-                        _ => None,
-                    },
-                    &mut grad_pp_x,
-                    &mut grad_pp_y,
-                    &mut grad_pp_z,
-                );
+                if let Some(axi) = &mesh.axisym {
+                    compute_axisym_pressure_gradient(
+                        mesh,
+                        axi,
+                        &p_prime,
+                        &bcs.pressure,
+                        true,
+                        &mut grad_pp_x,
+                        &mut grad_pp_y,
+                        &mut grad_pp_z,
+                    );
+                } else {
+                    wls_p.compute(
+                        mesh,
+                        &p_prime,
+                        |pid| match bcs.pressure.get(pid).copied() {
+                            Some(PressureBc::FixedValue(_)) => Some(0.0),
+                            _ => None,
+                        },
+                        &mut grad_pp_x,
+                        &mut grad_pp_y,
+                        &mut grad_pp_z,
+                    );
+                }
                 for c in 0..nc {
                     sol.velocity.x[c] -= d_cell[c] * grad_pp_x[c];
                     sol.velocity.y[c] -= d_cell[c] * grad_pp_y[c];
@@ -815,6 +927,27 @@ pub(crate) fn build_component_bcs(
                 wb.push(ScalarBoundaryCondition::ZeroGradient);
             }
             VelocityBc::Symmetry => {
+                if let Some(axi) = &mesh.axisym {
+                    if axi.is_axis_patch[pid] {
+                        // Axis of symmetry at r = 0: u_r = 0, du_x/dr = 0, dw/dr = 0.
+                        dx.push(false);
+                        dy.push(true);
+                        dz.push(false);
+                        ub.push(ScalarBoundaryCondition::ZeroGradient);
+                        vb.push(ScalarBoundaryCondition::FixedValue(0.0));
+                        wb.push(ScalarBoundaryCondition::ZeroGradient);
+                        continue;
+                    }
+                    if axi.is_empty_patch[pid] {
+                        dx.push(false);
+                        dy.push(false);
+                        dz.push(false);
+                        ub.push(ScalarBoundaryCondition::ZeroGradient);
+                        vb.push(ScalarBoundaryCondition::ZeroGradient);
+                        wb.push(ScalarBoundaryCondition::ZeroGradient);
+                        continue;
+                    }
+                }
                 if patch.start < patch.end {
                     let f = patch.start;
                     let mag = mesh.face_area_mag[f].max(1e-30);

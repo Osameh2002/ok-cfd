@@ -4,6 +4,7 @@
 //! All coordinates, vectors, volumes, areas, and metrics use `f64` in contiguous SoA layout
 //! with Owner–Neighbor LDU internal face indexing (`owner[f] < neighbor[f]`, sorted).
 
+pub mod axisymmetric;
 pub mod csr;
 pub mod geometry;
 pub mod gmsh;
@@ -12,6 +13,10 @@ pub mod quality;
 pub mod structured;
 pub mod wall_distance;
 
+pub use axisymmetric::{
+    generate_nozzle_axisymmetric_2d, generate_pipe_axisymmetric_2d, is_axis_patch_name,
+    is_empty_2d_plane, to_axisymmetric_1rad, AxisymMeta, CoordinateSystem,
+};
 pub use csr::CsrPattern;
 pub use gmsh::parse_gmsh_v41;
 pub use parametric::{
@@ -19,7 +24,10 @@ pub use parametric::{
     generate_parametric_bfs_2d, ChannelBlockParams, Elbow90Params, NozzleDiffuserParams,
     ParametricBfsParams,
 };
-pub use quality::{inspect_quality, MeshQualityReport, MeshQualityStatus};
+pub use quality::{
+    compute_cell_quality_map, inspect_quality, CellQualityMap, MeshQualityReport,
+    MeshQualityStatus, MESH_AR_WARN, MESH_NON_ORTH_WARN_DEG, MESH_SKEW_WARN,
+};
 pub use structured::{
     generate_bfs_2d, generate_box_3d, generate_rect_2d, generate_rect_2d_stretched,
     generate_skewed_rect_2d,
@@ -171,6 +179,8 @@ pub struct Mesh {
     /// Linear interpolation weight `g_f in (0, 1)` for internal faces (`len == n_internal_faces`).
     /// Satisfies `phi_f = g_f * phi_P + (1 - g_f) * phi_N`.
     pub weights: Vec<f64>,
+    /// Optional 1-radian axisymmetric wedge metadata (`None` for standard Cartesian meshes).
+    pub axisym: Option<AxisymMeta>,
 }
 
 impl Mesh {
@@ -220,6 +230,12 @@ impl Mesh {
     /// Compute full mesh quality diagnostics including Gauss divergence closure error.
     pub fn inspect_quality(&self) -> MeshQualityReport {
         quality::inspect_quality(self)
+    }
+
+    /// Compute per-cell non-orthogonality, skewness, and aspect-ratio distributions for CAD heatmap display.
+    #[must_use]
+    pub fn cell_quality_map(&self) -> CellQualityMap {
+        quality::compute_cell_quality_map(self)
     }
 
     /// Verify strict Owner–Neighbor invariants (useful in tests and after parsing).

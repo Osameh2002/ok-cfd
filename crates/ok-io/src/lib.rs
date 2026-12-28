@@ -3,15 +3,22 @@
 
 pub mod export;
 pub mod profiles;
+pub mod project;
 
 pub use export::{
-    profile_csv_path, render_offline_html_report, render_offline_html_report_with_xy,
-    write_csv_with_profile, write_offline_html_report, write_offline_html_report_with_xy,
-    HtmlReportData, ReportGciInfo, ReportLang, ResidualPoint,
+    forces_csv_path, profile_csv_path, render_offline_html_report,
+    render_offline_html_report_with_xy, write_csv_with_profile, write_forces_csv,
+    write_offline_html_report, write_offline_html_report_with_xy, HtmlReportData, ReportGciInfo,
+    ReportLang, ResidualPoint,
 };
 pub use profiles::{
     extract_xy_profiles, select_centerline_and_wall, ProfileExtractContext, ProfileSelection,
     XyCurve, XyPlotKind,
+};
+pub use project::{
+    load_okproj, save_okproj, OkProject, ProjectCaseSpec, ProjectFluid, ProjectPatchBc,
+    ProjectResults, ProjectSolverSettings, ProjectXyCurve, OKPROJ_APP_TARGET,
+    OKPROJ_SCHEMA_VERSION,
 };
 
 use std::fs::File;

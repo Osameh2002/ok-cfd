@@ -37,7 +37,7 @@ pub fn preset_values(case: CaseChoice, preset: SolverPreset) -> (usize, usize, f
 #[must_use]
 pub fn estimate_cells(case: CaseChoice, grid_n: usize) -> usize {
     match case {
-        CaseChoice::Poiseuille2D => 2 * grid_n * grid_n,
+        CaseChoice::Poiseuille2D | CaseChoice::PipeAxisym => 2 * grid_n * grid_n,
         CaseChoice::Cavity | CaseChoice::DeVahlDavis => grid_n * grid_n,
         CaseChoice::Bfs => (grid_n / 2).max(4) * grid_n + 3 * grid_n * 2 * grid_n,
         CaseChoice::CustomFile => 0,

@@ -17,6 +17,10 @@ pub enum XyPlotKind {
     CfX,
     /// Local Nusselt number `Nu(y)` along a heated vertical wall (or `Nu(x)` along heated floor).
     NuX,
+    /// Transient obstacle drag coefficient time series `Cd(t)`.
+    DragCdT,
+    /// Transient obstacle lift coefficient time series `Cl(t)`.
+    LiftClT,
 }
 
 /// One extracted 1D `XY` curve ready for CSV verification, GUI rendering, and HTML `<svg>`.

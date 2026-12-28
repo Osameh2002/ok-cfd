@@ -12,26 +12,37 @@ use ok_core::{
 };
 use ok_fvm::{BoundarySet, ConvectionScheme, PressureBc, ThermalBc, VelocityBc};
 use ok_io::{
-    write_csv_with_profile, write_offline_html_report_with_xy, write_pvd, write_vtu, CellField,
-    HtmlReportData, XyCurve,
+    write_csv_with_profile, write_forces_csv, write_offline_html_report_with_xy, write_pvd,
+    write_vtu, CellField, HtmlReportData, XyCurve,
 };
 use ok_linalg::{ComputeBackend, Preconditioner};
 use ok_mesh::gmsh::parse_gmsh_v41_file;
 use ok_mesh::{
-    generate_bfs_2d, generate_channel_block_2d, generate_elbow_90_2d, generate_nozzle_diffuser_2d,
-    generate_parametric_bfs_2d, generate_rect_2d, ChannelBlockParams, Elbow90Params, Mesh,
-    NozzleDiffuserParams, ParametricBfsParams,
+    generate_bfs_2d, generate_pipe_axisymmetric_2d, generate_rect_2d, generate_rect_2d_stretched,
+    Mesh,
 };
 use ok_solver::{
-    extract_cavity_metrics, BackendOptions, BoussinesqConfig, SimpleConfig, SimpleSolver,
-    SolveProgress, SstConfig, SstSolver,
+    compute_local_h_and_nu_heat_flux, compute_pressure_drop_and_darcy_f, extract_cavity_metrics,
+    BackendOptions, BoussinesqConfig, SimpleConfig, SimpleSolver, SolveProgress, SstConfig,
+    SstSolver,
 };
 
 use crate::viewport::FieldSnapshot;
 
+// Re-export parametric/custom/vortex APIs extracted into `worker_parametric.rs`.
+pub use crate::worker_parametric::{
+    build_parametric_mesh_for_gui, build_parametric_mesh_for_gui_with_coord,
+    build_simple_from_custom_msh, default_custom_bcs_for_patches, default_custom_patch_bc,
+    is_empty_2d_patch, spawn_custom_msh_solver_job, spawn_custom_msh_solver_job_with_coord,
+    spawn_in_memory_mesh_solver_job, spawn_in_memory_mesh_solver_job_with_coord,
+    spawn_vortex_shedding_job, CustomBcKind, CustomFluidConfig, CustomMshSetup, CustomPatchBc,
+    ParametricBuilderState, ParametricShape, VortexLiveMsg, WallThermalMode,
+};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CaseChoice {
     Poiseuille2D,
+    PipeAxisym,
     Cavity,
     DeVahlDavis,
     Bfs,
@@ -316,6 +327,63 @@ pub fn build_case_spec_from_params(params: &RunParams, mesh_path: &str) -> CaseS
                 None,
             )
         }
+        CaseChoice::PipeAxisym => {
+            let re_d = if params.param >= 5.0 && params.param <= 2000.0 {
+                params.param
+            } else {
+                20.0
+            };
+            let mu = 1.0 * 1.0 * 0.1 / re_d;
+            (
+                format!("pipe_axisym_re_{re_d:.0}"),
+                FlowRegime::LaminarIncompressible,
+                FluidProperties {
+                    density_kg_m3: 1.0,
+                    dynamic_viscosity_pa_s: mu,
+                    specific_heat_j_kg_k: 1000.0,
+                    thermal_conductivity_w_m_k: 1.0,
+                },
+                vec![
+                    BoundaryConditionSpec {
+                        patch_name: "inlet".to_owned(),
+                        kind: BoundaryKind::VelocityInlet {
+                            velocity_m_s: [1.0, 0.0, 0.0],
+                            temperature_k: Some(300.0),
+                        },
+                    },
+                    BoundaryConditionSpec {
+                        patch_name: "outlet".to_owned(),
+                        kind: BoundaryKind::PressureOutlet {
+                            gauge_pressure_pa: 0.0,
+                            temperature_k: None,
+                        },
+                    },
+                    BoundaryConditionSpec {
+                        patch_name: "axis".to_owned(),
+                        kind: BoundaryKind::Symmetry,
+                    },
+                    BoundaryConditionSpec {
+                        patch_name: "wall_top".to_owned(),
+                        kind: BoundaryKind::NoSlipWall {
+                            velocity_m_s: None,
+                            temperature_k: None,
+                            heat_flux_w_m2: Some(50.0),
+                        },
+                    },
+                    BoundaryConditionSpec {
+                        patch_name: "front_and_back".to_owned(),
+                        kind: BoundaryKind::Symmetry,
+                    },
+                ],
+                0.7,
+                0.3,
+                Some(0.9),
+                None,
+                None,
+                None,
+                None,
+            )
+        }
         CaseChoice::Poiseuille2D | CaseChoice::CustomFile => (
             "poiseuille_2d_workbench".to_owned(),
             FlowRegime::LaminarIncompressible,
@@ -468,11 +536,26 @@ pub fn spawn_solver_job(
     cancel: std::sync::Arc<AtomicBool>,
     tx: Sender<WorkerMsg>,
 ) {
+    spawn_solver_job_with_stretch(params, 0.0, cancel, tx);
+}
+
+/// Same as [`spawn_solver_job`], applying optional wall clustering factor `stretch_beta` (`0.0` = uniform).
+pub fn spawn_solver_job_with_stretch(
+    params: RunParams,
+    stretch_beta: f64,
+    cancel: std::sync::Arc<AtomicBool>,
+    tx: Sender<WorkerMsg>,
+) {
+    let beta_safe = if stretch_beta.is_finite() && stretch_beta > 0.0 {
+        stretch_beta.clamp(0.0, 2.5)
+    } else {
+        0.0
+    };
     std::thread::spawn(move || {
         let pool_res = rayon::ThreadPoolBuilder::new()
             .num_threads(params.max_threads.max(1))
             .build();
-        let exec = || run_job(&params, &cancel, &tx);
+        let exec = || run_job(&params, beta_safe, &cancel, &tx);
         let res = match pool_res {
             Ok(pool) => pool.install(exec),
             Err(_) => exec(),
@@ -483,7 +566,7 @@ pub fn spawn_solver_job(
     });
 }
 
-fn backend_opts(params: &RunParams) -> (BackendOptions, Preconditioner) {
+pub(crate) fn backend_opts(params: &RunParams) -> (BackendOptions, Preconditioner) {
     let (backend, gpu_first) = match params.backend_choice {
         BackendChoice::GpuFirst => (ComputeBackend::Auto, true),
         BackendChoice::Auto => (ComputeBackend::Auto, false),
@@ -510,7 +593,12 @@ fn backend_opts(params: &RunParams) -> (BackendOptions, Preconditioner) {
     )
 }
 
-fn run_job(params: &RunParams, cancel: &AtomicBool, tx: &Sender<WorkerMsg>) -> Result<(), String> {
+fn run_job(
+    params: &RunParams,
+    stretch_beta: f64,
+    cancel: &AtomicBool,
+    tx: &Sender<WorkerMsg>,
+) -> Result<(), String> {
     let t0 = Instant::now();
     let (b_opts, precond) = backend_opts(params);
     let sha = sha256_hex(
@@ -640,11 +728,162 @@ fn run_job(params: &RunParams, cancel: &AtomicBool, tx: &Sender<WorkerMsg>) -> R
             });
             Ok(())
         }
+        CaseChoice::PipeAxisym => {
+            let nr = params.grid_n.clamp(8, 64);
+            let nx = (2 * nr).max(24);
+            let r_pipe = 0.05_f64;
+            let d_pipe = 2.0 * r_pipe;
+            let l_pipe = 3.0_f64;
+            let u_mean = 1.0_f64;
+            let rho = 1.0_f64;
+            let re_d = if params.param >= 5.0 && params.param <= 2000.0 {
+                params.param
+            } else {
+                20.0
+            };
+            let mu = rho * u_mean * d_pipe / re_d;
+            let q_flux = 50.0_f64;
+            let k_cond = 1.0_f64;
+            let mesh = generate_pipe_axisymmetric_2d(l_pipe, r_pipe, nx, nr, stretch_beta)
+                .map_err(|e| e.to_string())?;
+            let (mut vel, mut pres, mut therm) = (Vec::new(), Vec::new(), Vec::new());
+            for p in &mesh.patches {
+                match p.name.as_str() {
+                    "inlet" => {
+                        vel.push(VelocityBc::Fixed([u_mean, 0.0, 0.0]));
+                        pres.push(PressureBc::ZeroGradient);
+                        therm.push(ThermalBc::FixedTemperature(300.0));
+                    }
+                    "outlet" => {
+                        vel.push(VelocityBc::ZeroGradient);
+                        pres.push(PressureBc::FixedValue(0.0));
+                        therm.push(ThermalBc::Adiabatic);
+                    }
+                    "axis" | "front_and_back" => {
+                        vel.push(VelocityBc::Symmetry);
+                        pres.push(PressureBc::ZeroGradient);
+                        therm.push(ThermalBc::Adiabatic);
+                    }
+                    _ => {
+                        vel.push(VelocityBc::Fixed([0.0, 0.0, 0.0]));
+                        pres.push(PressureBc::ZeroGradient);
+                        therm.push(ThermalBc::FixedHeatFlux(q_flux));
+                    }
+                }
+            }
+            let bcs = BoundarySet {
+                velocity: vel,
+                pressure: pres,
+                thermal: therm,
+            };
+            let cfg = SimpleConfig {
+                rho,
+                mu,
+                cp: 1000.0,
+                k: k_cond,
+                max_iterations: params.max_iterations.max(200),
+                residual_tolerance: params.residual_tol,
+                urf_u: 0.7,
+                urf_p: 0.3,
+                urf_t: 0.9,
+                convection_scheme: ConvectionScheme::CentralDeferred(1.0),
+                solve_energy: true,
+                boussinesq: None,
+                solve_z_momentum: false,
+                initial_velocity: [u_mean, 0.0, 0.0],
+                initial_pressure: 0.0,
+                initial_temperature: 300.0,
+                log_every: None,
+            };
+            let (sol, rep, _pi, backend_used) = SimpleSolver::solve_with_options(
+                &mesh,
+                &bcs,
+                &cfg,
+                precond,
+                b_opts,
+                Some(cancel),
+                Some(&mut cb),
+                "hagen_poiseuille_pipe_axisym",
+                &sha,
+            )
+            .map_err(|e| e.to_string())?;
+            let u_max = sol
+                .velocity
+                .x
+                .iter()
+                .copied()
+                .fold(f64::NEG_INFINITY, f64::max);
+            let dm = compute_pressure_drop_and_darcy_f(&mesh, &sol, rho, mu, d_pipe);
+            let nu_dev = sol.temperature.as_ref().and_then(|tf| {
+                let s = compute_local_h_and_nu_heat_flux(
+                    &mesh, "wall_top", q_flux, k_cond, d_pipe, &sol, tf,
+                );
+                let tail: Vec<f64> = s
+                    .iter()
+                    .filter(|p| p.x >= 0.65 * l_pipe && p.x <= 0.95 * l_pipe)
+                    .map(|p| p.nu)
+                    .collect();
+                if tail.is_empty() {
+                    None
+                } else {
+                    Some(tail.iter().sum::<f64>() / tail.len() as f64)
+                }
+            });
+            let f_txt = dm.map_or_else(String::new, |d| {
+                format!(
+                    " f_full={:.4} (64/Re_D={:.4}, Re_D={:.1})",
+                    d.f_darcy, d.f_laminar_plates, d.re_dh
+                )
+            });
+            let nu_txt =
+                nu_dev.map_or_else(String::new, |n| format!(" Nu_D={n:.4} (48/11=4.3636)"));
+            let snap = FieldSnapshot::from_solution(
+                "Circular Pipe (Axi)".to_owned(),
+                mesh,
+                sol.velocity.x,
+                sol.velocity.y,
+                sol.velocity.z,
+                sol.pressure.values,
+                sol.temperature.map(|t| t.values),
+            );
+            let _ = tx.send(WorkerMsg::Finished {
+                outcome: RunOutcome {
+                    case_name: "Circular Pipe (Hagen-Poiseuille Axisym)".to_owned(),
+                    iterations: rep.iterations,
+                    converged: rep.converged,
+                    termination: termination_label(rep.termination, cancel),
+                    verification: if rep.converged {
+                        "Verified".to_owned()
+                    } else {
+                        "Unproven".to_owned()
+                    },
+                    validation: format!("{:?}", rep.verdict.validation),
+                    res_u: rep.res_u,
+                    res_v: rep.res_v,
+                    res_p: rep.res_p,
+                    tol_requested: params.residual_tol,
+                    tol_effective: cfg.residual_tolerance,
+                    mass_imbalance: rep.mass_imbalance,
+                    backend_used,
+                    elapsed_ms: t0.elapsed().as_secs_f64() * 1000.0,
+                    qoi_summary: format!("u_max/U={:.4}{f_txt}{nu_txt}", u_max / u_mean),
+                    y_plus_min: None,
+                    y_plus_max: None,
+                },
+                snapshot: Box::new(snap),
+            });
+            Ok(())
+        }
         CaseChoice::Poiseuille2D => {
             let n = params.grid_n.clamp(6, 128);
             let nx = 2 * n;
             let ny = n;
-            let mesh = generate_rect_2d(nx, ny, 1.0, 0.1).map_err(|e| e.to_string())?;
+            let mesh = if stretch_beta > 0.0 {
+                generate_rect_2d_stretched(nx, ny, 1.0, 0.1, stretch_beta)
+            } else {
+                generate_rect_2d(nx, ny, 1.0, 0.1)
+            }
+            .map_err(|e| e.to_string())?;
             let bcs = channel_bcs(&mesh, 1.0);
             let cfg = SimpleConfig {
                 rho: 1.0,
@@ -723,7 +962,12 @@ fn run_job(params: &RunParams, cancel: &AtomicBool, tx: &Sender<WorkerMsg>) -> R
         CaseChoice::Cavity => {
             let n = params.grid_n.clamp(8, 128);
             let re = params.param.max(10.0);
-            let mesh = generate_rect_2d(n, n, 1.0, 1.0).map_err(|e| e.to_string())?;
+            let mesh = if stretch_beta > 0.0 {
+                generate_rect_2d_stretched(n, n, 1.0, 1.0, stretch_beta)
+            } else {
+                generate_rect_2d(n, n, 1.0, 1.0)
+            }
+            .map_err(|e| e.to_string())?;
             let bcs = cavity_bcs(&mesh);
             let cfg = SimpleConfig {
                 rho: 1.0,
@@ -796,7 +1040,12 @@ fn run_job(params: &RunParams, cancel: &AtomicBool, tx: &Sender<WorkerMsg>) -> R
             let pr = 0.71_f64;
             let mu = (pr / ra).sqrt();
             let k = 1.0 / (ra * pr).sqrt();
-            let mesh = generate_rect_2d(n, n, 1.0, 1.0).map_err(|e| e.to_string())?;
+            let mesh = if stretch_beta > 0.0 {
+                generate_rect_2d_stretched(n, n, 1.0, 1.0, stretch_beta)
+            } else {
+                generate_rect_2d(n, n, 1.0, 1.0)
+            }
+            .map_err(|e| e.to_string())?;
             let bcs = dvd_bcs(&mesh);
             let cfg = SimpleConfig {
                 rho: 1.0,
@@ -874,8 +1123,23 @@ fn run_job(params: &RunParams, cancel: &AtomicBool, tx: &Sender<WorkerMsg>) -> R
         CaseChoice::Bfs => {
             let n = params.grid_n.clamp(8, 48);
             let re = params.param.max(1000.0);
-            let mesh = generate_bfs_2d(1.0, 2.0, 2.0, 18.0, (n / 2).max(4), 3 * n, n, n, 1.2)
-                .map_err(|e| e.to_string())?;
+            let bfs_stretch = if stretch_beta > 0.0 {
+                stretch_beta
+            } else {
+                1.2
+            };
+            let mesh = generate_bfs_2d(
+                1.0,
+                2.0,
+                2.0,
+                18.0,
+                (n / 2).max(4),
+                3 * n,
+                n,
+                n,
+                bfs_stretch,
+            )
+            .map_err(|e| e.to_string())?;
             let bcs = bfs_bcs(&mesh);
             let cfg = SstConfig {
                 rho: 1.0,
@@ -949,7 +1213,7 @@ fn run_job(params: &RunParams, cancel: &AtomicBool, tx: &Sender<WorkerMsg>) -> R
     }
 }
 
-fn termination_label(t: TerminationReason, cancel: &AtomicBool) -> String {
+pub(crate) fn termination_label(t: TerminationReason, cancel: &AtomicBool) -> String {
     if cancel.load(Ordering::Relaxed) {
         "Stopped".to_owned()
     } else {
@@ -994,7 +1258,7 @@ pub fn export_snapshot_vtu_pvd(
     Ok(vtu_path.to_path_buf())
 }
 
-/// Export snapshot cell fields and companion centerline/bottom-wall profile CSV files.
+/// Export snapshot cell fields and companion centerline/wall profile CSV files.
 pub fn export_snapshot_csv(
     snap: &FieldSnapshot,
     csv_path: &Path,
@@ -1010,6 +1274,16 @@ pub fn export_snapshot_csv(
     .map_err(|e| e.to_string())
 }
 
+/// Export transient vortex-shedding force history to `<stem>_forces.csv`.
+pub fn export_forces_csv_companion(
+    samples: &[(f64, f64, f64)],
+    main_csv_path: &Path,
+) -> Result<PathBuf, String> {
+    let out = ok_io::forces_csv_path(main_csv_path);
+    let rows: Vec<[f64; 3]> = samples.iter().map(|&(t, cd, cl)| [t, cd, cl]).collect();
+    write_forces_csv(&rows, &out).map_err(|e| e.to_string())
+}
+
 /// Export a self-contained offline printable HTML engineering report with optional `XY` SVG plots.
 pub fn export_offline_html_report(data: &HtmlReportData, path: &Path) -> Result<PathBuf, String> {
     export_offline_html_report_with_xy(data, &[], path)
@@ -1022,822 +1296,6 @@ pub fn export_offline_html_report_with_xy(
     path: &Path,
 ) -> Result<PathBuf, String> {
     write_offline_html_report_with_xy(data, xy_curves, path).map_err(|e| e.to_string())
-}
-
-/// Built-in parametric 2D geometries available without external Gmsh.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ParametricShape {
-    NozzleDiffuser,
-    Elbow90,
-    ChannelBlock,
-    Bfs,
-}
-
-impl ParametricShape {
-    pub const ALL: [Self; 4] = [
-        Self::NozzleDiffuser,
-        Self::Elbow90,
-        Self::ChannelBlock,
-        Self::Bfs,
-    ];
-
-    #[must_use]
-    pub const fn slug(self) -> &'static str {
-        match self {
-            Self::NozzleDiffuser => "nozzle_diffuser",
-            Self::Elbow90 => "elbow_90",
-            Self::ChannelBlock => "channel_block",
-            Self::Bfs => "parametric_bfs",
-        }
-    }
-}
-
-/// Editable parameter bundle for the GUI internal Geometry Builder.
-#[derive(Debug, Clone)]
-pub struct ParametricBuilderState {
-    pub shape: ParametricShape,
-    pub nozzle: NozzleDiffuserParams,
-    pub elbow: Elbow90Params,
-    pub block: ChannelBlockParams,
-    pub bfs: ParametricBfsParams,
-}
-
-impl Default for ParametricBuilderState {
-    fn default() -> Self {
-        Self {
-            shape: ParametricShape::NozzleDiffuser,
-            nozzle: NozzleDiffuserParams::default(),
-            elbow: Elbow90Params::default(),
-            block: ChannelBlockParams::default(),
-            bfs: ParametricBfsParams::compact_er1125(12),
-        }
-    }
-}
-
-/// Build an in-memory parametric 2D mesh, inspect its quality metrics, and produce a wireframe
-/// preview [`FieldSnapshot`] plus recommended fluid settings `(rho, mu, inlet_u)` for one-click runs.
-pub fn build_parametric_mesh_for_gui(
-    state: &ParametricBuilderState,
-) -> Result<
-    (
-        FieldSnapshot,
-        LoadedMeshInfo,
-        String,
-        CustomFluidConfig,
-        f64,
-    ),
-    String,
-> {
-    let (mesh, label, fluid, inlet_u) = match state.shape {
-        ParametricShape::NozzleDiffuser => {
-            let m = generate_nozzle_diffuser_2d(&state.nozzle).map_err(|e| e.to_string())?;
-            let lbl = match state.nozzle.throat_height {
-                Some(ht) => format!(
-                    "Nozzle-Diffuser (L={:.2}, H={:.2}->{:.2}->{:.2})",
-                    state.nozzle.length, state.nozzle.inlet_height, ht, state.nozzle.outlet_height
-                ),
-                None => format!(
-                    "Diffuser/Nozzle (L={:.2}, H={:.2}->{:.2})",
-                    state.nozzle.length, state.nozzle.inlet_height, state.nozzle.outlet_height
-                ),
-            };
-            let fl = CustomFluidConfig {
-                rho: 1.0,
-                mu: 0.01,
-                solve_energy: false,
-                cp: 1005.0,
-                k: 0.026,
-            };
-            (m, lbl, fl, 1.0)
-        }
-        ParametricShape::Elbow90 => {
-            let m = generate_elbow_90_2d(&state.elbow).map_err(|e| e.to_string())?;
-            let lbl = format!(
-                "90° Elbow (R_in={:.2}, W={:.2})",
-                state.elbow.inner_radius, state.elbow.channel_width
-            );
-            let fl = CustomFluidConfig {
-                rho: 1.0,
-                mu: 0.01,
-                solve_energy: false,
-                cp: 1005.0,
-                k: 0.026,
-            };
-            (m, lbl, fl, 1.0)
-        }
-        ParametricShape::ChannelBlock => {
-            let m = generate_channel_block_2d(&state.block).map_err(|e| e.to_string())?;
-            let lbl = format!(
-                "Channel+Block ({:.2}x{:.2}, blk {:.2}x{:.2})",
-                state.block.channel_len,
-                state.block.channel_height,
-                state.block.block_width,
-                state.block.block_height
-            );
-            let fl = CustomFluidConfig {
-                rho: 1.0,
-                mu: 0.01,
-                solve_energy: false,
-                cp: 1005.0,
-                k: 0.026,
-            };
-            (m, lbl, fl, 1.0)
-        }
-        ParametricShape::Bfs => {
-            let m = generate_parametric_bfs_2d(&state.bfs).map_err(|e| e.to_string())?;
-            let er = state.bfs.expansion_ratio();
-            let lbl = format!(
-                "Parametric BFS (ER={er:.3}, H={:.2})",
-                state.bfs.step_height
-            );
-            let fl = CustomFluidConfig {
-                rho: 1.0,
-                mu: 0.005,
-                solve_energy: false,
-                cp: 1005.0,
-                k: 0.026,
-            };
-            (m, lbl, fl, 1.0)
-        }
-    };
-
-    let q = mesh.inspect_quality();
-    let patches: Vec<String> = mesh.patches.iter().map(|p| p.name.clone()).collect();
-    let nc = mesh.n_cells;
-    let info = LoadedMeshInfo {
-        path: PathBuf::from(format!("<parametric:{}>", state.shape.slug())),
-        n_cells: mesh.n_cells,
-        n_nodes: mesh.n_nodes(),
-        n_internal_faces: mesh.n_internal_faces,
-        n_boundary_faces: mesh.n_boundary_faces,
-        patches,
-        quality_status: q.status.as_str().to_owned(),
-        max_non_orth_deg: q.max_non_orthogonality_deg,
-        max_skewness: q.max_skewness,
-        gauss_closure_err: q.max_gauss_closure_error,
-        is_2d_compatible: true,
-        note: "Built-in parametric 2D mesh ready; edit BCs and click Start.".to_owned(),
-    };
-    let snap = FieldSnapshot::from_solution(
-        label.clone(),
-        mesh,
-        vec![0.0; nc],
-        vec![0.0; nc],
-        vec![0.0; nc],
-        vec![0.0; nc],
-        None,
-    );
-    Ok((snap, info, label, fluid, inlet_u))
-}
-
-/// Spawn a real solve directly on an in-memory parametric [`Mesh`] using Custom BC Editor settings.
-pub fn spawn_in_memory_mesh_solver_job(
-    mesh: Mesh,
-    case_label: String,
-    params: RunParams,
-    fluid: CustomFluidConfig,
-    patch_bcs: Vec<CustomPatchBc>,
-    cancel: std::sync::Arc<AtomicBool>,
-    tx: Sender<WorkerMsg>,
-) {
-    std::thread::spawn(move || {
-        let pool_res = rayon::ThreadPoolBuilder::new()
-            .num_threads(params.max_threads.max(1))
-            .build();
-        let exec =
-            || run_in_memory_mesh_job(mesh, case_label, &params, &fluid, &patch_bcs, &cancel, &tx);
-        let res = match pool_res {
-            Ok(pool) => pool.install(exec),
-            Err(_) => exec(),
-        };
-        if let Err(err) = res {
-            let _ = tx.send(WorkerMsg::Error(err));
-        }
-    });
-}
-
-fn run_in_memory_mesh_job(
-    mesh: Mesh,
-    case_label: String,
-    params: &RunParams,
-    fluid: &CustomFluidConfig,
-    patch_bcs: &[CustomPatchBc],
-    cancel: &AtomicBool,
-    tx: &Sender<WorkerMsg>,
-) -> Result<(), String> {
-    let t0 = Instant::now();
-    let (b_opts, precond) = backend_opts(params);
-    let pseudo_path = PathBuf::from(format!("{case_label}.parametric"));
-    let digest = sha256_hex(
-        format!(
-            "{case_label}:{}:{}:{}:{}",
-            mesh.n_cells, mesh.n_internal_faces, fluid.rho, fluid.mu
-        )
-        .as_bytes(),
-    );
-    let (cfg, bcs, _spec, _bc_lines) = build_simple_from_custom_msh(
-        &mesh,
-        &pseudo_path,
-        fluid,
-        patch_bcs,
-        params.max_iterations,
-        params.residual_tol,
-        &case_label,
-    )?;
-
-    let mut last_sent = 0_usize;
-    let mut cb = |prog: SolveProgress| {
-        if prog.iter == 1 || prog.iter >= last_sent + 5 {
-            last_sent = prog.iter;
-            let _ = tx.send(WorkerMsg::Progress(prog));
-        }
-    };
-    let (sol, rep, _pi, backend_used) = SimpleSolver::solve_with_options(
-        &mesh,
-        &bcs,
-        &cfg,
-        precond,
-        b_opts,
-        Some(cancel),
-        Some(&mut cb),
-        &case_label,
-        &digest,
-    )
-    .map_err(|e| e.to_string())?;
-    let max_u = sol
-        .velocity
-        .x
-        .iter()
-        .zip(sol.velocity.y.iter())
-        .map(|(&u, &v)| (u * u + v * v).sqrt())
-        .fold(0.0_f64, f64::max);
-    let snap = FieldSnapshot::from_solution(
-        case_label.clone(),
-        mesh,
-        sol.velocity.x,
-        sol.velocity.y,
-        sol.velocity.z,
-        sol.pressure.values,
-        sol.temperature.map(|t| t.values),
-    );
-    let _ = tx.send(WorkerMsg::Finished {
-        outcome: RunOutcome {
-            case_name: case_label,
-            iterations: rep.iterations,
-            converged: rep.converged,
-            termination: termination_label(rep.termination, cancel),
-            verification: format!("{:?}", rep.verdict.verification),
-            validation: format!("{:?}", rep.verdict.validation),
-            res_u: rep.res_u,
-            res_v: rep.res_v,
-            res_p: rep.res_p,
-            tol_requested: params.residual_tol,
-            tol_effective: cfg.residual_tolerance,
-            mass_imbalance: rep.mass_imbalance,
-            backend_used,
-            elapsed_ms: t0.elapsed().as_secs_f64() * 1000.0,
-            qoi_summary: format!("cells={} max_u={max_u:.4}", snap.mesh.n_cells),
-            y_plus_min: None,
-            y_plus_max: None,
-        },
-        snapshot: Box::new(snap),
-    });
-    Ok(())
-}
-
-/// Boundary condition type selectable in the GUI Custom BC Editor for external `.msh` meshes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CustomBcKind {
-    Inlet,
-    Outlet,
-    Wall,
-    Symmetry,
-}
-
-impl CustomBcKind {
-    pub const ALL: [Self; 4] = [Self::Inlet, Self::Outlet, Self::Wall, Self::Symmetry];
-
-    #[must_use]
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Inlet => "Inlet",
-            Self::Outlet => "Outlet",
-            Self::Wall => "Wall",
-            Self::Symmetry => "Symmetry",
-        }
-    }
-}
-
-/// Per-patch boundary condition editable in the GUI Custom BC Editor.
-#[derive(Debug, Clone, PartialEq)]
-pub struct CustomPatchBc {
-    pub patch_name: String,
-    pub kind: CustomBcKind,
-    pub u: f64,
-    pub v: f64,
-    pub gauge_pressure: f64,
-    pub wall_u: f64,
-    pub wall_is_fixed_temp: bool,
-    pub temp_k: Option<f64>,
-}
-
-/// Fluid properties editable in the GUI Custom BC Editor for external `.msh` meshes.
-#[derive(Debug, Clone, PartialEq)]
-pub struct CustomFluidConfig {
-    pub rho: f64,
-    pub mu: f64,
-    pub solve_energy: bool,
-    pub cp: f64,
-    pub k: f64,
-}
-
-impl Default for CustomFluidConfig {
-    fn default() -> Self {
-        Self {
-            rho: 1000.0,
-            mu: 0.001,
-            solve_energy: false,
-            cp: 4182.0,
-            k: 0.6,
-        }
-    }
-}
-
-/// Complete custom `.msh` solve configuration sent from the GUI to the background worker.
-#[derive(Debug, Clone, PartialEq)]
-pub struct CustomMshSetup {
-    pub mesh_path: PathBuf,
-    pub fluid: CustomFluidConfig,
-    pub patch_bcs: Vec<CustomPatchBc>,
-}
-
-/// Returns `true` for standard extruded-2D empty front/back planes handled automatically as `Symmetry`.
-#[must_use]
-pub fn is_empty_2d_patch(name: &str) -> bool {
-    matches!(
-        name.trim().to_ascii_lowercase().as_str(),
-        "front_and_back" | "front_back" | "front" | "back" | "empty"
-    )
-}
-
-/// Infer a sensible editable default boundary condition from a mesh physical patch name.
-#[must_use]
-pub fn default_custom_patch_bc(patch_name: &str) -> CustomPatchBc {
-    let low = patch_name.to_ascii_lowercase();
-    if low.contains("inlet") || low.contains("inflow") {
-        CustomPatchBc {
-            patch_name: patch_name.to_owned(),
-            kind: CustomBcKind::Inlet,
-            u: 0.01,
-            v: 0.0,
-            gauge_pressure: 0.0,
-            wall_u: 0.0,
-            wall_is_fixed_temp: false,
-            temp_k: Some(293.15),
-        }
-    } else if low.contains("outlet") || low.contains("outflow") {
-        CustomPatchBc {
-            patch_name: patch_name.to_owned(),
-            kind: CustomBcKind::Outlet,
-            u: 0.0,
-            v: 0.0,
-            gauge_pressure: 0.0,
-            wall_u: 0.0,
-            wall_is_fixed_temp: false,
-            temp_k: None,
-        }
-    } else if low.contains("sym") {
-        CustomPatchBc {
-            patch_name: patch_name.to_owned(),
-            kind: CustomBcKind::Symmetry,
-            u: 0.0,
-            v: 0.0,
-            gauge_pressure: 0.0,
-            wall_u: 0.0,
-            wall_is_fixed_temp: false,
-            temp_k: None,
-        }
-    } else {
-        CustomPatchBc {
-            patch_name: patch_name.to_owned(),
-            kind: CustomBcKind::Wall,
-            u: 0.0,
-            v: 0.0,
-            gauge_pressure: 0.0,
-            wall_u: 0.0,
-            wall_is_fixed_temp: false,
-            temp_k: Some(300.0),
-        }
-    }
-}
-
-/// Build smart default editable rows for every non-empty 2D physical patch of a loaded `.msh`.
-#[must_use]
-pub fn default_custom_bcs_for_patches(patches: &[String]) -> Vec<CustomPatchBc> {
-    patches
-        .iter()
-        .filter(|p| !is_empty_2d_patch(p))
-        .map(|p| default_custom_patch_bc(p))
-        .collect()
-}
-
-/// Validate custom `.msh` fluid properties and patch BCs and build `(SimpleConfig, BoundarySet, CaseSpec, bc_lines)`.
-pub fn build_simple_from_custom_msh(
-    mesh: &Mesh,
-    mesh_path: &Path,
-    fluid: &CustomFluidConfig,
-    patch_bcs: &[CustomPatchBc],
-    max_iterations: usize,
-    residual_tol: f64,
-    case_name: &str,
-) -> Result<(SimpleConfig, BoundarySet, CaseSpec, Vec<String>), String> {
-    if !fluid.rho.is_finite() || fluid.rho <= 0.0 {
-        return Err(
-            "Invalid fluid density rho (must be finite and > 0) / چگالی rho باید مثبت و متناهی باشد."
-                .to_owned(),
-        );
-    }
-    if !fluid.mu.is_finite() || fluid.mu <= 0.0 {
-        return Err(
-            "Invalid dynamic viscosity mu (must be finite and > 0) / ویسکوزیته mu باید مثبت و متناهی باشد."
-                .to_owned(),
-        );
-    }
-    if fluid.solve_energy
-        && (!fluid.cp.is_finite() || fluid.cp <= 0.0 || !fluid.k.is_finite() || fluid.k <= 0.0)
-    {
-        return Err(
-            "Invalid thermal properties cp/k (must be finite and > 0) / خواص حرارتی cp و k باید مثبت و متناهی باشند."
-                .to_owned(),
-        );
-    }
-    let cp_safe = if fluid.cp.is_finite() && fluid.cp > 0.0 {
-        fluid.cp
-    } else {
-        4182.0
-    };
-    let k_safe = if fluid.k.is_finite() && fluid.k > 0.0 {
-        fluid.k
-    } else {
-        0.6
-    };
-
-    let mut vel_bcs = Vec::with_capacity(mesh.patches.len());
-    let mut p_bcs = Vec::with_capacity(mesh.patches.len());
-    let mut t_bcs = Vec::with_capacity(mesh.patches.len());
-    let mut spec_bcs = Vec::with_capacity(mesh.patches.len());
-    let mut bc_lines = Vec::with_capacity(mesh.patches.len());
-
-    let mut has_outlet = false;
-    let mut init_vel = [0.0_f64; 3];
-    let mut saw_inlet = false;
-    let mut t_sum = 0.0_f64;
-    let mut t_cnt = 0_usize;
-
-    for patch in &mesh.patches {
-        if is_empty_2d_patch(&patch.name) {
-            vel_bcs.push(VelocityBc::Symmetry);
-            p_bcs.push(PressureBc::ZeroGradient);
-            t_bcs.push(ThermalBc::Adiabatic);
-            spec_bcs.push(BoundaryConditionSpec {
-                patch_name: patch.name.clone(),
-                kind: BoundaryKind::Symmetry,
-            });
-            bc_lines.push(format!("{} -> Symmetry (2D empty)", patch.name));
-            continue;
-        }
-        let Some(bc) = patch_bcs.iter().find(|b| b.patch_name == patch.name) else {
-            return Err(format!(
-                "Missing boundary condition for patch '{}' / شرط مرزی برای patch '{}' تعریف نشده است.",
-                patch.name, patch.name
-            ));
-        };
-        match bc.kind {
-            CustomBcKind::Inlet => {
-                if !bc.u.is_finite() || !bc.v.is_finite() {
-                    return Err(format!(
-                        "Non-finite inlet velocity on '{}' / سرعت ورودی روی '{}' نامعتبر است.",
-                        bc.patch_name, bc.patch_name
-                    ));
-                }
-                let t_opt = if fluid.solve_energy {
-                    let tv = bc.temp_k.unwrap_or(293.15);
-                    if !tv.is_finite() || tv <= 0.0 {
-                        return Err(format!(
-                            "Invalid inlet temperature T on '{}' (must be > 0 K) / دمای ورودی روی '{}' باید مثبت باشد.",
-                            bc.patch_name, bc.patch_name
-                        ));
-                    }
-                    t_sum += tv;
-                    t_cnt += 1;
-                    Some(tv)
-                } else {
-                    None
-                };
-                if !saw_inlet {
-                    init_vel = [bc.u, bc.v, 0.0];
-                    saw_inlet = true;
-                }
-                vel_bcs.push(VelocityBc::Fixed([bc.u, bc.v, 0.0]));
-                p_bcs.push(PressureBc::ZeroGradient);
-                t_bcs.push(t_opt.map_or(ThermalBc::Adiabatic, ThermalBc::FixedTemperature));
-                spec_bcs.push(BoundaryConditionSpec {
-                    patch_name: bc.patch_name.clone(),
-                    kind: BoundaryKind::VelocityInlet {
-                        velocity_m_s: [bc.u, bc.v, 0.0],
-                        temperature_k: t_opt,
-                    },
-                });
-                bc_lines.push(match t_opt {
-                    Some(tv) => format!(
-                        "{} -> Inlet (u={}, v={}, T={} K)",
-                        bc.patch_name, bc.u, bc.v, tv
-                    ),
-                    None => format!("{} -> Inlet (u={}, v={})", bc.patch_name, bc.u, bc.v),
-                });
-            }
-            CustomBcKind::Outlet => {
-                if !bc.gauge_pressure.is_finite() {
-                    return Err(format!(
-                        "Non-finite outlet pressure on '{}' / فشار خروجی روی '{}' نامعتبر است.",
-                        bc.patch_name, bc.patch_name
-                    ));
-                }
-                has_outlet = true;
-                vel_bcs.push(VelocityBc::ZeroGradient);
-                p_bcs.push(PressureBc::FixedValue(bc.gauge_pressure));
-                t_bcs.push(ThermalBc::Adiabatic);
-                spec_bcs.push(BoundaryConditionSpec {
-                    patch_name: bc.patch_name.clone(),
-                    kind: BoundaryKind::PressureOutlet {
-                        gauge_pressure_pa: bc.gauge_pressure,
-                        temperature_k: None,
-                    },
-                });
-                bc_lines.push(format!(
-                    "{} -> Outlet (p={} Pa)",
-                    bc.patch_name, bc.gauge_pressure
-                ));
-            }
-            CustomBcKind::Wall => {
-                if !bc.wall_u.is_finite() {
-                    return Err(format!(
-                        "Non-finite wall velocity on '{}' / سرعت دیواره روی '{}' نامعتبر است.",
-                        bc.patch_name, bc.patch_name
-                    ));
-                }
-                let t_opt = if fluid.solve_energy && bc.wall_is_fixed_temp {
-                    let tv = bc.temp_k.unwrap_or(300.0);
-                    if !tv.is_finite() || tv <= 0.0 {
-                        return Err(format!(
-                            "Invalid wall temperature T_w on '{}' (must be > 0 K) / دمای دیواره روی '{}' باید مثبت باشد.",
-                            bc.patch_name, bc.patch_name
-                        ));
-                    }
-                    t_sum += tv;
-                    t_cnt += 1;
-                    Some(tv)
-                } else {
-                    None
-                };
-                vel_bcs.push(VelocityBc::Fixed([bc.wall_u, 0.0, 0.0]));
-                p_bcs.push(PressureBc::ZeroGradient);
-                t_bcs.push(t_opt.map_or(ThermalBc::Adiabatic, ThermalBc::FixedTemperature));
-                spec_bcs.push(BoundaryConditionSpec {
-                    patch_name: bc.patch_name.clone(),
-                    kind: BoundaryKind::NoSlipWall {
-                        velocity_m_s: if bc.wall_u.abs() > 0.0 {
-                            Some([bc.wall_u, 0.0, 0.0])
-                        } else {
-                            None
-                        },
-                        temperature_k: t_opt,
-                        heat_flux_w_m2: if fluid.solve_energy && !bc.wall_is_fixed_temp {
-                            Some(0.0)
-                        } else {
-                            None
-                        },
-                    },
-                });
-                bc_lines.push(match t_opt {
-                    Some(tv) => format!(
-                        "{} -> Wall (u_w={}, T_w={} K)",
-                        bc.patch_name, bc.wall_u, tv
-                    ),
-                    None => format!("{} -> Wall (u_w={}, Adiabatic)", bc.patch_name, bc.wall_u),
-                });
-            }
-            CustomBcKind::Symmetry => {
-                vel_bcs.push(VelocityBc::Symmetry);
-                p_bcs.push(PressureBc::ZeroGradient);
-                t_bcs.push(ThermalBc::Adiabatic);
-                spec_bcs.push(BoundaryConditionSpec {
-                    patch_name: bc.patch_name.clone(),
-                    kind: BoundaryKind::Symmetry,
-                });
-                bc_lines.push(format!("{} -> Symmetry", bc.patch_name));
-            }
-        }
-    }
-
-    if !has_outlet {
-        return Err(
-            "Incompatible boundary conditions: at least one Outlet patch is required / شرایط مرزی ناسازگار است: حداقل یک مرز خروجی (Outlet) لازم است."
-                .to_owned(),
-        );
-    }
-
-    let t_init = if t_cnt > 0 {
-        t_sum / t_cnt as f64
-    } else {
-        293.15
-    };
-    let tol = residual_tol.clamp(1e-12, 0.5);
-    let max_it = max_iterations.max(10);
-
-    let cfg = SimpleConfig {
-        rho: fluid.rho,
-        mu: fluid.mu,
-        cp: cp_safe,
-        k: k_safe,
-        max_iterations: max_it,
-        residual_tolerance: tol,
-        urf_u: 0.7,
-        urf_p: 0.3,
-        urf_t: 0.85,
-        convection_scheme: ConvectionScheme::CentralDeferred(1.0),
-        solve_energy: fluid.solve_energy,
-        boussinesq: None,
-        solve_z_momentum: false,
-        initial_velocity: init_vel,
-        initial_pressure: 0.0,
-        initial_temperature: t_init,
-        log_every: None,
-    };
-
-    let spec = CaseSpec {
-        schema_version: SCHEMA_VERSION.to_owned(),
-        case_name: case_name.to_owned(),
-        flow_regime: if fluid.solve_energy {
-            FlowRegime::ThermalBoussinesq
-        } else {
-            FlowRegime::LaminarIncompressible
-        },
-        fluid: FluidProperties {
-            density_kg_m3: fluid.rho,
-            dynamic_viscosity_pa_s: fluid.mu,
-            specific_heat_j_kg_k: cp_safe,
-            thermal_conductivity_w_m_k: k_safe,
-        },
-        mesh_path: mesh_path.display().to_string(),
-        boundaries: spec_bcs,
-        solver: SolverConfig {
-            max_iterations: max_it as u64,
-            residual_tolerance: tol,
-            velocity_urf: 0.7,
-            pressure_urf: 0.3,
-            energy_urf: fluid.solve_energy.then_some(0.85),
-            turbulence_urf: None,
-            gravity_m_s2: fluid.solve_energy.then_some([0.0, 0.0, 0.0]),
-            thermal_expansion_1_k: fluid.solve_energy.then_some(1e-5),
-            reference_temperature_k: fluid.solve_energy.then_some(t_init),
-        },
-    };
-    spec.validate().map_err(|e| e.to_string())?;
-
-    Ok((
-        cfg,
-        BoundarySet {
-            velocity: vel_bcs,
-            pressure: p_bcs,
-            thermal: t_bcs,
-        },
-        spec,
-        bc_lines,
-    ))
-}
-
-/// Spawn a real steady SIMPLE solve on an external Gmsh v4.1 2D `.msh` with user-edited BCs.
-pub fn spawn_custom_msh_solver_job(
-    params: RunParams,
-    setup: CustomMshSetup,
-    cancel: std::sync::Arc<AtomicBool>,
-    tx: Sender<WorkerMsg>,
-) {
-    std::thread::spawn(move || {
-        let pool_res = rayon::ThreadPoolBuilder::new()
-            .num_threads(params.max_threads.max(1))
-            .build();
-        let exec = || run_custom_msh_job(&params, &setup, &cancel, &tx);
-        let res = match pool_res {
-            Ok(pool) => pool.install(exec),
-            Err(_) => exec(),
-        };
-        if let Err(err) = res {
-            let _ = tx.send(WorkerMsg::Error(err));
-        }
-    });
-}
-
-fn run_custom_msh_job(
-    params: &RunParams,
-    setup: &CustomMshSetup,
-    cancel: &AtomicBool,
-    tx: &Sender<WorkerMsg>,
-) -> Result<(), String> {
-    let t0 = Instant::now();
-    let (b_opts, precond) = backend_opts(params);
-    let mesh = parse_gmsh_v41_file(&setup.mesh_path).map_err(|e| e.to_string())?;
-    let mut z_planes = BTreeSet::new();
-    for &z in &mesh.nodes_z {
-        z_planes.insert((z * 1.0e6).round() as i64);
-        if z_planes.len() > 2 {
-            break;
-        }
-    }
-    if z_planes.len() > 2 {
-        return Err(
-            "Incompatible 3D volume mesh (>2 Z planes) / مش سه‌بعدی با حلگر دوبعدی GUI سازگار نیست."
-                .to_owned(),
-        );
-    }
-
-    let raw_msh = std::fs::read(&setup.mesh_path).map_err(|e| e.to_string())?;
-    let digest = sha256_hex(&raw_msh);
-    let case_name = setup
-        .mesh_path
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("custom_msh")
-        .to_owned();
-    let (cfg, bcs, _spec, _bc_lines) = build_simple_from_custom_msh(
-        &mesh,
-        &setup.mesh_path,
-        &setup.fluid,
-        &setup.patch_bcs,
-        params.max_iterations,
-        params.residual_tol,
-        &case_name,
-    )?;
-
-    let mut last_sent = 0_usize;
-    let mut cb = |prog: SolveProgress| {
-        if prog.iter == 1 || prog.iter >= last_sent + 5 {
-            last_sent = prog.iter;
-            let _ = tx.send(WorkerMsg::Progress(prog));
-        }
-    };
-    let (sol, rep, _pi, backend_used) = SimpleSolver::solve_with_options(
-        &mesh,
-        &bcs,
-        &cfg,
-        precond,
-        b_opts,
-        Some(cancel),
-        Some(&mut cb),
-        &case_name,
-        &digest,
-    )
-    .map_err(|e| e.to_string())?;
-    let max_u = sol
-        .velocity
-        .x
-        .iter()
-        .zip(sol.velocity.y.iter())
-        .map(|(&u, &v)| (u * u + v * v).sqrt())
-        .fold(0.0_f64, f64::max);
-    let snap = FieldSnapshot::from_solution(
-        case_name.clone(),
-        mesh,
-        sol.velocity.x,
-        sol.velocity.y,
-        sol.velocity.z,
-        sol.pressure.values,
-        sol.temperature.map(|t| t.values),
-    );
-    let _ = tx.send(WorkerMsg::Finished {
-        outcome: RunOutcome {
-            case_name,
-            iterations: rep.iterations,
-            converged: rep.converged,
-            termination: termination_label(rep.termination, cancel),
-            verification: format!("{:?}", rep.verdict.verification),
-            validation: format!("{:?}", rep.verdict.validation),
-            res_u: rep.res_u,
-            res_v: rep.res_v,
-            res_p: rep.res_p,
-            tol_requested: params.residual_tol,
-            tol_effective: cfg.residual_tolerance,
-            mass_imbalance: rep.mass_imbalance,
-            backend_used,
-            elapsed_ms: t0.elapsed().as_secs_f64() * 1000.0,
-            qoi_summary: format!("cells={} max_u={max_u:.4}", snap.mesh.n_cells),
-            y_plus_min: None,
-            y_plus_max: None,
-        },
-        snapshot: Box::new(snap),
-    });
-    Ok(())
 }
 
 /// Human-readable summary from a 3-grid GCI study (no raw `Some(...)` formatting).
