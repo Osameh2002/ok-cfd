@@ -12,7 +12,9 @@ pub mod compressible;
 pub mod euler2d;
 pub mod heat_exchanger;
 pub mod heatsink;
+pub mod lbm_gpu;
 pub mod multiphysics;
+pub mod pod_rom;
 pub mod transient;
 pub mod turbulence_sst;
 
@@ -49,12 +51,24 @@ pub use heatsink::{
     extract_pareto_front, run_heatsink_pareto_sweep, solve_finned_heatsink_cht, BaseThermalBc,
     HeatSinkCell, HeatSinkParams, HeatSinkParetoReport, HeatSinkResult, ParetoDesignPoint,
 };
+#[cfg(feature = "gpu")]
+pub use lbm_gpu::LbmGpuSession;
+pub use lbm_gpu::{
+    build_preset_flags, run_lbm_cpu_fallback, run_lbm_simulation, BBoxUpdateReport,
+    LbmCavity3dMetrics, LbmConfig, LbmCylinderMetrics, LbmForceSample, LbmPreset, LbmRunReport,
+    ObstacleBBox, D3Q19_C, D3Q19_W, FLAG_FLUID, FLAG_INLET, FLAG_LID, FLAG_OBSTACLE, FLAG_OUTLET,
+    FLAG_WALL,
+};
 pub use multiphysics::{
     effective_species_gamma, exact_peclet_profile, exact_taylor_couette_vtheta,
     generate_annular_ogrid_2d, mrf_body_force, run_multiphysics_preset, solve_mrf_solid_body,
     solve_porous_channel_2d, solve_porous_darcy_verify, solve_species_1d, solve_species_2d,
     solve_taylor_couette_ogrid, step_species_1d_transient, MultiphysicsPreset, MultiphysicsResult,
     MultiphysicsSample, PorousParams, DEFAULT_SC_T,
+};
+pub use pod_rom::{
+    evaluate_fvm_momentum_operator_residual, run_pod_study, symmetric_jacobi_eigen,
+    FieldSnapshotData, PodBasisModel, PodCaseKind, PodEvalCheck, PodStudyConfig, PodStudyReport,
 };
 pub use transient::{
     PimpleSolver, PisoSolver, TimeScheme, TransientConfig, TransientKickConfig, TransientReport,

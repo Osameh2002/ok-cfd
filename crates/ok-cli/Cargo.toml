@@ -130,6 +130,10 @@ path = "../../tests/frozen/phase28_visual_identity_and_perf.rs"
 name = "phase29_visual_redesign"
 path = "../../tests/frozen/phase29_visual_redesign.rs"
 
+[[test]]
+name = "phase30_lbm_gpu_and_pod"
+path = "../../tests/frozen/phase30_lbm_gpu_and_pod.rs"
+
 [features]
 default = ["gpu", "gui"]
 gpu = ["ok-linalg/gpu", "ok-solver/gpu", "ok-mcp/gpu"]

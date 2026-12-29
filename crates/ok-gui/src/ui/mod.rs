@@ -11,6 +11,7 @@ pub mod drawers;
 pub mod euler2d_panel;
 pub mod heatsink_panel;
 pub mod icons;
+pub mod lbm_panel;
 pub mod materials_cht_panel;
 pub mod model_tree;
 pub mod multiphysics_panel;
@@ -35,6 +36,7 @@ pub struct ToolDrawers {
     pub multiphysics: multiphysics_panel::MultiphysicsDrawerState,
     pub heatsink: heatsink_panel::HeatSinkDrawerState,
     pub euler2d: euler2d_panel::Euler2dDrawerState,
+    pub lbm: lbm_panel::LbmDrawerState,
     pub compare: compare_panel::CompareDrawerState,
     pub view3d: view3d::View3dState,
     pub about_open: bool,
@@ -59,6 +61,7 @@ impl Default for ToolDrawers {
             multiphysics: Default::default(),
             heatsink: Default::default(),
             euler2d: Default::default(),
+            lbm: Default::default(),
             compare: Default::default(),
             view3d: Default::default(),
             about_open: false,
@@ -77,6 +80,7 @@ impl ToolDrawers {
         self.multiphysics.poll(ctx);
         self.heatsink.poll(ctx);
         self.euler2d.poll(ctx);
+        self.lbm.poll(ctx);
         self.airfoil.poll(ctx)
     }
 
@@ -136,6 +140,7 @@ impl ToolDrawers {
             workspace_root,
             release_label,
         );
+        lbm_panel::draw_lbm_drawer(ctx, lang, pal, &mut self.lbm, workspace_root, release_label);
         compare_panel::draw_compare_drawer(
             ctx,
             lang,
@@ -170,6 +175,7 @@ pub use drawers::{draw_lab_manual_drawer, format_vv_tier3_footer};
 pub use euler2d_panel::{draw_euler2d_drawer, euler2d_raw_fa_labels, Euler2dDrawerState};
 pub use heatsink_panel::{draw_heatsink_drawer, heatsink_raw_fa_labels, HeatSinkDrawerState};
 pub use icons::{paint_icon, paint_icon_mono, paint_icon_themed, paint_ok_brand_logo, IconFamily};
+pub use lbm_panel::{draw_lbm_drawer, lbm_raw_fa_labels, LbmDrawerState, LbmDrawerTab};
 pub use model_tree::{
     compute_model_tree_nodes, compute_model_tree_nodes_with_skew, model_tree_raw_fa_labels,
     ModelTreeNode, ModelTreeNodeKind, ModelTreeStatusInput, NodeStatus,

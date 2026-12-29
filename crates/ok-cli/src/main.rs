@@ -13,7 +13,9 @@ mod gci_auto_cmd;
 mod gci_cmd;
 mod heatsink_cmd;
 mod hx_cmd;
+mod lbm_cmd;
 mod multiphysics_cmd;
+mod pod_cmd;
 mod script_cmd;
 mod showcase_cmd;
 mod sweep_cmd;
@@ -452,6 +454,63 @@ enum Commands {
         #[arg(long, default_value = "assets/showcase")]
         out_dir: PathBuf,
     },
+    /// Run the GPU-Native `D3Q19` LBM auxiliary solver (`Esoteric-Pull`, `FP16S`, `TRT`, optional `Smagorinsky`) and export final compressed `.vtu`.
+    Lbm {
+        /// Built-in LBM preset (`cavity3d` or `cylinder`).
+        #[arg(long, default_value = "cavity3d")]
+        preset: String,
+        /// Grid size parameter `N` (`64` or `128` for 3D cavity; resolution scale for cylinder).
+        #[arg(long, default_value_t = 64)]
+        n: usize,
+        /// Optional Reynolds number (default: `100.0`).
+        #[arg(long)]
+        re: Option<f64>,
+        /// Number of collision-streaming timesteps.
+        #[arg(long, default_value_t = 500)]
+        steps: usize,
+        /// Enable local Smagorinsky LES turbulence model (`C_s = 0.173`).
+        #[arg(long, default_value_t = false)]
+        smagorinsky: bool,
+        /// Force CPU fallback instead of GPU `wgpu/WGSL`.
+        #[arg(long, default_value_t = false)]
+        cpu: bool,
+        /// Skip writing final compressed `.vtu` file (benchmark telemetry only).
+        #[arg(long, default_value_t = false)]
+        no_vtu: bool,
+        /// Destination directory for compressed `.vtu`, `lbm_summary.json`, and optional `lbm_forces.csv`.
+        #[arg(long, default_value = "tmp/lbm")]
+        out_dir: PathBuf,
+    },
+    /// Train a pure-Rust `O(M^2)` Method of Snapshots `POD/ROM` (`K = U^T U` + Jacobi SVD + RBF) and evaluate held-out & extrapolation accuracy.
+    Pod {
+        /// Built-in FVM case (`cavity`, `poiseuille`, or `heatsink`).
+        #[arg(long, default_value = "cavity")]
+        case: String,
+        /// Base mesh resolution `N` (e.g. `24`).
+        #[arg(long, default_value_t = 24)]
+        n: usize,
+        /// Comma-separated training snapshot parameters (e.g. `50,100,150,250`).
+        #[arg(long, default_value = "50,100,150,250")]
+        snapshots: String,
+        /// Held-out evaluation parameter (e.g. `200`).
+        #[arg(long, default_value_t = 200.0)]
+        eval: f64,
+        /// Optional out-of-range extrapolation check parameter (auto-selected if omitted).
+        #[arg(long)]
+        extrap: Option<f64>,
+        /// Optional truncation mode count `r`.
+        #[arg(long)]
+        modes: Option<usize>,
+        /// Maximum FVM SIMPLE iterations per snapshot solve.
+        #[arg(long, default_value_t = 1200)]
+        max_iters: usize,
+        /// FVM residual convergence tolerance per snapshot.
+        #[arg(long, default_value_t = 1e-6)]
+        tol: f64,
+        /// Output directory for `pod_summary.json` and offline FA/EN HTML reports with `<svg>` charts.
+        #[arg(long, default_value = "tmp/pod")]
+        out_dir: PathBuf,
+    },
     /// Display engine version, Clean-Room license, and workspace module status.
     Version,
 }
@@ -762,34 +821,57 @@ fn main() -> ExitCode {
         ),
         Commands::Bench { out, include_250k } => bench_cmd::run_bench_command(&out, include_250k),
         Commands::RenderShowcase { out_dir } => showcase_cmd::run_showcase_command(&out_dir),
+        Commands::Lbm {
+            preset,
+            n,
+            re,
+            steps,
+            smagorinsky,
+            cpu,
+            no_vtu,
+            out_dir,
+        } => lbm_cmd::run_lbm_command(&preset, n, re, steps, smagorinsky, cpu, no_vtu, &out_dir),
+        Commands::Pod {
+            case,
+            n,
+            snapshots,
+            eval,
+            extrap,
+            modes,
+            max_iters,
+            tol,
+            out_dir,
+        } => pod_cmd::run_pod_command(
+            &case, n, &snapshots, eval, extrap, modes, max_iters, tol, &out_dir,
+        ),
         Commands::Version => {
             println!("ok-cfd {OK_VERSION}");
             println!("license: {OK_LICENSE} (Clean-Room)");
             println!("schema_version: {SCHEMA_VERSION}");
             println!(
-                "phase: 29 / v1.2.0 (Flagship Visual Redesign: Full-Canvas Landing Page, Pixel-Faithful OK Brand Emblem, Non-Overlapping Viewport Toolbar, Single Unified Console/Plot Dock, Deep Slate-Navy & Blueprint Themes, Modern Pill Charts & Floating Colorbar/HUD; builds on Phase 28 v1.1.0, Phase 27 v1.0.0, Phase 26 v1.0.0-rc9, Phase 25 v1.0.0-rc8, Phase 24 v1.0.0-rc7, Phase 23 v1.0.0-rc6, Phase 22 v1.0.0-rc5, Phase 21 v1.0.0-rc4, Phase 20 v1.0.0-rc3, Phase 19 v1.0.0-rc2, Phase 18 v1.0.0-rc1, Phase 7 v0.9.1)"
+                "phase: 30 / v1.3.0 (Computational Leap: GPU-Native D3Q19 LBM Esoteric-Pull FP16S TRT+Smagorinsky on wgpu/WGSL + Method of Snapshots POD/ROM with O(M^2) Jacobi SVD & RBF + RCM/FP32-AMG; builds on Phase 29 v1.2.0, Phase 28 v1.1.0, Phase 27 v1.0.0, Phase 26 v1.0.0-rc9, Phase 25 v1.0.0-rc8, Phase 24 v1.0.0-rc7, Phase 23 v1.0.0-rc6, Phase 22 v1.0.0-rc5, Phase 21 v1.0.0-rc4, Phase 20 v1.0.0-rc3, Phase 19 v1.0.0-rc2, Phase 18 v1.0.0-rc1, Phase 7 v0.9.1)"
             );
-            println!("release_target: v1.2.0 (internal crate version 0.1.0 kept for frozen Phase 0 contract)");
+            println!("release_target: v1.3.0 (internal crate version 0.1.0 kept for frozen Phase 0 contract)");
             println!("repository: {}", ok_core::REPO_URL);
-            println!("releases: {}", ok_core::CURRENT_RELEASE_URL);
+            println!("releases: {}", ok_core::PHASE30_RELEASE_URL);
             println!("modules:");
             println!("  ok-core   : implemented (schema, sha256, gci 2D/3D)");
             println!(
                 "  ok-mesh   : implemented (SoA/LDU, CSR, 2D/3D/skewed/stretched/BFS, Gmsh v4.1, BVH+rayon)"
             );
             println!(
-                "  ok-linalg : implemented (LDU, CSR+rayon, PCG, BiCGSTAB, Jacobi/SGS/AMG, optional wgpu)"
+                "  ok-linalg : implemented (LDU, CSR+rayon, PCG, BiCGSTAB, Jacobi/SGS/AMG, FP32-AMG, RCM, optional wgpu)"
             );
             println!(
                 "  ok-fvm    : implemented (WLS+rayon, Barth-Jespersen/Venkatakrishnan, Rhie-Chow)"
             );
             println!(
-                "  ok-solver : implemented (SIMPLE+AMG, Boussinesq, PISO, PIMPLE, k-omega SST O1/O2 smooth all-y+)"
+                "  ok-solver : implemented (SIMPLE+AMG, Boussinesq, PISO, PIMPLE, k-omega SST, GPU-LBM D3Q19 FP16S, POD/ROM)"
             );
-            println!("  ok-io     : implemented (ParaView XML .vtu + .pvd)");
+            println!("  ok-io     : implemented (ParaView XML .vtu + zlib binary .vtu + .pvd)");
             println!("  ok-mcp    : implemented (JSON-RPC 2.0 stdio, 7 tools, sandbox guard)");
             println!(
-                "  ok-cli    : implemented (validate, inspect-mesh, export-vtu, run, gci, mcp, gpu-info, version)"
+                "  ok-cli    : implemented (validate, inspect-mesh, export-vtu, run, gci, lbm, pod, bench, mcp, gpu-info, version)"
             );
             println!("designed_by: Osameh Karimi");
             ExitCode::SUCCESS

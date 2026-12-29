@@ -16,8 +16,9 @@ pub use compare::{
     CompareSide,
 };
 pub use compression::{
-    base64_encode, load_compressed_snapshot, save_compressed_snapshot, write_vtu_binary_compressed,
-    zlib_compress_fast, zlib_decompress, CompressionCodec,
+    base64_encode, load_compressed_snapshot, save_compressed_snapshot,
+    write_structured_grid_vtu_compressed, write_vtu_binary_compressed, zlib_compress_fast,
+    zlib_decompress, CompressionCodec,
 };
 pub use export::{
     forces_csv_path, profile_csv_path, render_offline_html_report,

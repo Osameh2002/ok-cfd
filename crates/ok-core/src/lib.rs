@@ -56,6 +56,9 @@ pub const LATEST_RELEASE_TAG: &str = "v1.1.0";
 pub const LATEST_RELEASE_URL: &str = "https://github.com/Osameh2002/ok-cfd/releases/tag/v1.1.0";
 pub const CURRENT_RELEASE_TAG: &str = "v1.2.0";
 pub const CURRENT_RELEASE_URL: &str = "https://github.com/Osameh2002/ok-cfd/releases/tag/v1.2.0";
+/// Phase 30 (`v1.3.0`) release tag & URL (keeps `LATEST_RELEASE_TAG`/`CURRENT_RELEASE_TAG` frozen for Phase 28/29 tests).
+pub const PHASE30_RELEASE_TAG: &str = "v1.3.0";
+pub const PHASE30_RELEASE_URL: &str = "https://github.com/Osameh2002/ok-cfd/releases/tag/v1.3.0";
 pub const DOCS_URL: &str = "https://github.com/Osameh2002/ok-cfd/tree/master/docs";
 pub const ISSUES_URL: &str = "https://github.com/Osameh2002/ok-cfd/issues";
 pub const AUTHOR_CREDIT: &str = "Design by Osameh Karimi";

@@ -10,6 +10,14 @@ pub mod governor;
 pub mod gpu;
 pub mod reorder;
 
+#[cfg(feature = "gpu")]
+pub use bytemuck;
+#[cfg(feature = "gpu")]
+pub use pollster;
+pub use rayon;
+#[cfg(feature = "gpu")]
+pub use wgpu;
+
 pub use amg::{AmgConfig, AmgMixedWorkspace, AmgWorkspace, CsrMatrix, PARALLEL_THRESHOLD};
 pub use governor::{
     build_laplacian_2d, run_in_thread_pool, CalibrationProfile, ComputeGovernor, GovernorDecision,

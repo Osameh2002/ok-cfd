@@ -429,6 +429,202 @@ pub fn write_vtu_binary_compressed(
     Ok(())
 }
 
+/// Write a **zlib-compressed binary ParaView `.vtu`** (`compressor="vtkZLibDataCompressor"`)
+/// directly from a 3D Cartesian LBM/structured grid `(nx, ny, nz)` without allocating an
+/// unstructured FVM face graph — suitable for `64^3` (`262k` cells) and `128^3` (`2.1M` cells).
+///
+/// Cell index convention: `idx = x + nx * (y + ny * z)`.
+#[allow(clippy::too_many_arguments)]
+pub fn write_structured_grid_vtu_compressed(
+    nx: usize,
+    ny: usize,
+    nz: usize,
+    dx: f32,
+    rho: &[f32],
+    ux: &[f32],
+    uy: &[f32],
+    uz: &[f32],
+    flags: Option<&[u8]>,
+    output_path: &Path,
+) -> Result<u64, CoreError> {
+    let n_cells = nx
+        .checked_mul(ny)
+        .and_then(|v| v.checked_mul(nz))
+        .ok_or_else(|| CoreError::Validation("structured grid dimensions overflow".to_owned()))?;
+    if n_cells == 0 {
+        return Err(CoreError::Validation(
+            "structured grid dimensions must be >= 1".to_owned(),
+        ));
+    }
+    if rho.len() != n_cells || ux.len() != n_cells || uy.len() != n_cells || uz.len() != n_cells {
+        return Err(CoreError::Validation(format!(
+            "structured VTU field length mismatch (expected {n_cells})"
+        )));
+    }
+    if let Some(fl) = flags {
+        if fl.len() != n_cells {
+            return Err(CoreError::Validation(format!(
+                "structured VTU flags length {} != {n_cells}",
+                fl.len()
+            )));
+        }
+    }
+    if rho
+        .iter()
+        .chain(ux.iter())
+        .chain(uy.iter())
+        .chain(uz.iter())
+        .any(|v| !v.is_finite())
+    {
+        return Err(CoreError::Validation(
+            "structured VTU fields contain non-finite values".to_owned(),
+        ));
+    }
+    if let Some(parent) = output_path.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent)?;
+        }
+    }
+
+    let npx = nx + 1;
+    let npy = ny + 1;
+    let npz = nz + 1;
+    let n_points = npx * npy * npz;
+
+    let file = File::create(output_path)?;
+    let mut w = BufWriter::with_capacity(512 * 1024, file);
+    writeln!(w, r#"<?xml version="1.0"?>"#)?;
+    writeln!(
+        w,
+        r#"<VTKFile type="UnstructuredGrid" version="0.1" byte_order="LittleEndian" header_type="UInt32" compressor="vtkZLibDataCompressor">"#
+    )?;
+    writeln!(w, "  <UnstructuredGrid>")?;
+    writeln!(
+        w,
+        r#"    <Piece NumberOfPoints="{n_points}" NumberOfCells="{n_cells}">"#
+    )?;
+
+    // Points (Float32 x 3)
+    let mut pts_raw = Vec::with_capacity(n_points * 12);
+    for k in 0..npz {
+        let z = k as f32 * dx;
+        for j in 0..npy {
+            let y = j as f32 * dx;
+            for i in 0..npx {
+                let x = i as f32 * dx;
+                pts_raw.extend_from_slice(&x.to_le_bytes());
+                pts_raw.extend_from_slice(&y.to_le_bytes());
+                pts_raw.extend_from_slice(&z.to_le_bytes());
+            }
+        }
+    }
+    writeln!(w, "      <Points>")?;
+    writeln!(
+        w,
+        r#"        <DataArray type="Float32" NumberOfComponents="3" format="binary">{}</DataArray>"#,
+        encode_vtk_zlib_binary(&pts_raw)
+    )?;
+    writeln!(w, "      </Points>")?;
+    drop(pts_raw);
+
+    // Cells: VTK_HEXAHEDRON (12), 8 nodes per cell (Int32)
+    let node_id = |i: usize, j: usize, k: usize| -> i32 { (i + npx * (j + npy * k)) as i32 };
+    let mut conn_raw = Vec::with_capacity(n_cells * 32);
+    for k in 0..nz {
+        for j in 0..ny {
+            for i in 0..nx {
+                let verts = [
+                    node_id(i, j, k),
+                    node_id(i + 1, j, k),
+                    node_id(i + 1, j + 1, k),
+                    node_id(i, j + 1, k),
+                    node_id(i, j, k + 1),
+                    node_id(i + 1, j, k + 1),
+                    node_id(i + 1, j + 1, k + 1),
+                    node_id(i, j + 1, k + 1),
+                ];
+                for v in verts {
+                    conn_raw.extend_from_slice(&v.to_le_bytes());
+                }
+            }
+        }
+    }
+    let conn_b64 = encode_vtk_zlib_binary(&conn_raw);
+    drop(conn_raw);
+
+    let mut off_raw = Vec::with_capacity(n_cells * 4);
+    for c in 1..=n_cells {
+        off_raw.extend_from_slice(&((c * 8) as i32).to_le_bytes());
+    }
+    let off_b64 = encode_vtk_zlib_binary(&off_raw);
+    drop(off_raw);
+
+    let types_raw = vec![12_u8; n_cells];
+    let types_b64 = encode_vtk_zlib_binary(&types_raw);
+    drop(types_raw);
+
+    writeln!(w, "      <Cells>")?;
+    writeln!(
+        w,
+        r#"        <DataArray type="Int32" Name="connectivity" format="binary">{conn_b64}</DataArray>"#
+    )?;
+    writeln!(
+        w,
+        r#"        <DataArray type="Int32" Name="offsets" format="binary">{off_b64}</DataArray>"#
+    )?;
+    writeln!(
+        w,
+        r#"        <DataArray type="UInt8" Name="types" format="binary">{types_b64}</DataArray>"#
+    )?;
+    writeln!(w, "      </Cells>")?;
+
+    // CellData: rho, U (3-component), |U|, optional cell_flag
+    writeln!(w, "      <CellData>")?;
+    let mut rho_raw = Vec::with_capacity(n_cells * 4);
+    let mut umag_raw = Vec::with_capacity(n_cells * 4);
+    let mut uvec_raw = Vec::with_capacity(n_cells * 12);
+    for c in 0..n_cells {
+        rho_raw.extend_from_slice(&rho[c].to_le_bytes());
+        let mag = (ux[c] * ux[c] + uy[c] * uy[c] + uz[c] * uz[c]).sqrt();
+        umag_raw.extend_from_slice(&mag.to_le_bytes());
+        uvec_raw.extend_from_slice(&ux[c].to_le_bytes());
+        uvec_raw.extend_from_slice(&uy[c].to_le_bytes());
+        uvec_raw.extend_from_slice(&uz[c].to_le_bytes());
+    }
+    writeln!(
+        w,
+        r#"        <DataArray type="Float32" Name="rho" format="binary">{}</DataArray>"#,
+        encode_vtk_zlib_binary(&rho_raw)
+    )?;
+    drop(rho_raw);
+    writeln!(
+        w,
+        r#"        <DataArray type="Float32" Name="U_mag" format="binary">{}</DataArray>"#,
+        encode_vtk_zlib_binary(&umag_raw)
+    )?;
+    drop(umag_raw);
+    writeln!(
+        w,
+        r#"        <DataArray type="Float32" Name="U" NumberOfComponents="3" format="binary">{}</DataArray>"#,
+        encode_vtk_zlib_binary(&uvec_raw)
+    )?;
+    drop(uvec_raw);
+    if let Some(fl) = flags {
+        writeln!(
+            w,
+            r#"        <DataArray type="UInt8" Name="cell_flag" format="binary">{}</DataArray>"#,
+            encode_vtk_zlib_binary(fl)
+        )?;
+    }
+    writeln!(w, "      </CellData>")?;
+    writeln!(w, "    </Piece>")?;
+    writeln!(w, "  </UnstructuredGrid>")?;
+    writeln!(w, "</VTKFile>")?;
+    w.flush()?;
+    let bytes = fs::metadata(output_path)?.len();
+    Ok(bytes)
+}
+
 const SNAP_MAGIC: [u8; 8] = *b"OKSNAP01";
 
 /// Save a lossless compressed restart snapshot (`OKSNAP01` header + zlib payload).
