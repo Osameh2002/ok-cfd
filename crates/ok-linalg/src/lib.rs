@@ -5,10 +5,15 @@
 //! and perform **zero heap allocations** inside iteration loops.
 
 pub mod amg;
+pub mod governor;
 #[cfg(feature = "gpu")]
 pub mod gpu;
 
 pub use amg::{AmgConfig, AmgWorkspace, CsrMatrix, PARALLEL_THRESHOLD};
+pub use governor::{
+    build_laplacian_2d, run_in_thread_pool, CalibrationProfile, ComputeGovernor, GovernorDecision,
+    HardwareSnapshot, MemoryEstimate, PowerProfile, RuntimeTelemetry, SolverWorkloadKind,
+};
 
 /// Requested linear-solver execution backend (`--backend auto|cpu|gpu`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

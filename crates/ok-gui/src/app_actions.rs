@@ -311,8 +311,117 @@ impl OkGuiApp {
                 self.tools.euler2d.open = !self.tools.euler2d.open;
             }
             TaskPageAction::RunGciAuto => self.trigger_one_click_gci_auto(),
+            TaskPageAction::PowerProfileChanged => {
+                let p = self.tools.governor.cal.profile;
+                self.max_threads = p.recommended_threads(self.logical_cpus);
+                let _ = ok_linalg::configure_max_threads(Some(self.max_threads));
+                self.console.push(
+                    ConsoleLevel::Param,
+                    format!(
+                        "ComputeGovernor profile={} (threads={}, crossover={})",
+                        p.as_str(),
+                        self.max_threads,
+                        self.tools.governor.cal.crossover_cells
+                    ),
+                );
+            }
+            TaskPageAction::RecalibrateGovernor => {
+                let cache =
+                    std::path::PathBuf::from(&self.mcp_workspace_root).join("hw_profile.json");
+                let p = self.tools.governor.cal.profile;
+                self.tools.governor = ok_linalg::ComputeGovernor::init(Some(&cache), p, true);
+                let cal = &self.tools.governor.cal;
+                self.console.push(
+                    ConsoleLevel::Info,
+                    format!(
+                        "Governor recalibrated in {:.1} ms: crossover={} cells (CPU {:.1} / GPU {:.1} Mcell/s)",
+                        cal.calibration_ms,
+                        cal.crossover_cells,
+                        cal.cpu_mcells_per_s,
+                        cal.gpu_mcells_per_s
+                    ),
+                );
+            }
             TaskPageAction::SelectDockTab(t) => self.dock_tab = t,
             _ => {}
+        }
+    }
+
+    pub(super) fn sync_window_title(&mut self, ctx: &egui::Context) {
+        let name = self
+            .project_path
+            .as_ref()
+            .and_then(|p| p.file_name())
+            .and_then(|s| s.to_str())
+            .map(str::to_owned)
+            .or_else(|| self.snapshot.as_ref().map(|s| s.case_label.clone()))
+            .unwrap_or_else(|| "Untitled".to_owned());
+        let star = if self.project_dirty { " *" } else { "" };
+        let title = format!("OK (ok-cfd {RELEASE_LABEL}) — {name}{star}");
+        if title != self.last_window_title {
+            self.last_window_title = title.clone();
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
+        }
+    }
+
+    pub(super) fn handle_shortcuts(&mut self, ctx: &egui::Context) {
+        let (cs, co, cr, cz, cy) = ctx.input(|i| {
+            let c = i.modifiers.ctrl || i.modifiers.command;
+            let sh = i.modifiers.shift;
+            (
+                c && i.key_pressed(egui::Key::S),
+                c && i.key_pressed(egui::Key::O),
+                c && i.key_pressed(egui::Key::R),
+                c && !sh && i.key_pressed(egui::Key::Z),
+                (c && i.key_pressed(egui::Key::Y)) || (c && sh && i.key_pressed(egui::Key::Z)),
+            )
+        });
+        if cs {
+            self.trigger_save_case(true);
+        } else if co {
+            self.trigger_open_case();
+        } else if cr && !self.running {
+            if self.transient_selected {
+                self.start_vortex_run();
+            } else {
+                self.start_run();
+            }
+        } else if cz {
+            let cur = self.snap_case("edit");
+            if let Some(p) = self.tools.undo.undo(cur) {
+                self.restore_case(p, "Undo");
+            }
+        } else if cy {
+            let cur = self.snap_case("edit");
+            if let Some(n) = self.tools.undo.redo(cur) {
+                self.restore_case(n, "Redo");
+            }
+        }
+    }
+
+    pub(super) fn live_telemetry(&self) -> Option<ok_linalg::RuntimeTelemetry> {
+        let cells = self.snapshot.as_ref().map_or(0, |s| s.mesh.n_cells);
+        let elapsed_s = self
+            .tools
+            .solve_start
+            .map_or(0.0, |t0| t0.elapsed().as_secs_f64());
+        if self.running && elapsed_s > 0.01 {
+            let dec = self.tools.governor.decide(
+                ok_linalg::ComputeBackend::Auto,
+                ok_linalg::SolverWorkloadKind::LaminarSimple,
+                cells.max(64),
+                cells.max(64).saturating_mul(2),
+            );
+            Some(ok_linalg::RuntimeTelemetry::compute(
+                self.latest_iter.unwrap_or(0),
+                self.max_iterations,
+                cells,
+                elapsed_s,
+                &dec,
+                &self.tools.governor.cal.hw.gpu_name,
+            ))
+        } else {
+            None
         }
     }
 

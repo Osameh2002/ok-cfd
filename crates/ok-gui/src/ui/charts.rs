@@ -6,6 +6,7 @@ use ok_solver::SolveProgress;
 
 use crate::i18n::Lang;
 use crate::ui::theme::Palette;
+use crate::vv_overlay::{load_tmr_overlay_dataset, TmrOverlayKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BottomChartTab {
@@ -40,6 +41,19 @@ pub fn draw_charts_panel(
                     *selected_xy_id = c.id.to_owned();
                 }
             }
+            let ov_id = egui::Id::new("ok_tmr_overlay_kind");
+            let mut ov_kind = ui
+                .ctx()
+                .data(|d| d.get_temp::<TmrOverlayKind>(ov_id).unwrap_or_default());
+            egui::ComboBox::from_id_salt("tmr_overlay_cb")
+                .selected_text(lang.t(ov_kind.label_en(), ov_kind.label_fa()))
+                .width(145.0)
+                .show_ui(ui, |ui| {
+                    for k in TmrOverlayKind::ALL {
+                        ui.selectable_value(&mut ov_kind, k, lang.t(k.label_en(), k.label_fa()));
+                    }
+                });
+            ui.ctx().data_mut(|d| d.insert_temp(ov_id, ov_kind));
         }
     });
 
@@ -156,6 +170,12 @@ fn draw_xy_plot_canvas(
         return;
     };
 
+    let ov_id = egui::Id::new("ok_tmr_overlay_kind");
+    let ov_kind = ui
+        .ctx()
+        .data(|d| d.get_temp::<TmrOverlayKind>(ov_id).unwrap_or_default());
+    let overlay = load_tmr_overlay_dataset(ov_kind);
+
     let inner = rect.shrink2(Vec2::new(58.0, 22.0));
     let mut x_min = f64::INFINITY;
     let mut x_max = f64::NEG_INFINITY;
@@ -166,6 +186,14 @@ fn draw_xy_plot_canvas(
         x_max = x_max.max(x);
         y_min = y_min.min(y);
         y_max = y_max.max(y);
+    }
+    if let Some(ov) = &overlay {
+        for &[x, y] in &ov.points {
+            x_min = x_min.min(x);
+            x_max = x_max.max(x);
+            y_min = y_min.min(y);
+            y_max = y_max.max(y);
+        }
     }
     let dx = (x_max - x_min).max(1e-12);
     let dy_raw = (y_max - y_min).abs();
@@ -232,6 +260,29 @@ fn draw_xy_plot_canvas(
         })
         .collect();
     p.add(egui::Shape::line(pts, Stroke::new(2.0_f32, pal.series_xy)));
+    if let Some(ov) = &overlay {
+        let dot_col = egui::Color32::from_rgb(239, 68, 68);
+        for &[x, y] in &ov.points {
+            let fx = ((x - x_min) / dx).clamp(0.0, 1.0) as f32;
+            let fy = (1.0 - ((y - y_lo) / y_span).clamp(0.0, 1.0)) as f32;
+            let center = Pos2::new(
+                inner.left() + fx * inner.width(),
+                inner.top() + fy * inner.height(),
+            );
+            p.circle_stroke(center, 3.0, Stroke::new(1.3_f32, dot_col));
+        }
+        p.text(
+            Pos2::new(inner.right() - 4.0, rect.top() + 3.0),
+            egui::Align2::RIGHT_TOP,
+            format!(
+                "● NASA TMR Raw Data ({}, n={})",
+                ov.source_file,
+                ov.points.len()
+            ),
+            egui::FontId::monospace(9.5),
+            dot_col,
+        );
+    }
     p.text(
         Pos2::new(inner.left() + 4.0, rect.top() + 3.0),
         egui::Align2::LEFT_TOP,

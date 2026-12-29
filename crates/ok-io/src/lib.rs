@@ -5,6 +5,7 @@ pub mod compare;
 pub mod export;
 pub mod gci_report;
 pub mod okscript;
+pub mod png_export;
 pub mod profiles;
 pub mod project;
 pub mod sweep;
@@ -24,6 +25,9 @@ pub use gci_report::{
     write_gci_auto_outputs, GciAutoPaths, GciAutoReport, GciGridLevel,
 };
 pub use okscript::{load_okscript_file, parse_okscript, ScriptCommandKind, ScriptStep};
+pub use png_export::{
+    adler32, crc32, encode_png_rgba, inspect_png_header, write_png_rgba, PngColormap, RasterCanvas,
+};
 pub use profiles::{
     extract_xy_profiles, select_centerline_and_wall, ProfileExtractContext, ProfileSelection,
     XyCurve, XyPlotKind,

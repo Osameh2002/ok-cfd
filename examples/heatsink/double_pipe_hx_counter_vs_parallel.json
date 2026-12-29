@@ -1,0 +1,18 @@
+{
+  "title": "Double-Pipe Heat Exchanger — Parallel-Flow vs Counter-Flow (Incropera LMTD & epsilon-NTU)",
+  "mode": "both",
+  "hot_fluid": "water_20c",
+  "cold_fluid": "water_20c",
+  "wall_solid": "copper_pure",
+  "length_m": 10.0,
+  "r_inner_m": 0.012,
+  "r_outer_m": 0.014,
+  "r_shell_m": 0.024,
+  "m_dot_hot_kg_s": 0.10,
+  "m_dot_cold_kg_s": 0.15,
+  "t_hot_in_k": 360.0,
+  "t_cold_in_k": 295.0,
+  "nx": 120,
+  "cli": "ok-cfd hx --mode both --hot water_20c --cold water_20c --wall copper_pure --out-dir tmp/hx_compare",
+  "analytical_reference": "Incropera & DeWitt Chapter 11: exact LMTD and epsilon-NTU relations with cylindrical wall conduction ln(r_o/r_i)/(2*pi*k_w*L)"
+}

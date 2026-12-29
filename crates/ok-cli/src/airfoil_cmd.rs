@@ -17,7 +17,7 @@ use ok_solver::{
     SstSolver,
 };
 
-const RELEASE_LABEL: &str = "v1.0.0-rc9";
+const RELEASE_LABEL: &str = "v1.0.0";
 
 #[derive(Debug, Clone)]
 struct AirfoilPolarRow {
@@ -122,6 +122,7 @@ fn solve_one_aoa(
     aoa_deg: f64,
     max_iters: usize,
     tol: f64,
+    wall_resolved: bool,
 ) -> Result<AirfoilPolarRow, String> {
     let t0 = Instant::now();
     let rho = 1.0_f64;
@@ -132,25 +133,35 @@ fn solve_one_aoa(
     let sha = sha256_hex(format!("airfoil_{naca_code}_{model}_{re}_{aoa_deg}").as_bytes());
 
     if model.eq_ignore_ascii_case("sst") {
+        let high_aoa = wall_resolved || aoa_deg.abs() >= 5.5;
         let cfg = SstConfig {
             rho,
             mu,
             k_inlet: 1.5 * (0.01 * u_inf).powi(2),
             omega_inlet: 5.0 * u_inf / chord,
-            max_iterations: max_iters,
+            max_iterations: if wall_resolved {
+                max_iters.max(2500)
+            } else {
+                max_iters
+            },
             residual_tolerance: tol.max(1e-5),
-            urf_u: 0.45,
-            urf_p: 0.2,
-            urf_turb: 0.4,
+            urf_u: if high_aoa { 0.30 } else { 0.45 },
+            urf_p: if high_aoa { 0.15 } else { 0.2 },
+            urf_turb: if high_aoa { 0.30 } else { 0.4 },
             initial_velocity: [u_inf * alpha.cos(), u_inf * alpha.sin(), 0.0],
             wall_patches: vec!["airfoil".to_owned()],
             log_every: None,
+        };
+        let mom_scheme = if wall_resolved {
+            ConvectionScheme::Upwind
+        } else {
+            ConvectionScheme::LimitedLinearUpwind(SlopeLimiter::Venkatakrishnan { k: 1.0 })
         };
         let (sol, rep) = SstSolver::solve_with_options(
             mesh,
             &bcs,
             &cfg,
-            ConvectionScheme::LimitedLinearUpwind(SlopeLimiter::Venkatakrishnan { k: 1.0 }),
+            mom_scheme,
             ConvectionScheme::Upwind,
             Preconditioner::Amg,
             "airfoil_sst",
@@ -421,26 +432,42 @@ fn render_html(
     let cd_svg = svg_polyline(&cd_pts, "Cd(α) [-]", "α [deg]", "Cd", false, "#b45309");
     let ld_svg = svg_polyline(&ld_pts, "L/D(α) [-]", "α [deg]", "L/D", false, "#0f766e");
 
+    let has_unconv = rows.iter().any(|r| !r.converged);
+    let unconv_banner = if has_unconv {
+        if fa {
+            r#"<div class="danger"><strong>هشدار علمی (UNCONVERGED / NOT FOR DESIGN):</strong> یک یا چند زاویهٔ حمله به تلرانس همگرایی نرسیده‌اند و نباید به‌عنوان دادهٔ طراحی یا منحنی پایدار استفاده شوند.</div>"#
+        } else {
+            r#"<div class="danger"><strong>WARNING — UNCONVERGED / NOT FOR DESIGN:</strong> One or more angles of attack did not reach residual tolerance and must NOT be used for aerodynamic design.</div>"#
+        }
+    } else {
+        ""
+    };
     let mut trows = String::new();
     for r in rows {
-        let cls = if r.converged { "ok" } else { "warn" };
+        let cls = if r.converged { "ok" } else { "danger-cell" };
+        let conv_lbl = if r.converged {
+            "true"
+        } else {
+            "false — UNCONVERGED / NOT FOR DESIGN"
+        };
         let ld_s = r.l_over_d.map_or("—".to_owned(), |v| format!("{v:.3}"));
         let _ = writeln!(
             trows,
-            r#"<tr><td class="num">{:.2}</td><td class="num">{:.5}</td><td class="num">{:.5}</td><td class="num">{:.5}</td><td class="num">{:.5}</td><td class="num">{:.5}</td><td class="num">{ld_s}</td><td class="num">{}</td><td class="{cls}">{}</td><td class="num">{:.2e}</td></tr>"#,
-            r.aoa_deg, r.cl, r.cd, r.cd_p, r.cd_v, r.cm_c4, r.iters, r.converged, r.mass_imbalance
+            r#"<tr><td class="num">{:.2}</td><td class="num">{:.5}</td><td class="num">{:.5}</td><td class="num">{:.5}</td><td class="num">{:.5}</td><td class="num">{:.5}</td><td class="num">{ld_s}</td><td class="num">{}</td><td class="{cls}">{conv_lbl}</td><td class="num">{:.2e}</td></tr>"#,
+            r.aoa_deg, r.cl, r.cd, r.cd_p, r.cd_v, r.cm_c4, r.iters, r.mass_imbalance
         );
     }
 
     format!(
         r#"<!DOCTYPE html>
 <html lang="{hlang}" dir="{dir}"><head><meta charset="utf-8"/><title>{title}</title>
-<style>body{{font-family:"Vazirmatn","IRANSansX","Segoe UI","Tahoma",sans-serif;margin:22px;color:#1e293b}}h1{{color:#0b63ce;font-size:21px;margin:0 0 6px}}.meta{{color:#475569;font-size:13px;margin:4px 0}}.card{{border:1px solid #cbd5e1;border-radius:8px;padding:12px 14px;margin:12px 0}}table{{width:100%;border-collapse:collapse;font-size:12px}}th,td{{border:1px solid #cbd5e1;padding:5px 6px;text-align:center}}th{{background:#eff6ff}}.num{{font-family:monospace;direction:ltr}}.ok{{background:#dcfce7;color:#166534;font-weight:700}}.warn{{background:#fef3c7;color:#92400e;font-weight:700}}</style>
+<style>body{{font-family:"Vazirmatn","IRANSansX","Segoe UI","Tahoma",sans-serif;margin:22px;color:#1e293b}}h1{{color:#0b63ce;font-size:21px;margin:0 0 6px}}.meta{{color:#475569;font-size:13px;margin:4px 0}}.card{{border:1px solid #cbd5e1;border-radius:8px;padding:12px 14px;margin:12px 0}}.danger{{background:#fef2f2;border:2px solid #dc2626;border-radius:6px;padding:9px 12px;color:#991b1b;font-size:13px;margin:10px 0}}table{{width:100%;border-collapse:collapse;font-size:12px}}th,td{{border:1px solid #cbd5e1;padding:5px 6px;text-align:center}}th{{background:#eff6ff}}.num{{font-family:monospace;direction:ltr}}.ok{{background:#dcfce7;color:#166534;font-weight:700}}.danger-cell{{background:#fee2e2;color:#991b1b;font-weight:700}}</style>
 </head><body><h1>{title}</h1>
 <div class="meta">Model: <strong>{model}</strong> | Re = <strong>{re:.2e}</strong> | C-grid cells: <strong>{n_cells}</strong> | Status: <strong>SecondaryTheory</strong></div>
 <div class="meta">{note}</div>
+{unconv_banner}
 <div class="card" dir="ltr">{cp_svg}{cl_svg}{cd_svg}{ld_svg}</div>
-<div class="card"><table><tr><th>α [deg]</th><th>Cl</th><th>Cd</th><th>Cd_p</th><th>Cd_v</th><th>Cm,c/4</th><th>L/D</th><th>iters</th><th>conv</th><th>mass_imb</th></tr>{trows}</table></div>
+<div class="card"><table><tr><th>α [deg]</th><th>Cl</th><th>Cd</th><th>Cd_p</th><th>Cd_v</th><th>Cm,c/4</th><th>L/D</th><th>iters</th><th>conv / status</th><th>mass_imb</th></tr>{trows}</table></div>
 <footer style="margin-top:14px;padding-top:8px;border-top:1px solid #cbd5e1;font-size:11.5px;color:#475569">Generated by OK CFD — Design by Osameh Karimi (MIT OR Apache-2.0) · تولیدشده با OK CFD — طراحی و توسعه: اسامه کریمی (MIT OR Apache-2.0)</footer>
 </body></html>"#
     )
@@ -457,6 +484,7 @@ pub fn run_airfoil_command(
     n_normal: usize,
     n_wake: usize,
     beta: f64,
+    wall_resolved: bool,
     out_dir: &Path,
     max_iters: usize,
     tol: f64,
@@ -477,15 +505,21 @@ pub fn run_airfoil_command(
         }
     };
 
+    let eff_beta = if wall_resolved { beta.max(5.5) } else { beta };
+    let eff_n_normal = if wall_resolved {
+        n_normal.max(36)
+    } else {
+        n_normal
+    };
     let params = AirfoilCGridParams {
         naca_code: naca_code.to_owned(),
         chord: 1.0,
         n_chord,
-        n_normal,
+        n_normal: eff_n_normal,
         n_wake,
         farfield_radius: 10.0,
         wake_length: 12.0,
-        stretch_beta: beta,
+        stretch_beta: eff_beta,
     };
     let (mesh, naca) = match generate_naca_cgrid_2d(&params) {
         Ok(v) => v,
@@ -507,10 +541,25 @@ pub fn run_airfoil_command(
 
     let mut rows = Vec::with_capacity(aoas.len());
     for &a in &aoas {
-        match solve_one_aoa(&mesh, naca.as_str(), 1.0, re, model, a, max_iters, tol) {
+        match solve_one_aoa(
+            &mesh,
+            naca.as_str(),
+            1.0,
+            re,
+            model,
+            a,
+            max_iters,
+            tol,
+            wall_resolved,
+        ) {
             Ok(r) => {
+                let warn_tag = if r.converged {
+                    ""
+                } else {
+                    " | WARNING: UNCONVERGED / NOT FOR DESIGN"
+                };
                 println!(
-                    "AIRFOIL_ROW alpha={:.2} | Cl={:.5} | Cd={:.5} (p={:.5}, v={:.5}) | Cm_c4={:.5} | L/D={} | iters={} | conv={} | mass={:.2e} | ms={:.1}",
+                    "AIRFOIL_ROW alpha={:.2} | Cl={:.5} | Cd={:.5} (p={:.5}, v={:.5}) | Cm_c4={:.5} | L/D={} | iters={} | conv={} | mass={:.2e} | ms={:.1}{warn_tag}",
                     r.aoa_deg,
                     r.cl,
                     r.cd,
@@ -556,12 +605,17 @@ pub fn run_airfoil_command(
         let mut pw = BufWriter::new(File::create(&polar_csv)?);
         writeln!(
             pw,
-            "alpha_deg,cl,cd,cd_pressure,cd_viscous,cm_c4,l_over_d,iters,conv,mass_imbalance,y_plus_min,y_plus_max"
+            "alpha_deg,cl,cd,cd_pressure,cd_viscous,cm_c4,l_over_d,iters,conv,mass_imbalance,y_plus_min,y_plus_max,status_flag"
         )?;
         for r in &rows {
+            let sflag = if r.converged {
+                "CONVERGED"
+            } else {
+                "UNCONVERGED / NOT FOR DESIGN"
+            };
             writeln!(
                 pw,
-                "{:.4},{:.8e},{:.8e},{:.8e},{:.8e},{:.8e},{},{},{},{:.6e},{},{}",
+                "{:.4},{:.8e},{:.8e},{:.8e},{:.8e},{:.8e},{},{},{},{:.6e},{},{},{sflag}",
                 r.aoa_deg,
                 r.cl,
                 r.cd,

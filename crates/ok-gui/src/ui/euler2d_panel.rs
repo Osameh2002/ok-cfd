@@ -24,6 +24,8 @@ pub fn euler2d_raw_fa_labels() -> Vec<&'static str> {
         "اویلر دوبعدی",
         "موج ضربه‌ای مایل",
         "بازتاب موج ضربه‌ای",
+        "بادبزن انبساطی",
+        "ایرفویل الماسی",
         "معادله θ-β-M",
         "کانتور ماخ",
         "اجرای اویلر",
@@ -132,13 +134,14 @@ impl Euler2dDrawerState {
             preset: self.preset,
             mach_inf: self.mach_inf,
             theta_deg: self.theta_deg,
+            thickness_ratio: 0.10,
             gamma: 1.4,
             nx: self.nx.clamp(32, 160),
             ny: self.ny.clamp(20, 80),
             flux: self.flux,
             limiter: Euler2dLimiter::Minmod,
-            cfl: 0.42,
-            max_steps: 2200,
+            cfl: 0.40,
+            max_steps: 2400,
         };
         self.running = true;
         self.status = format!(
@@ -269,6 +272,18 @@ pub fn draw_euler2d_drawer(
                             st.nx = 96;
                             st.ny = 40;
                         }
+                        Euler2dPreset::ExpansionFan => {
+                            st.mach_inf = 2.0;
+                            st.theta_deg = 10.0;
+                            st.nx = 96;
+                            st.ny = 44;
+                        }
+                        Euler2dPreset::DiamondAirfoil => {
+                            st.mach_inf = 2.0;
+                            st.theta_deg = 4.0;
+                            st.nx = 100;
+                            st.ny = 50;
+                        }
                     }
                 }
             }
@@ -334,6 +349,8 @@ pub fn draw_euler2d_drawer(
             let sx = (nx / 80).max(1);
             let sy = (ny / 40).max(1);
             let cw = inner.width() * (sx as f32 / nx as f32) + 0.6;
+            let y_min = res.domain_y_min;
+            let y_span = (res.domain_ly - y_min).max(1e-9);
             for j in (0..ny).step_by(sy) {
                 for i in (0..nx).step_by(sx) {
                     let c = &res.cells[j * nx + i];
@@ -344,7 +361,7 @@ pub fn draw_euler2d_drawer(
                     };
                     let col = color_map((v - vmin) / span);
                     let px = inner.left() + (c.x / res.domain_lx) as f32 * inner.width();
-                    let py = inner.top() + (1.0 - (c.y / res.domain_ly) as f32) * inner.height();
+                    let py = inner.top() + (1.0 - ((c.y - y_min) / y_span) as f32) * inner.height();
                     let ch = (inner.height() / (ny as f32 / sy as f32)) + 0.8;
                     painter.rect_filled(
                         Rect::from_center_size(Pos2::new(px, py), Vec2::new(cw, ch)),

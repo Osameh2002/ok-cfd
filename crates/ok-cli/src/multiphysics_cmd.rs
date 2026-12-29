@@ -10,7 +10,7 @@ use std::process::ExitCode;
 
 use ok_solver::{run_multiphysics_preset, MultiphysicsPreset, MultiphysicsResult};
 
-const RELEASE_LABEL: &str = "v1.0.0-rc9";
+const RELEASE_LABEL: &str = "v1.0.0";
 
 fn svg_overlay(res: &MultiphysicsResult) -> String {
     if res.samples.len() < 2 {

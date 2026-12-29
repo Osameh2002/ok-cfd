@@ -1,21 +1,179 @@
 <!DOCTYPE html>
 <html lang="fa" dir="rtl"><head><meta charset="utf-8"/>
-<title>دفترچه آزمایشگاه‌های تکمیلی ۰۷ تا ۱۰ — OK CFD (v1.0.0-rc8)</title>
-<style>body{font-family:"Vazirmatn","IRANSansX","Segoe UI","Tahoma",sans-serif;margin:24px;color:#0f172a;line-height:1.6}h1{color:#0b63ce;font-size:22px}.card{border:1px solid #cbd5e1;border-radius:8px;padding:12px 16px;margin:12px 0;background:#f8fafc}code{font-family:Consolas,monospace;direction:ltr;display:inline-block;background:#e2e8f0;padding:2px 6px;border-radius:4px}table{width:100%;border-collapse:collapse;font-size:13px}th,td{border:1px solid #cbd5e1;padding:6px 8px;text-align:center}th{background:#eff6ff}.num{font-family:monospace;direction:ltr}footer{margin-top:18px;padding-top:8px;border-top:1px solid #cbd5e1;font-size:12px;color:#475569}</style>
-</head><body>
-<h1>دفترچه آزمایشگاه‌های تکمیلی (۰۷ تا ۱۰) — OK CFD v1.0.0-rc8</h1>
-<p>این ۴ آزمایشگاه در پوشه جداگانه <code>examples/extended_labs/</code> نگهداری می‌شوند تا ۶ آزمایشگاه قفل‌شده <code>examples/lab_manual/</code> بدون تغییر بمانند. همه اعداد مستقیماً از اجراهای محلی ثبت شده‌اند.</p>
-<div class="card"><h2>آزمایشگاه ۰۷ — ایرفویل NACA 2412 (SecondaryTheory)</h2>
-<p>دستور: <code>ok-cfd airfoil --naca 2412 --aoa 4 --re 100000 --model sst --max-iters 1200 --out-dir tmp/lab07_naca2412</code></p>
-<p>در α=0°: <span class="num">Cl=0.23684, Cd=0.02776, conv=true</span> | در α=4°: <span class="num">Cl=0.56652, Cd=0.03293, L/D=17.204, conv=false (res_w=0.2500)</span> (گوشه دور farfield/outlet، سلول‌های 3263/3262).</p></div>
-<div class="card"><h2>آزمایشگاه ۰۸ — انتقال حرارت مزدوج CHT (آلومینیوم ۶۰۶۱ در برابر فوم)</h2>
-<table><tr><th>ماده جامد</th><th>Q [W]</th><th>T_int [K]</th><th>ΔT_solid [K]</th><th>flux_jump</th></tr>
-<tr><td>aluminum_6061</td><td class="num">5646.3856</td><td class="num">358.309</td><td class="num">1.691</td><td class="num">9.20e-13</td></tr>
-<tr><td>polyurethane_foam</td><td class="num">31.0367</td><td class="num">300.311</td><td class="num">59.689</td><td class="num">4.15e-13</td></tr></table></div>
-<div class="card"><h2>آزمایشگاه ۰۹ — نازل دِ لاوال با موج ضربه‌ای قائم (AnalyticalEuler)</h2>
-<p>دستور: <code>ok-cfd compressible --preset nozzle-shock --flux hllc --scheme muscl --n 200 --out-dir tmp/lab09_shock</code></p>
-<p>مش N=200: <span class="num">steps=7400, conv=true, m_dot=236.4185 (err=0.002%), xs=2.6250, p02/p01=0.72151, E=1.44e-3</span> | مش N=400: <span class="num">steps=40000, conv=false, p02/p01=0.72344, E=2.16e-3</span>.</p></div>
-<div class="card"><h2>آزمایشگاه ۱۰ — محیط متخلخل و جریان دوار (AnalyticalMultiphysics)</h2>
-<p>دارسی (<span class="num">C_F=0</span>): <span class="num">max_rel_err=9.095e-13</span> | فورشهیمر (<span class="num">C_F=0.55</span>): <span class="num">max_rel_err=1.501e-13</span> | Taylor-Couette (<span class="num">16x48</span>): <span class="num">L2_rel=1.01%, torque_imb=2.72%</span> | MRF: <span class="num">L2_rel=0.069%</span>.</p></div>
-<footer>تولیدشده با OK CFD — طراحی و توسعه: اسامه کریمی (Design by Osameh Karimi, MIT OR Apache-2.0)</footer>
+<title>دفترچهٔ آزمایشگاه‌های پیشرفته (آزمایشگاه‌های ۰۷ تا ۱۰ و ماژول‌های رقابتی) — OK CFD v1.0.0</title>
+<style>
+body{font-family:"Vazirmatn","IRANSansX","Segoe UI","Tahoma",sans-serif;margin:26px auto;max-width:980px;color:#0f172a;line-height:1.75;background:#f8fafc}
+header{background:#0f172a;color:#f8fafc;padding:20px 24px;border-radius:10px;margin-bottom:18px}
+header h1{margin:0 0 6px;font-size:22px;color:#38bdf8}
+header p{margin:4px 0;font-size:13.5px;color:#cbd5e1}
+.badge{display:inline-block;padding:2px 8px;border-radius:4px;font-size:11.5px;font-weight:700;margin-right:6px}
+.b-ok{background:#dcfce7;color:#166534}.b-info{background:#dbeafe;color:#1e40af}.b-warn{background:#fef3c7;color:#92400e}
+.card{background:#ffffff;border:1px solid #cbd5e1;border-radius:9px;padding:18px 20px;margin:16px 0;box-shadow:0 1px 2px rgba(15,23,42,0.04)}
+h2{margin:0 0 8px;color:#0b63ce;font-size:18px;border-bottom:2px solid #e2e8f0;padding-bottom:6px}
+h3{margin:12px 0 6px;color:#1e293b;font-size:14.5px}
+.eq{background:#f1f5f9;border-right:4px solid #0b63ce;padding:9px 14px;font-family:Consolas,monospace;direction:ltr;text-align:left;font-size:13px;margin:8px 0;overflow-x:auto}
+code{font-family:Consolas,monospace;direction:ltr;unicode-bidi:embed;background:#e2e8f0;padding:2px 6px;border-radius:4px;font-size:12.5px}
+pre{background:#0f172a;color:#e2e8f0;padding:11px 14px;border-radius:6px;font-family:Consolas,monospace;direction:ltr;text-align:left;font-size:12px;overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:12.5px;margin:10px 0}
+th,td{border:1px solid #cbd5e1;padding:6px 8px;text-align:center}
+th{background:#eff6ff;color:#1e3a8a}
+.num{font-family:Consolas,monospace;direction:ltr}
+.qs{background:#f8fafc;border:1px dashed #94a3b8;border-radius:6px;padding:10px 14px;margin-top:10px}
+.qs ol{margin:6px 18px 0 0;padding:0}.qs li{margin:4px 0}
+.note{background:#fffbeb;border:1px solid #f59e0b;border-radius:6px;padding:9px 12px;font-size:12.5px;color:#78350f;margin:8px 0}
+footer{margin-top:22px;padding:12px 4px;border-top:2px solid #cbd5e1;font-size:12px;color:#475569;display:flex;justify-content:space-between;flex-wrap:wrap}
+</style></head><body>
+
+<header>
+  <h1>دفترچهٔ آزمایشگاه‌های مهندسی پیشرفته (آزمایشگاه‌های ۰۷ تا ۱۰) — OK CFD v1.0.0</h1>
+  <p>آیرودینامیک، انتقال حرارت مزدوج یکپارچه، گاز دینامیک تراکم‌پذیر و شبیه‌سازی چندفیزیکی — نسخهٔ ۱۰۰٪ آفلاین و قابل چاپ</p>
+  <p>این فایل‌ها در پوشهٔ جداگانهٔ <code>examples/extended_labs/</code> نگهداری می‌شوند تا ۶ آزمایشگاه پایه در <code>examples/lab_manual/</code> بدون تغییر باقی بمانند. تمام اعداد زیر مستقیماً از اجرای واقعی باینری <code>ok-cfd v1.0.0</code> استخراج شده‌اند و هیچ جدول آزمایشگاهی جعلی وجود ندارد.</p>
+</header>
+
+<section class="card">
+  <h2>آزمایشگاه ۰۷ — پلار آیرودینامیکی ایرفویل قوس‌دار NACA 2412 روی شبکهٔ C-Grid <span class="badge b-info">SecondaryTheory</span></h2>
+  <h3>۱. معادلات حاکم و تجزیهٔ نیروهای آیرودینامیکی</h3>
+  <p>جریان پایا و تراکم‌ناپذیر آشفته با مدل <code>k-ω SST</code> منتر (۲۰۰۳) روی شبکهٔ منطبق بر بدنهٔ <code>C-grid</code> پیرامون ایرفویل <code>NACA 2412</code> (قوس ۲٪ در ۴۰٪ وتر، ضخامت ۱۲٪) حل می‌شود. نیروهای فشاری و برشی دیواره در محور باد به ضرایب برا، پسا و گشتاور ربع وتر تبدیل می‌شوند:</p>
+  <div class="eq">C_l = L / (0.5 · ρ · U_∞² · c)    |    C_d = C_d,p + C_d,v    |    C_m,c/4 = M_(c/4) / (0.5 · ρ · U_∞² · c²)   [nose-up +]<br/>Thin-airfoil inviscid reference:  dC_l/dα = 2π rad⁻¹ ≈ 0.1097 deg⁻¹,   α_(L=0) ≈ -2.08°</div>
+  <h3>۲. فرمان‌های بازتولید آفلاین در خط فرمان</h3>
+  <pre>ok-cfd airfoil --naca 2412 --aoa 4 --re 100000 --model sst --max-iters 1200 --out-dir tmp\lab07_re100k
+ok-cfd airfoil --naca 2412 --polar 4,6,8 --re 500000 --model sst --wall-resolved --out-dir tmp\lab07_re500k</pre>
+  <h3>۳. نتایج واقعی استخراج‌شده از همین باینری (v1.0.0)</h3>
+  <table>
+    <tr><th>حالت شبکه</th><th>Re_c</th><th>α [درجه]</th><th>C_l</th><th>C_d (فشاری + ویسکوز)</th><th>C_m,c/4</th><th>L/D</th><th>تکرار</th><th>همگرایی</th><th>res_w</th></tr>
+    <tr><td>شبکهٔ استاندارد (inletOutlet)</td><td class="num">1.0e5</td><td class="num">4.00</td><td class="num">0.56657</td><td class="num">0.03293</td><td class="num">-0.049</td><td class="num">17.20</td><td class="num">691</td><td class="b-ok">true</td><td class="num">1.06e-7</td></tr>
+    <tr><td>حل‌شده تا دیواره (--wall-resolved)</td><td class="num">5.0e5</td><td class="num">4.00</td><td class="num">0.61851</td><td class="num">0.05615 (0.0415 + 0.0146)</td><td class="num">-0.0500</td><td class="num">11.02</td><td class="num">877</td><td class="b-ok">true</td><td class="num">2.47e-7</td></tr>
+    <tr><td>حل‌شده تا دیواره (--wall-resolved)</td><td class="num">5.0e5</td><td class="num">6.00</td><td class="num">0.80074</td><td class="num">0.06997 (0.0563 + 0.0137)</td><td class="num">-0.0461</td><td class="num">11.45</td><td class="num">910</td><td class="b-ok">true</td><td class="num">3.13e-7</td></tr>
+    <tr><td>حل‌شده تا دیواره (--wall-resolved)</td><td class="num">5.0e5</td><td class="num">8.00</td><td class="num">0.98065</td><td class="num">0.08877 (0.0768 + 0.0120)</td><td class="num">-0.0439</td><td class="num">11.05</td><td class="num">862</td><td class="b-ok">true</td><td class="num">4.82e-7</td></tr>
+  </table>
+  <div dir="ltr">
+  <svg viewBox="0 0 640 190" width="100%" style="max-width:640px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:6px">
+    <rect x="60" y="24" width="540" height="130" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>
+    <line x1="60" y1="89" x2="600" y2="89" stroke="#e2e8f0" stroke-width="1"/>
+    <line x1="60" y1="56" x2="600" y2="56" stroke="#e2e8f0" stroke-width="1"/>
+    <line x1="60" y1="122" x2="600" y2="122" stroke="#e2e8f0" stroke-width="1"/>
+    <polyline fill="none" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="5,4" points="80,126 240,104 400,72 560,34"/>
+    <polyline fill="none" stroke="#0b63ce" stroke-width="2.6" points="240,78 400,56 560,35"/>
+    <circle cx="240" cy="78" r="4.5" fill="#0b63ce"/><circle cx="400" cy="56" r="4.5" fill="#0b63ce"/><circle cx="560" cy="35" r="4.5" fill="#0b63ce"/>
+    <text x="60" y="16" font-family="sans-serif" font-size="11.5" font-weight="600" fill="#0f172a">NACA 2412 Wall-Resolved SST Cl(α) at Re=500,000 (Solid: OK-CFD, Dashed: 2π Slope)</text>
+    <text x="330" y="176" text-anchor="middle" font-family="monospace" font-size="10.5" fill="#334155">Angle of Attack α [deg] (4° → 6° → 8°)</text>
+    <text x="52" y="34" text-anchor="end" font-family="monospace" font-size="10" fill="#475569">1.0</text>
+    <text x="52" y="92" text-anchor="end" font-family="monospace" font-size="10" fill="#475569">0.5</text>
+    <text x="52" y="152" text-anchor="end" font-family="monospace" font-size="10" fill="#475569">0.0</text>
+  </svg></div>
+  <div class="note"><strong>سپر صداقت علمی:</strong> هر نقطه‌ای که در پلار به همگرایی نرسد (<code>conv=false</code>)، با هشدار پررنگ <strong>UNCONVERGED / NOT FOR DESIGN</strong> در خروجی خط فرمان، فایل CSV و گزارش HTML علامت‌گذاری می‌شود تا هرگز به‌اشتباه به‌عنوان دادهٔ طراحی استفاده نشود.</div>
+  <div class="qs"><strong>۳ پرسش تحلیلی دانشجویی (آزمایشگاه ۰۷):</strong>
+    <ol>
+      <li>شیب منحنی برا <code>dC_l/dα</code> بین زوایای ۴ تا ۸ درجه را حساب کرده و با تئوری ایرفویل نازک (<code>2π rad⁻¹</code>) مقایسه کنید؛ اثر لایهٔ مرزی ویسکوز چگونه این شیب را کاهش می‌دهد؟</li>
+      <li>چرا سهم پسای فشاری <code>C_d,p</code> از ۴ تا ۸ درجه سریع‌تر از پسای ویسکوز <code>C_d,v</code> رشد می‌کند و باعث ایجاد بیشینهٔ <code>L/D ≈ 11.45</code> در حوالی ۶ درجه می‌شود؟</li>
+      <li>چرا گشتاور ربع وتر <code>C_m,c/4 ≈ -0.045</code> برای ایرفویل قوس‌دار <code>NACA 2412</code> منفی (تمایل به پایین‌آوردن دماغه) است، در حالی که برای ایرفویل متقارن <code>NACA 0012</code> نزدیک به صفر است؟</li>
+    </ol>
+  </div>
+</section>
+
+<section class="card">
+  <h2>آزمایشگاه ۰۸ — انتقال حرارت مزدوج یکپارچه (CHT): فلز در برابر عایق <span class="badge b-ok">تأیید عددی</span></h2>
+  <h3>۱. میانگین همساز رسانایی در فصل مشترک جامد–سیال</h3>
+  <p>در حلگر مزدوج یکپارچه (Monolithic CHT)، دمای جامد و سیال در یک دستگاه خطی واحد حل می‌شود و پیوستگی دقیق شار حرارتی روی تمام وجه‌های مشترک جامد–سیال از طریق رسانایی همساز تضمین می‌گردد:</p>
+  <div class="eq">k_f = (d_P + d_N) / (d_P / k_P + d_N / k_N)    =&gt;    q''_solid = q''_fluid  (flux_jump &lt; 10⁻¹¹)<br/>Plane wall: R_tot = L_1/(k_1 A) + L_2/(k_2 A)    |    Cylinder: R_wall = ln(r_o / r_i) / (2π k_w L)</div>
+  <h3>۲. فرمان‌های بازتولید آفلاین</h3>
+  <pre>ok-cfd cht --preset channel-slab --fluid water_20c --solid aluminum_6061 --out-dir tmp\lab08_al
+ok-cfd cht --preset channel-slab --fluid water_20c --solid polyurethane_foam --out-dir tmp\lab08_foam</pre>
+  <h3>۳. نتایج واقعی استخراج‌شده از همین باینری (v1.0.0)</h3>
+  <table>
+    <tr><th>پریست و جنس جامد</th><th>k جامد [W/m·K]</th><th>Q کل [W]</th><th>دمای فصل مشترک [K]</th><th>ΔT جامد [K]</th><th>تراز انرژی / خطای R</th><th>پرش شار</th></tr>
+    <tr><td>دیوار مرکب (فولاد + فوم)</td><td class="num">52.0 / 0.026</td><td class="num">51.9740</td><td class="num">399.950</td><td class="num">0.050</td><td class="num">R_err = 4.79e-9%</td><td class="num">2.52e-12</td></tr>
+    <tr><td>لولهٔ استوانه‌ای متقارن‌محوری</td><td class="num">52.0 / 0.026</td><td class="num">28.7770</td><td class="num">379.984</td><td class="num">0.016</td><td class="num">R_err = 1.48e-8%</td><td class="num">6.16e-12</td></tr>
+    <tr><td>کانال–دال: آلومینیوم ۶۰۶۱</td><td class="num">167.0</td><td class="num">5646.39</td><td class="num">358.309</td><td class="num">1.691</td><td class="num">e_imb = 6.68e-12</td><td class="num">9.20e-13</td></tr>
+    <tr><td>کانال–دال: فوم پلی‌اورتان</td><td class="num">0.026</td><td class="num">31.04</td><td class="num">300.311</td><td class="num">59.689</td><td class="num">e_imb = 1.28e-12</td><td class="num">4.15e-13</td></tr>
+  </table>
+  <div class="qs"><strong>۳ پرسش تحلیلی دانشجویی (آزمایشگاه ۰۸):</strong>
+    <ol>
+      <li>نشان دهید چرا میانگین حسابی <code>0.5(k_s + k_f)</code> هنگام پرش رسانایی (مانند آلومینیوم در کنار آب یا فوم) خطای عظیم ایجاد می‌کند، اما میانگین همساز مقاومت حرارتی سری را دقیق حفظ می‌کند.</li>
+      <li>از روی جدول بالا، نسبت مقاومت رسانش جامد به جابه‌جایی سیال را برای آلومینیوم و فوم حساب کنید و مشخص کنید در هر حالت کدام مکانیزم گلوگاه انتقال حرارت است.</li>
+      <li>این آزمایش را با ماژول <strong>هیت‌سینک پره‌دار + پارتو</strong> (<code>ok-cfd heatsink --pareto</code>) و <strong>مبدل حرارتی دولوله‌ای</strong> (<code>ok-cfd hx --mode both</code>) مقایسه کنید.</li>
+    </ol>
+  </div>
+</section>
+
+<section class="card">
+  <h2>آزمایشگاه ۰۹ — گاز دینامیک تراکم‌پذیر: لولهٔ ضربه Sod و شوک قائم نازل دِلاوال <span class="badge b-ok">AnalyticalEuler</span></h2>
+  <h3>۱. فرمول‌بندی محافظه‌کارانهٔ حجم محدود (HLLC + MUSCL + Jameson RK4/IRS)</h3>
+  <p>بقای جرم، مومنتوم و انرژی کل در معادلات اویلر شبه‌یک‌بعدی همراه با چشمهٔ مساحت <code>p·dA/dx</code>، امواج انبساطی، ناپیوستگی تماسی و شوک قائم داخل نازل همگرا–واگرا را بدون ویسکوزیتهٔ مصنوعی دستی شبیه‌سازی می‌کند:</p>
+  <div class="eq">∂(A·U)/∂t + ∂(A·F(U))/∂x = [0,  p · dA/dx,  0]^T    |    A(x) = 1.0 + 1.2 · ((x - 1.5)/1.5)²,  x ∈ [0, 3 m]</div>
+  <h3>۲. فرمان‌های بازتولید آفلاین</h3>
+  <pre>ok-cfd compressible --preset sod --flux hllc --scheme muscl --n 200 --out-dir tmp\lab09_sod
+ok-cfd compressible --preset nozzle-shock --flux hllc --scheme muscl --n 200 --out-dir tmp\lab09_shock200
+ok-cfd compressible --preset nozzle-shock --flux hllc --scheme muscl --n 400 --out-dir tmp\lab09_shock400</pre>
+  <h3>۳. نتایج واقعی استخراج‌شده از همین باینری (v1.0.0)</h3>
+  <table>
+    <tr><th>پریست و طرح</th><th>N</th><th>گام / همگرایی</th><th>خطای دبی جرمی</th><th>محل شوک x_s</th><th>p02/p01 (عددی / دقیق)</th><th>خطای L1 (p / M)</th><th>انحراف T0</th></tr>
+    <tr><td>لولهٔ ضربه Sod (HLLC+MUSCL)</td><td class="num">200</td><td class="num">194 / true</td><td>—</td><td>—</td><td>—</td><td class="num">0.38% / 1.60%</td><td class="num">3.07e-15</td></tr>
+    <tr><td>نازل زیرصوتی (RK4+IRS)</td><td class="num">120</td><td class="num">9500 / true</td><td class="num">0.222%</td><td>—</td><td>1.0000 / 1.0000</td><td class="num">0.054% / 0.27%</td><td class="num">1.52e-3</td></tr>
+    <tr><td>نازل با شوک قائم (RK4+IRS)</td><td class="num">200</td><td class="num">1800 / true</td><td class="num">0.002%</td><td class="num">2.6250 / 2.6248</td><td class="num">0.72151 / 0.72514</td><td class="num">0.019% / 0.060%</td><td class="num">1.44e-3</td></tr>
+    <tr><td>نازل با شوک قائم (RK4+IRS)</td><td class="num">400</td><td class="num">3800 / true</td><td class="num">0.003%</td><td class="num">2.6250 / 2.6248</td><td class="num">0.72332 / 0.72514</td><td class="num">0.011% / 0.048%</td><td class="num">7.19e-4</td></tr>
+  </table>
+  <div dir="ltr">
+  <svg viewBox="0 0 640 190" width="100%" style="max-width:640px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:6px">
+    <rect x="60" y="24" width="540" height="130" fill="#ffffff" stroke="#64748b" stroke-width="1.2"/>
+    <line x1="330" y1="24" x2="330" y2="154" stroke="#94a3b8" stroke-dasharray="4,3"/>
+    <polyline fill="none" stroke="#f59e0b" stroke-width="2.2" stroke-dasharray="5,3" points="60,136 180,126 330,96 460,52 532,36 534,116 600,124"/>
+    <polyline fill="none" stroke="#0b63ce" stroke-width="2.4" points="60,136 180,126 330,96 460,52 530,38 536,115 600,124"/>
+    <text x="60" y="16" font-family="sans-serif" font-size="11.5" font-weight="600" fill="#0f172a">De Laval Nozzle Normal Shock M(x) (Blue: HLLC+MUSCL N=200, Amber: Exact RH)</text>
+    <text x="330" y="176" text-anchor="middle" font-family="monospace" font-size="10.5" fill="#334155">Axial Position x [m] — Throat x=1.5 m, Shock x_s=2.625 m</text>
+    <text x="52" y="34" text-anchor="end" font-family="monospace" font-size="10" fill="#475569">2.2</text>
+    <text x="52" y="96" text-anchor="end" font-family="monospace" font-size="10" fill="#475569">1.0</text>
+    <text x="52" y="152" text-anchor="end" font-family="monospace" font-size="10" fill="#475569">0.0</text>
+  </svg></div>
+  <div class="qs"><strong>۳ پرسش تحلیلی دانشجویی (آزمایشگاه ۰۹):</strong>
+    <ol>
+      <li>با استفاده از عدد ماخ پیش از شوک <code>M_1 ≈ 1.999</code> در <code>x_s = 2.625 m</code>، افت فشار سکون <code>p_02/p_01 = 0.72514</code> را از روابط رانکین–هوگونیو محاسبه کنید؛ چرا آنتروپی زیاد می‌شود اما دمای سکون ثابت می‌ماند؟</li>
+      <li>با ریز شدن مش از <code>N = 200</code> به <code>N = 400</code>، چرا خطای انحراف دمای سکون دقیقاً نصف می‌شود (<code>1.44e-3 → 7.19e-4</code>)؟</li>
+      <li>لولهٔ ضربهٔ Sod را یک‌بار با <code>--flux rusanov --scheme o1</code> تکرار کنید و پهنای پخش‌شدگی شوک و ناپیوستگی تماسی را با <code>hllc + muscl</code> بسنجید.</li>
+    </ol>
+  </div>
+</section>
+
+<section class="card">
+  <h2>آزمایشگاه ۱۰ — چندفیزیکی کاربردی: انتقال گونه، محیط متخلخل دارسی–فورشهایمر، تیلور–کوئت و MRF <span class="badge b-ok">AnalyticalMultiphysics</span></h2>
+  <h3>۱. معادلات حاکم</h3>
+  <div class="eq">Species Advection-Diffusion:  ∇·(ρ u Y) = ∇·((ρ D + μ_t / Sc_t) ∇Y),  Pe = U L / D<br/>Darcy-Forchheimer Momentum Sink:  -∇p = (μ / K) u + (C_F · ρ / √K) |u| u<br/>Taylor-Couette Exact:  v_θ(r) = A r + B / r    |    MRF Centrifugal Balance:  ∂p/∂r = ρ ω² r</div>
+  <h3>۲. فرمان‌های بازتولید آفلاین</h3>
+  <pre>ok-cfd multiphysics --preset species-1d --out-dir tmp\lab10_species
+ok-cfd multiphysics --preset porous-darcy --out-dir tmp\lab10_porous
+ok-cfd multiphysics --preset taylor-couette --out-dir tmp\lab10_tc
+ok-cfd multiphysics --preset mrf-solid-body --out-dir tmp\lab10_mrf</pre>
+  <h3>۳. نتایج واقعی استخراج‌شده از همین باینری (v1.0.0)</h3>
+  <table>
+    <tr><th>پریست</th><th>شبکه / رژیم</th><th>دقت مقابل حل تحلیلی</th><th>تراز / بقاء</th><th>وضعیت</th></tr>
+    <tr><td>انتقال گونهٔ یک‌بعدی (Pe=20)</td><td>N = 64 Power-Law</td><td class="num">L2_rel = 0.086%, bounded=[0,1]</td><td class="num">cons = 6.05e-17</td><td class="b-ok">PASS</td></tr>
+    <tr><td>محیط متخلخل دارسی–فورشهایمر</td><td>K=1e-6 m², C_F=0 و 0.55</td><td class="num">max_rel_err = 1.50e-13</td><td>قطر ضمنی مثبت</td><td class="b-ok">PASS</td></tr>
+    <tr><td>تیلور–کوئت (شبکهٔ O-Grid)</td><td>16×48، ω = 2.0 rad/s</td><td class="num">v_θ L2_rel = 1.01%</td><td class="num">torque_imb = 2.72%</td><td class="b-ok">PASS</td></tr>
+    <tr><td>چهارچوب دوار MRF (گرادیان مرتبه ۲)</td><td>16×48، ω = 5.0 rad/s</td><td class="num">p(r) L2_rel = 0.069%</td><td class="num">force_imb = 0.589%</td><td class="b-ok">PASS</td></tr>
+  </table>
+  <div class="qs"><strong>۳ پرسش تحلیلی دانشجویی (آزمایشگاه ۱۰):</strong>
+    <ol>
+      <li>در عدد پکلهٔ <code>Pe = 20</code> چرا تفاضل مرکزی برای <code>Pe_Δ &gt; 2</code> نوسان غیروفیزیکی می‌دهد، در حالی که طرح Power-Law پاتانکار غلظت را اکیداً در بازهٔ <code>[0, 1]</code> نگه می‌دارد؟</li>
+      <li>در چه سرعتی افت فشار اینرسی فورشهایمر <code>(C_F ρ / √K) U²</code> از افت فشار ویسکوز دارسی <code>(μ / K) U</code> پیشی می‌گیرد؟</li>
+      <li>توضیح دهید چرا برون‌یابی مرتبهٔ دوم گرادیان فشار دیواره در <code>MRF</code> خطای تراز نیروی گریز از مرکز را از <code>3.16%</code> به <code>0.59%</code> کاهش داد.</li>
+    </ol>
+  </div>
+</section>
+
+<section class="card">
+  <h2>بخش ۵ — ماژول‌های تکمیلی پرچم‌دار نسخهٔ v1.0.0 (هیت‌سینک پارتو، مبدل حرارتی و اویلر دوبعدی مافوق‌صوت)</h2>
+  <p>علاوه بر آزمایشگاه‌های ۰۱ تا ۱۰، سه ماژول جامع دانشگاهی برای دروس انتقال حرارت و آیرودینامیک سرعت بالا در همین بسته گنجانده شده است:</p>
+  <table>
+    <tr><th>ماژول و دستور خط فرمان</th><th>مسئلهٔ مهندسی</th><th>نتیجهٔ تأییدشده در v1.0.0</th></tr>
+    <tr><td><code>ok-cfd heatsink --pareto</code><br/>(<code>examples/heatsink/</code>)</td><td>هیت‌سینک پره‌دار CHT (آلومینیوم در برابر مس، در واحد عمق ۱ متر)</td><td>تطابق کامل قانون اول <code>T_bulk_out = 300.75 K</code>، تراز <code>e_imb=4.07e-14</code>، جبههٔ نامغلوب پارتو <code>R_th</code> در برابر <code>W_pump</code></td></tr>
+    <tr><td><code>ok-cfd hx --mode both</code><br/>(<code>examples/heatsink/</code>)</td><td>مبدل حرارتی دولوله‌ای Incropera (هم‌جهت در برابر ناهمسو)</td><td>اثبات <code>ε_counter = 0.4962 &gt; ε_parallel = 0.4549</code> (<code>+9.1%</code>)، خطا <code>&lt; 0.001%</code> مقابل <code>LMTD/ε-NTU</code></td></tr>
+    <tr><td><code>ok-cfd euler2d --preset ...</code><br/>(<code>examples/euler2d/</code>)</td><td>شوک مایل گوه <code>θ-β-M</code>، بازتاب ۳ ناحیه‌ای، بادبزن پرانتل–مایر، ایرفویل الماسی</td><td>گوه <code>β</code> خطای <code>0.033%</code>؛ بازتاب <code>p3/p1</code> خطای <code>0.077%</code>؛ پرانتل–مایر <code>M2</code> خطای <code>0.32%</code>؛ الماس <code>Cl</code> خطای <code>0.13%</code>، <code>Cd_wave</code> خطای <code>0.56%</code></td></tr>
+    <tr><td><code>ok-cfd gci-auto --case poiseuille</code></td><td>مطالعهٔ تک‌کلیک ۳ مش GCI (Celik 2008) و برون‌یابی ریچاردسون</td><td>مرتبهٔ مشاهداتی <code>p = 1.985</code>، خطای مش <code>GCI_fine = 0.194%</code>، نسبت مجانبی <code>AR = 1.002</code></td></tr>
+  </table>
+</section>
+
+<footer>
+  <span>نسخهٔ دانشجویی OK CFD v1.0.0 — دفترچهٔ آزمایشگاه‌های پیشرفته (۰۷ تا ۱۰)</span>
+  <span>تولیدشده با OK CFD — Design by Osameh Karimi (MIT OR Apache-2.0)</span>
+</footer>
 </body></html>

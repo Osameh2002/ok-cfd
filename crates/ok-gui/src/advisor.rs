@@ -1,5 +1,7 @@
 //! Smart Advisor: one-click solver presets, backend routing rationale, and post-solve checks.
 
+use ok_linalg::{ComputeBackend, ComputeGovernor, RuntimeTelemetry, SolverWorkloadKind};
+
 use crate::i18n::Lang;
 use crate::worker::{BackendChoice, CaseChoice, RunOutcome};
 
@@ -44,6 +46,59 @@ pub fn estimate_cells(case: CaseChoice, grid_n: usize) -> usize {
     }
 }
 
+/// Explain concisely why the solver selects `CPU (f64, AMG)`, `GPU (Vulkan)`, or `CPU (f64, SST)`
+/// using the live calibrated [`ComputeGovernor`] rather than a static cell threshold.
+#[must_use]
+pub fn backend_explanation_with_governor(
+    lang: Lang,
+    case: CaseChoice,
+    grid_n: usize,
+    backend: BackendChoice,
+    force_gpu: bool,
+    gov: &ComputeGovernor,
+) -> String {
+    let est = estimate_cells(case, grid_n);
+    let workload = if matches!(case, CaseChoice::Bfs) {
+        SolverWorkloadKind::TurbulentSst
+    } else {
+        SolverWorkloadKind::LaminarSimple
+    };
+    let req = if force_gpu && !matches!(backend, BackendChoice::Cpu) {
+        ComputeBackend::Gpu
+    } else {
+        match backend {
+            BackendChoice::Cpu => ComputeBackend::Cpu,
+            BackendChoice::Auto | BackendChoice::GpuFirst => ComputeBackend::Auto,
+        }
+    };
+    let dec = gov.decide(req, workload, est.max(64), est.max(64).saturating_mul(2));
+    let mem_mb = dec.memory.ram_bytes as f64 / (1024.0 * 1024.0);
+    let en = format!(
+        "{} | Profile: {} ({}t) | Crossover: {} cells | Est RAM: {:.1} MiB | GPU: {}",
+        dec.reason_en,
+        dec.profile.label_en(),
+        dec.recommended_threads,
+        dec.effective_crossover_cells,
+        mem_mb,
+        gov.cal.hw.gpu_name
+    );
+    let fa = format!(
+        "{} | پروفایل: {} ({} ترد) | سر‌به‌سر: {} سلول | RAM تخمینی: {:.1} MiB",
+        dec.reason_fa,
+        dec.profile.label_fa(),
+        dec.recommended_threads,
+        dec.effective_crossover_cells,
+        mem_mb
+    );
+    lang.t_wrap(&en, &fa, 36)
+}
+
+/// Format live `iter/s`, `cells/s`, `ETA`, and estimated RAM for the Smart Advisor / Status Bar.
+#[must_use]
+pub fn format_live_telemetry(lang: Lang, t: &RuntimeTelemetry, _gov: &ComputeGovernor) -> String {
+    lang.t(&t.summary_en, &t.summary_fa)
+}
+
 /// Explain concisely why the solver selects `CPU (f64, AMG)`, `GPU (Vulkan)`, or `CPU (f64, SST)`.
 #[must_use]
 pub fn backend_explanation(
@@ -53,44 +108,8 @@ pub fn backend_explanation(
     backend: BackendChoice,
     force_gpu: bool,
 ) -> String {
-    if matches!(case, CaseChoice::Bfs) {
-        return lang.t_wrap(
-            "RANS k-ω SST runs on CPU (f64, SST/AMG) for tight turbulence stability.",
-            "مدل توربولانس k-ω SST برای پایداری دقیق روی CPU (f64, SST/AMG) اجرا می‌شود.",
-            34,
-        );
-    }
-    let est = estimate_cells(case, grid_n);
-    if matches!(backend, BackendChoice::Cpu) {
-        return lang.t_wrap(
-            "CPU (f64, AMG) explicitly selected; reliable and exact for any mesh size.",
-            "اجرای صریح روی CPU (f64, AMG) انتخاب شده؛ دقیق و پایدار برای هر اندازه مش.",
-            34,
-        );
-    }
-    if force_gpu {
-        return lang.t_wrap(
-            "GPU-Resident Jacobi-PCG (f32 VRAM + f64 refinement) forced by user.",
-            "اجرای اجباری روی GPU-Resident Jacobi-PCG (حافظه f32 با بازپالایش f64).",
-            34,
-        );
-    }
-    if est > 0 && est < 50_000 {
-        return lang.t_wrap(
-            &format!(
-                "Smart routing: ~{est} cells < 50,000 -> CPU (f64, AMG) avoids GPU launch overhead."
-            ),
-            &format!(
-                "انتخاب هوشمند: مش {est} سلولی (کمتر از 50,000) روی CPU (f64, AMG) سریع‌تر است."
-            ),
-            34,
-        );
-    }
-    lang.t_wrap(
-        "Smart routing: >= 50,000 cells -> GPU-Resident (Vulkan) offloads linear sweeps.",
-        "انتخاب هوشمند: مش بزرگ (>= 50,000) روی GPU-Resident (Vulkan) اجرا می‌شود.",
-        34,
-    )
+    let gov = ComputeGovernor::init(None, ok_linalg::PowerProfile::Balanced, false);
+    backend_explanation_with_governor(lang, case, grid_n, backend, force_gpu, &gov)
 }
 
 /// Produce short, actionable post-solve warnings (never fabricates metrics).

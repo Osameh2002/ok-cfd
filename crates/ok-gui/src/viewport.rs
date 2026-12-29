@@ -298,7 +298,7 @@ pub struct BoundaryPick {
 }
 
 /// Extract ordered 2D bottom-plane vertex ring of cell `c` (works for extruded hex/wedge 2D meshes).
-fn cell_2d_ring(mesh: &Mesh, c: usize) -> Vec<(f64, f64)> {
+pub(crate) fn cell_2d_ring(mesh: &Mesh, c: usize) -> Vec<(f64, f64)> {
     let nids = mesh.cell_node_ids(c);
     let mut z_min = f64::INFINITY;
     for &nid in nids {
@@ -759,8 +759,8 @@ pub fn build_contour_image_with_bg(
     build_contour_image_with_style(snap, kind, tex_w, tex_h, bg, ContourStyle::Smooth)
 }
 
-/// Rasterize contour pixels in either continuous (`Smooth`) or discrete (`Bands(8|12|16)`)
-/// mode with crisp 1-pixel isoline edges between adjacent contour bands.
+/// Rasterize contour pixels in either true bilinear/nodal-averaged continuous (`Smooth`) or
+/// discrete (`Bands(8|12|16)`) mode with crisp 1-pixel isoline edges between adjacent bands.
 #[must_use]
 pub fn build_contour_image_with_style(
     snap: &FieldSnapshot,
@@ -770,157 +770,17 @@ pub fn build_contour_image_with_style(
     bg: [u8; 4],
     style: ContourStyle,
 ) -> (ColorImage, f64, f64, &'static str) {
-    let (vals, unit_label) = snap
-        .field_values(kind)
-        .unwrap_or_else(|| (vec![0.0; snap.mesh.n_cells], "N/A"));
-
-    let mut vmin = f64::INFINITY;
-    let mut vmax = f64::NEG_INFINITY;
-    for &v in &vals {
-        if v.is_finite() {
-            vmin = vmin.min(v);
-            vmax = vmax.max(v);
-        }
-    }
-    if kind.is_mesh_quality() {
-        // Keep physical zero baseline for mesh quality maps so uniform meshes stay clearly "good".
-        vmin = match kind {
-            FieldKind::MeshAspectRatio => 1.0,
-            _ => 0.0,
-        };
-        if !vmax.is_finite() || vmax <= vmin + 1e-12 {
-            vmax = match kind {
-                FieldKind::MeshNonOrth => 45.0,
-                FieldKind::MeshSkewness => 0.7,
-                FieldKind::MeshAspectRatio => 5.0,
-                _ => 1.0,
-            };
-        }
-    } else if !vmin.is_finite() || (vmax - vmin).abs() < 1e-18 {
-        vmin = 0.0;
-        vmax = 1.0;
-    }
-    let inv_span = 1.0 / (vmax - vmin).max(1e-18);
-
-    let mut pixels = vec![0_u8; tex_w * tex_h * 4];
-    for px in pixels.as_chunks_mut::<4>().0 {
-        px.copy_from_slice(&bg);
-    }
-    let bands_n = style
-        .band_count()
-        .filter(|&n| n >= 2 && !kind.is_mesh_quality());
-    let mut band_ids: Vec<i16> = if bands_n.is_some() {
-        vec![-1_i16; tex_w * tex_h]
-    } else {
-        Vec::new()
-    };
-
-    let dx = (snap.x_max - snap.x_min).max(1e-12);
-    let dy = (snap.y_max - snap.y_min).max(1e-12);
-    let sx = (tex_w as f64 - 1.0) / dx;
-    let sy = (tex_h as f64 - 1.0) / dy;
-
-    let use_q_map = kind.is_mesh_quality();
-    let m = &snap.mesh;
-    for (c, &val) in vals.iter().enumerate().take(m.n_cells) {
-        let ring = cell_2d_ring(m, c);
-        if ring.len() < 3 {
-            continue;
-        }
-        let raw_norm = ((val - vmin) * inv_span).clamp(0.0, 1.0);
-        let (norm_v, b_idx) = if let Some(nb) = bands_n {
-            let bi = ((raw_norm * nb as f64).floor() as usize).min(nb - 1);
-            let qn = (bi as f64 + 0.5) / nb as f64;
-            (qn, bi as i16)
-        } else {
-            (raw_norm, -1)
-        };
-        let rgba = if use_q_map {
-            colormap_quality(norm_v)
-        } else {
-            colormap_turbo(norm_v)
-        };
-        // Convert world polygon to pixel-space (y_img down).
-        let mut ppts: Vec<(f64, f64)> = Vec::with_capacity(ring.len());
-        let mut py_min = f64::INFINITY;
-        let mut py_max = f64::NEG_INFINITY;
-        for (wx, wy) in ring {
-            let px = (wx - snap.x_min) * sx;
-            let py = (tex_h as f64 - 1.0) - (wy - snap.y_min) * sy;
-            py_min = py_min.min(py);
-            py_max = py_max.max(py);
-            ppts.push((px, py));
-        }
-        let r0 = py_min.floor().max(0.0) as usize;
-        let r1 = py_max.ceil().min(tex_h as f64 - 1.0) as usize;
-        for row in r0..=r1 {
-            let y_scan = if py_max - py_min > 1e-5 {
-                (row as f64 + 0.5).clamp(py_min + 1e-6, py_max - 1e-6)
-            } else {
-                row as f64
-            };
-            let mut hits: Vec<f64> = Vec::with_capacity(4);
-            let n = ppts.len();
-            for i in 0..n {
-                let (x0, y0) = ppts[i];
-                let (x1, y1) = ppts[(i + 1) % n];
-                if (y0 <= y_scan && y1 > y_scan) || (y1 <= y_scan && y0 > y_scan) {
-                    let t = (y_scan - y0) / (y1 - y0);
-                    hits.push(x0 + t * (x1 - x0));
-                }
-            }
-            if hits.len() < 2 {
-                if r0 == r1 {
-                    let x_lo = ppts.iter().map(|p| p.0).fold(f64::INFINITY, f64::min);
-                    let x_hi = ppts.iter().map(|p| p.0).fold(f64::NEG_INFINITY, f64::max);
-                    hits.push(x_lo);
-                    hits.push(x_hi);
-                } else {
-                    continue;
-                }
-            }
-            hits.sort_by(f64::total_cmp);
-            for pair in hits.as_chunks::<2>().0 {
-                let c0 = pair[0].floor().max(0.0) as usize;
-                let c1 = pair[1].ceil().min(tex_w as f64 - 1.0) as usize;
-                for px in c0..=c1 {
-                    let idx = row * tex_w + px;
-                    let off = idx * 4;
-                    pixels[off..off + 4].copy_from_slice(&rgba);
-                    if !band_ids.is_empty() {
-                        band_ids[idx] = b_idx;
-                    }
-                }
-            }
-        }
-    }
-
-    // Crisp 1-pixel isoline boundary edges between distinct contour bands.
-    if !band_ids.is_empty() {
-        let edge_rgb = [18_u8, 24_u8, 34_u8, 255_u8];
-        for row in 0..(tex_h.saturating_sub(1)) {
-            for col in 0..(tex_w.saturating_sub(1)) {
-                let i = row * tex_w + col;
-                let b0 = band_ids[i];
-                if b0 < 0 {
-                    continue;
-                }
-                let br = band_ids[i + 1];
-                let bd = band_ids[i + tex_w];
-                if (br >= 0 && br != b0) || (bd >= 0 && bd != b0) {
-                    let off = i * 4;
-                    pixels[off..off + 4].copy_from_slice(&edge_rgb);
-                }
-            }
-        }
-    }
-
-    (
-        ColorImage::from_rgba_unmultiplied([tex_w, tex_h], &pixels),
-        vmin,
-        vmax,
-        unit_label,
-    )
+    let (img, vmin, vmax, lbl, _iso) = crate::smooth_contour::build_smooth_contour_image(
+        snap,
+        kind,
+        tex_w,
+        tex_h,
+        bg,
+        style,
+        crate::colormaps::ColormapKind::Turbo,
+        crate::colormaps::ScalarRangeLock::default(),
+    );
+    (img, vmin, vmax, lbl)
 }
 
 /// Draw cell-boundary wireframe lines over the contour viewport using the live [`ViewTransform`].
@@ -1154,8 +1014,9 @@ pub fn paint_colorbar_themed(
 }
 
 /// Same as [`paint_colorbar_themed`], choosing the sequential mesh-quality colormap when
-/// `is_quality_map` is `true`.
-pub fn paint_colorbar_themed_ex(
+/// `is_quality_map` is `true` or an explicit [`crate::colormaps::ColormapKind`].
+#[allow(clippy::too_many_arguments)]
+pub fn paint_colorbar_with_cmap(
     painter: &Painter,
     bar_rect: Rect,
     vmin: f64,
@@ -1163,6 +1024,7 @@ pub fn paint_colorbar_themed_ex(
     label: &str,
     pal: &Palette,
     is_quality_map: bool,
+    cmap: crate::colormaps::ColormapKind,
 ) {
     let steps = 48;
     let h = bar_rect.height() / steps as f32;
@@ -1171,7 +1033,7 @@ pub fn paint_colorbar_themed_ex(
         let rgba = if is_quality_map {
             colormap_quality(t)
         } else {
-            colormap_turbo(t)
+            cmap.sample_rgba(t)
         };
         let r = Rect::from_min_size(
             Pos2::new(bar_rect.left(), bar_rect.top() + i as f32 * h),
@@ -1215,6 +1077,29 @@ pub fn paint_colorbar_themed_ex(
         format!("{vmin:.3e}"),
         font,
         color,
+    );
+}
+
+/// Same as [`paint_colorbar_themed`], choosing the sequential mesh-quality colormap when
+/// `is_quality_map` is `true`.
+pub fn paint_colorbar_themed_ex(
+    painter: &Painter,
+    bar_rect: Rect,
+    vmin: f64,
+    vmax: f64,
+    label: &str,
+    pal: &Palette,
+    is_quality_map: bool,
+) {
+    paint_colorbar_with_cmap(
+        painter,
+        bar_rect,
+        vmin,
+        vmax,
+        label,
+        pal,
+        is_quality_map,
+        crate::colormaps::ColormapKind::Turbo,
     );
 }
 

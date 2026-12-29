@@ -118,6 +118,10 @@ path = "../../tests/frozen/phase25_3d_ux_script_branding.rs"
 name = "phase26_competitive_domains"
 path = "../../tests/frozen/phase26_competitive_domains.rs"
 
+[[test]]
+name = "phase27_v1_flagship_gate"
+path = "../../tests/frozen/phase27_v1_flagship_gate.rs"
+
 [features]
 default = ["gpu", "gui"]
 gpu = ["ok-linalg/gpu", "ok-solver/gpu", "ok-mcp/gpu"]

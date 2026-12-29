@@ -10,6 +10,7 @@ pub mod cavity;
 pub mod cht;
 pub mod compressible;
 pub mod euler2d;
+pub mod heat_exchanger;
 pub mod heatsink;
 pub mod multiphysics;
 pub mod transient;
@@ -33,9 +34,16 @@ pub use compressible::{
     IdealGas, ReconScheme,
 };
 pub use euler2d::{
-    solve_euler2d, solve_oblique_shock_exact, solve_shock_reflection_exact, theta_beta_m_tan,
-    Euler2dCell, Euler2dConfig, Euler2dLimiter, Euler2dMetricPair, Euler2dPreset, Euler2dResult,
-    ObliqueShockExact, ShockReflectionExact,
+    prandtl_meyer_mach_from_nu, prandtl_meyer_nu, solve_diamond_airfoil_exact, solve_euler2d,
+    solve_oblique_shock_exact, solve_prandtl_meyer_exact, solve_shock_reflection_exact,
+    theta_beta_m_tan, DiamondAeroComparison, DiamondAirfoilExact, Euler2dCell, Euler2dConfig,
+    Euler2dLimiter, Euler2dMetricPair, Euler2dPreset, Euler2dResult, ObliqueShockExact,
+    PrandtlMeyerComparison, PrandtlMeyerExact, ShockReflectionExact,
+};
+pub use heat_exchanger::{
+    compare_parallel_vs_counter_hx, compute_lmtd, solve_double_pipe_hx, solve_hx_exact_ntu,
+    HeatExchangerComparison, HeatExchangerExact, HeatExchangerMode, HeatExchangerParams,
+    HeatExchangerResult, HeatExchangerSample,
 };
 pub use heatsink::{
     extract_pareto_front, run_heatsink_pareto_sweep, solve_finned_heatsink_cht, BaseThermalBc,
@@ -375,27 +383,38 @@ impl SimpleWorkspace {
         }
     }
 
-    /// Configure the pressure-correction execution backend honestly using the smart threshold:
-    /// - `Auto` (with or without `gpu_first`): uses CPU `f64` **AMG** for `n_cells < 50_000`
-    ///   and GPU-resident `Jacobi-PCG` for `n_cells >= 50_000`.
-    /// - `Gpu`: forces GPU-resident execution (falling back to CPU `f64` **AMG** on error).
-    /// - `Cpu`: stays on CPU `f64` using the configured preconditioner (`AMG` by default in CLI/MCP/GUI).
+    /// Configure the pressure-correction execution backend honestly via [`ok_linalg::ComputeGovernor`]
+    /// using calibrated hardware throughput, VRAM safety checks, and power profile (`Balanced` default).
     pub fn configure_backend(&mut self, opts: BackendOptions, n_cells: usize) {
-        const AUTO_GPU_CELL_THRESHOLD: usize = 50_000;
-        let want_gpu = matches!(opts.backend, ComputeBackend::Gpu)
-            || (matches!(opts.backend, ComputeBackend::Auto) && n_cells >= AUTO_GPU_CELL_THRESHOLD);
+        let profile = if opts.gpu_first {
+            ok_linalg::PowerProfile::Performance
+        } else {
+            ok_linalg::PowerProfile::Balanced
+        };
+        self.configure_backend_with_profile(opts, profile, n_cells);
+    }
+
+    /// Configure the pressure-correction execution backend with an explicit [`ok_linalg::PowerProfile`].
+    pub fn configure_backend_with_profile(
+        &mut self,
+        opts: BackendOptions,
+        profile: ok_linalg::PowerProfile,
+        n_cells: usize,
+    ) {
+        let cache_p = std::path::Path::new("ok-cfd-workspace").join("hw_profile.json");
+        let gov = ok_linalg::ComputeGovernor::init(Some(&cache_p), profile, false);
+        let decision = gov.decide(
+            opts.backend,
+            ok_linalg::SolverWorkloadKind::LaminarSimple,
+            n_cells,
+            n_cells.saturating_mul(2),
+        );
+        let want_gpu = matches!(decision.selected_backend, ComputeBackend::Gpu);
         if !want_gpu {
             self.gpu_state = None;
             if matches!(opts.backend, ComputeBackend::Auto) {
                 self.pressure_precond = Preconditioner::Amg;
-                let mode_lbl = if opts.gpu_first {
-                    "auto/gpu-first"
-                } else {
-                    "auto"
-                };
-                self.backend_label = format!(
-                    "CPU (f64, Amg) — {mode_lbl} threshold (n_cells={n_cells} < {AUTO_GPU_CELL_THRESHOLD})"
-                );
+                self.backend_label = decision.reason_en;
             } else {
                 self.backend_label = format!("CPU (f64, {:?})", self.pressure_precond);
             }
@@ -406,8 +425,9 @@ impl SimpleWorkspace {
             match ok_linalg::gpu::GpuContext::try_init() {
                 Ok(ctx) => {
                     let lbl = format!(
-                        "{} — resident Jacobi-PCG (f32 VRAM + f64 refinement)",
-                        ctx.label()
+                        "{} — resident Jacobi-PCG (f32 VRAM + f64 refinement, {})",
+                        ctx.label(),
+                        profile.label_en()
                     );
                     self.backend_label = lbl.clone();
                     self.gpu_state = Some(GpuPressureState {
@@ -421,7 +441,7 @@ impl SimpleWorkspace {
                 Err(err) => {
                     self.gpu_state = None;
                     self.pressure_precond = Preconditioner::Amg;
-                    self.backend_label = format!("CPU (f64, Amg) — fallback ({err})");
+                    self.backend_label = format!("CPU (f64, Amg) — adaptive fallback ({err})");
                 }
             }
         }
@@ -432,6 +452,20 @@ impl SimpleWorkspace {
             self.backend_label =
                 "CPU (f64, Amg) — fallback (binary built without --features gpu)".to_owned();
         }
+    }
+
+    /// Switch deterministically from GPU to CPU `f64` AMG during an active solve,
+    /// recording an auditable fallback reason for CLI/ConsoleDock telemetry.
+    pub fn trigger_runtime_gpu_fallback(&mut self, reason: &str) -> String {
+        #[cfg(feature = "gpu")]
+        if let Some(gpu) = self.gpu_state.as_mut() {
+            gpu.failed = true;
+            gpu.resident = None;
+        }
+        self.pressure_precond = Preconditioner::Amg;
+        let msg = format!("CPU (f64, Amg) — runtime adaptive fallback ({reason})");
+        self.backend_label.clone_from(&msg);
+        msg
     }
 
     /// Human-readable description of the linear-solver backend actually active.
@@ -1075,6 +1109,39 @@ impl SimpleSolver {
         p_precond: Preconditioner,
         backend_opts: BackendOptions,
         cancel: Option<&AtomicBool>,
+        on_progress: Option<&mut dyn FnMut(SolveProgress)>,
+        case_name: &str,
+        case_sha256: &str,
+    ) -> Result<(FlowSolution, SolveReport, usize, String), CoreError> {
+        let profile = if backend_opts.gpu_first {
+            ok_linalg::PowerProfile::Performance
+        } else {
+            ok_linalg::PowerProfile::Balanced
+        };
+        Self::solve_with_profile(
+            mesh,
+            bcs,
+            cfg,
+            p_precond,
+            backend_opts,
+            profile,
+            cancel,
+            on_progress,
+            case_name,
+            case_sha256,
+        )
+    }
+
+    /// Solve with an explicit [`ok_linalg::PowerProfile`] routed via [`ok_linalg::ComputeGovernor`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn solve_with_profile(
+        mesh: &Mesh,
+        bcs: &BoundarySet,
+        cfg: &SimpleConfig,
+        p_precond: Preconditioner,
+        backend_opts: BackendOptions,
+        profile: ok_linalg::PowerProfile,
+        cancel: Option<&AtomicBool>,
         mut on_progress: Option<&mut dyn FnMut(SolveProgress)>,
         case_name: &str,
         case_sha256: &str,
@@ -1094,7 +1161,7 @@ impl SimpleSolver {
         let mut ws = SimpleWorkspace::new(mesh, bcs);
         ws.scale_thermal_flux_by_cp(bcs, cfg.cp);
         ws.set_pressure_precond(p_precond);
-        ws.configure_backend(backend_opts, mesh.n_cells);
+        ws.configure_backend_with_profile(backend_opts, profile, mesh.n_cells);
         let (mut u, mut p, mut t, mut mass_flux) = Self::init_fields(mesh, bcs, cfg);
 
         let mut last = SimpleStepMetrics {
@@ -1465,17 +1532,36 @@ fn solve_pressure_linear(
                     chunk_size: ok_linalg::gpu::DEFAULT_CHUNK_SIZE,
                     vram_budget_bytes: ok_linalg::gpu::SAFE_VRAM_BUDGET_BYTES,
                 };
-                if let Ok(_up_ms) = res.update_values(csr_ref) {
-                    if let Ok(rep) =
-                        res.solve_pcg_resident(csr_ref, &ws.p_mat.rhs, &mut ws.p_prime, res_cfg)
-                    {
-                        if rep.converged && rep.final_rel_res_f64.is_finite() {
+                let fallback_reason = match res.update_values(csr_ref) {
+                    Ok(_up_ms) => match res.solve_pcg_resident(
+                        csr_ref,
+                        &ws.p_mat.rhs,
+                        &mut ws.p_prime,
+                        res_cfg,
+                    ) {
+                        Ok(rep)
+                            if rep.converged
+                                && rep.final_rel_res_f64.is_finite()
+                                && ws.p_prime.iter().all(|v| v.is_finite()) =>
+                        {
                             ws.backend_label.clone_from(&gpu.label);
                             return rep.inner_iters_total;
                         }
-                    }
-                }
-                // Non-convergent or failing GPU pressure step: fall back cleanly to CPU f64 AMG.
+                        Ok(rep) => format!(
+                            "GPU PCG non-convergent/NaN (rel_res={:.3e})",
+                            rep.final_rel_res_f64
+                        ),
+                        Err(e) => format!("GPU PCG dispatch error: {e}"),
+                    },
+                    Err(e) => format!("GPU VRAM upload error: {e}"),
+                };
+                // Runtime adaptive fallback: disable faulty GPU path and finish cleanly on CPU f64 AMG.
+                gpu.failed = true;
+                gpu.resident = None;
+                ws.pressure_precond = Preconditioner::Amg;
+                ws.backend_label =
+                    format!("CPU (f64, Amg) — runtime adaptive fallback ({fallback_reason})");
+                ws.p_prime.fill(0.0);
                 let amg_params = SolveParams {
                     precond: Preconditioner::Amg,
                     ..params

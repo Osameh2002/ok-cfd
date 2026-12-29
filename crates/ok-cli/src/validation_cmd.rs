@@ -275,17 +275,17 @@ fn solve_dvd_nu(
     Ok((q_hot / k, rep.converged, rep.mass_imbalance, rep.iterations))
 }
 
-struct FlatPlateRun {
-    x_pos: f64,
-    re_x: f64,
-    cf_sim: f64,
-    cf_profile: Vec<[f64; 2]>,
-    u_plus_profile: Vec<[f64; 2]>,
-    y_plus_min: f64,
-    y_plus_max: f64,
-    mass_imbalance: f64,
-    iters: usize,
-    converged: bool,
+pub(crate) struct FlatPlateRun {
+    pub(crate) x_pos: f64,
+    pub(crate) re_x: f64,
+    pub(crate) cf_sim: f64,
+    pub(crate) cf_profile: Vec<[f64; 2]>,
+    pub(crate) u_plus_profile: Vec<[f64; 2]>,
+    pub(crate) y_plus_min: f64,
+    pub(crate) y_plus_max: f64,
+    pub(crate) mass_imbalance: f64,
+    pub(crate) iters: usize,
+    pub(crate) converged: bool,
 }
 
 /// Match NASA TMR 2DZP unit Reynolds number (`Re_unit = 5.0e6` per meter, `L = 2.0`),
@@ -371,7 +371,7 @@ fn solve_flat_plate_sst(re_per_unit_len: f64, x_probe: f64) -> Result<FlatPlateR
 
 /// Wall-resolved (`y+_1 <= 1.0`) NASA TMR 2DZP turbulent flat plate (`Re_unit = 5e6`, `L = 2.0`),
 /// resolving viscous sublayer (`y+ ~ 0.2`) through buffer and log-law (`y+ > 1000`) directly.
-fn solve_flat_plate_sst_resolved(
+pub(crate) fn solve_flat_plate_sst_resolved(
     re_per_unit_len: f64,
     x_probe: f64,
 ) -> Result<FlatPlateRun, String> {

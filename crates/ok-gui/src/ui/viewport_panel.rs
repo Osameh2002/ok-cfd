@@ -7,18 +7,35 @@ use egui::{
     Vec2,
 };
 
+use crate::colormaps::{ColormapKind, ScalarRangeLock};
 use crate::i18n::Lang;
 use crate::postproc::{
     cutline_to_xy_curves, paint_cut_line, paint_streamlines, sample_cut_line, trace_streamlines,
     write_cutline_csv, write_cutline_html, ContourStyle, CutLinePreset, CutLineResult, CutLineSpec,
 };
+use crate::smooth_contour::{
+    build_smooth_contour_image, paint_isoline_labels, paint_velocity_vectors_styled, IsolineLevel,
+    VectorScaleMode,
+};
 use crate::ui::theme::{icon_label_button, IconKind, Palette};
 use crate::viewport::{
-    build_contour_image_with_style, paint_boundary_patches, paint_cad_overlay,
-    paint_colorbar_themed_ex, paint_mesh_wireframe_transformed, paint_velocity_vectors_transformed,
-    pick_boundary_patch, probe_at_world, FieldKind, FieldSnapshot, ProbeSample, ViewTransform,
+    paint_boundary_patches, paint_cad_overlay, paint_colorbar_with_cmap,
+    paint_mesh_wireframe_transformed, pick_boundary_patch, probe_at_world, FieldKind,
+    FieldSnapshot, ProbeSample, ViewTransform,
 };
-use ok_io::{ReportLang, XyCurve};
+use ok_io::{write_png_rgba, ReportLang, XyCurve};
+
+/// Logical Persian labels rendered in the interactive viewport toolbar (single-pass tested).
+#[must_use]
+pub fn viewport_panel_raw_fa_labels() -> Vec<&'static str> {
+    vec![
+        "ذخیره تصویر PNG",
+        "پالت رنگی",
+        "ایزوکانتور",
+        "قفل بازه",
+        "مقیاس بردار",
+    ]
+}
 
 /// Action emitted by the interactive CAD viewport back to `OkGuiApp`.
 #[derive(Debug, Clone, PartialEq)]
@@ -36,6 +53,12 @@ pub struct ViewportState {
     pub show_wireframe: bool,
     pub smooth_contour: bool,
     pub contour_style: ContourStyle,
+    pub colormap: ColormapKind,
+    pub vector_mode: VectorScaleMode,
+    pub range_lock: ScalarRangeLock,
+    pub show_isolines: bool,
+    pub cached_isolines: Vec<IsolineLevel>,
+    pub png_export_status: String,
     pub contour_tex: Option<TextureHandle>,
     pub contour_dirty: bool,
     pub streamlines_dirty: bool,
@@ -67,6 +90,12 @@ impl Default for ViewportState {
             show_wireframe: false,
             smooth_contour: true,
             contour_style: ContourStyle::Smooth,
+            colormap: ColormapKind::Turbo,
+            vector_mode: VectorScaleMode::Scaled,
+            range_lock: ScalarRangeLock::default(),
+            show_isolines: false,
+            cached_isolines: Vec::new(),
+            png_export_status: String::new(),
             contour_tex: None,
             contour_dirty: false,
             streamlines_dirty: true,
@@ -253,6 +282,105 @@ pub fn draw_interactive_viewport(
                 }
             });
         ui.toggle_value(&mut vp.cut_line_open, lang.t("Cut-Line", "برش خطی"));
+        egui::ComboBox::from_id_salt("colormap_cb")
+            .selected_text(lang.t(vp.colormap.label_en(), vp.colormap.label_fa()))
+            .width(86.0)
+            .show_ui(ui, |ui| {
+                for cm in ColormapKind::ALL {
+                    if ui
+                        .selectable_value(
+                            &mut vp.colormap,
+                            cm,
+                            lang.t(cm.label_en(), cm.label_fa()),
+                        )
+                        .changed()
+                    {
+                        vp.contour_dirty = true;
+                    }
+                }
+            });
+        if vp.show_vectors {
+            egui::ComboBox::from_id_salt("vec_mode_cb")
+                .selected_text(lang.t(vp.vector_mode.label_en(), vp.vector_mode.label_fa()))
+                .width(92.0)
+                .show_ui(ui, |ui| {
+                    for vm in VectorScaleMode::ALL {
+                        ui.selectable_value(
+                            &mut vp.vector_mode,
+                            vm,
+                            lang.t(vm.label_en(), vm.label_fa()),
+                        );
+                    }
+                });
+        }
+        ui.checkbox(&mut vp.show_isolines, lang.t("Isolines", "ایزوکانتور"));
+        if ui
+            .checkbox(&mut vp.range_lock.enabled, lang.t("Lock Range", "قفل بازه"))
+            .changed()
+        {
+            if vp.range_lock.enabled && vp.range_lock.max_val <= vp.range_lock.min_val {
+                vp.range_lock.min_val = vp.contour_vmin;
+                vp.range_lock.max_val = vp.contour_vmax;
+            }
+            vp.contour_dirty = true;
+        }
+        if vp.range_lock.enabled {
+            let mut ch = false;
+            ch |= ui
+                .add(
+                    egui::DragValue::new(&mut vp.range_lock.min_val)
+                        .prefix("min=")
+                        .speed(0.01),
+                )
+                .changed();
+            ch |= ui
+                .add(
+                    egui::DragValue::new(&mut vp.range_lock.max_val)
+                        .prefix("max=")
+                        .speed(0.01),
+                )
+                .changed();
+            if ch {
+                vp.contour_dirty = true;
+            }
+        }
+        if ui
+            .add_enabled(
+                snapshot.is_some() && !vp.is_preview_only,
+                egui::Button::new(lang.t("Save PNG", "ذخیره تصویر PNG")),
+            )
+            .clicked()
+        {
+            if let Some(snap) = snapshot {
+                let bg = [pal.canvas_bg.r(), pal.canvas_bg.g(), pal.canvas_bg.b(), 255];
+                let (img, _, _, _, _) = build_smooth_contour_image(
+                    snap,
+                    vp.field_kind,
+                    1280,
+                    720,
+                    bg,
+                    vp.contour_style,
+                    vp.colormap,
+                    vp.range_lock,
+                );
+                let mut raw_rgba = Vec::with_capacity(img.pixels.len() * 4);
+                for px in &img.pixels {
+                    raw_rgba.extend_from_slice(&px.to_array());
+                }
+                let out_p = std::path::PathBuf::from("ok-cfd-workspace/viewport_export.png");
+                vp.png_export_status = match write_png_rgba(1280, 720, &raw_rgba, &out_p) {
+                    Ok(()) => format!("PNG: {}", out_p.display()),
+                    Err(e) => format!("PNG err: {e}"),
+                };
+            }
+        }
+        if !vp.png_export_status.is_empty() {
+            ui.label(
+                RichText::new(&vp.png_export_status)
+                    .small()
+                    .color(pal.accent_text),
+            );
+        }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if icon_label_button(
                 ui,
@@ -506,17 +634,20 @@ pub fn draw_interactive_viewport(
     // Draw GPU contour texture for solved fields OR mesh-quality heatmaps (even in preview mode).
     if show_contour {
         if vp.contour_dirty || vp.contour_tex.is_none() || vp.last_bg != bg_arr {
-            let (img, vmin, vmax, lbl) = build_contour_image_with_style(
+            let (img, vmin, vmax, lbl, isolines) = build_smooth_contour_image(
                 snap,
                 vp.field_kind,
                 512,
                 256,
                 bg_arr,
                 vp.contour_style,
+                vp.colormap,
+                vp.range_lock,
             );
             vp.contour_vmin = vmin;
             vp.contour_vmax = vmax;
             vp.contour_label = lbl;
+            vp.cached_isolines = isolines;
             vp.last_bg = bg_arr;
             let opts = if vp.smooth_contour {
                 TextureOptions::LINEAR
@@ -532,6 +663,15 @@ pub fn draw_interactive_viewport(
                 dom_rect,
                 Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
                 Color32::WHITE,
+            );
+        }
+        if vp.show_isolines && !vp.cached_isolines.is_empty() {
+            paint_isoline_labels(
+                &painter,
+                canvas_rect,
+                &vp.transform,
+                &vp.cached_isolines,
+                pal.mode.is_dark(),
             );
         }
     }
@@ -552,12 +692,14 @@ pub fn draw_interactive_viewport(
     );
 
     if !vp.is_preview_only && vp.show_vectors {
-        paint_velocity_vectors_transformed(
+        paint_velocity_vectors_styled(
             &painter,
             canvas_rect,
             &vp.transform,
             snap,
             pal.vector_arrow,
+            vp.vector_mode,
+            vp.colormap,
         );
     }
 
@@ -620,7 +762,7 @@ pub fn draw_interactive_viewport(
             Pos2::new(outer_rect.right() - 94.0, outer_rect.top() + 26.0),
             Vec2::new(16.0, (outer_rect.height() - 42.0).max(60.0)),
         );
-        paint_colorbar_themed_ex(
+        paint_colorbar_with_cmap(
             &outer_painter,
             bar_rect,
             vp.contour_vmin,
@@ -628,6 +770,7 @@ pub fn draw_interactive_viewport(
             vp.contour_label,
             pal,
             show_quality_map,
+            vp.colormap,
         );
     }
 

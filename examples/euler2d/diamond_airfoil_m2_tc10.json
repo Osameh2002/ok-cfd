@@ -1,0 +1,14 @@
+{
+  "preset": "diamond-airfoil",
+  "title": "Supersonic Symmetric Diamond Airfoil (M=2.0, t/c=0.10, AoA=0,2,4 deg)",
+  "mach_inf": 2.0,
+  "thickness_ratio": 0.10,
+  "aoa_deg": 4.0,
+  "polar_deg": [0.0, 2.0, 4.0],
+  "gamma": 1.4,
+  "nx": 120,
+  "ny": 60,
+  "flux": "hllc",
+  "cli": "ok-cfd euler2d --preset diamond-airfoil --mach 2.0 --tc 0.10 --polar 0,2,4 --nx 120 --ny 60 --flux hllc --out-dir tmp/euler2d_diamond",
+  "analytical_reference": "Exact 4-Region Shock-Expansion Theory (theta-beta-M oblique shock + Prandtl-Meyer expansion)"
+}

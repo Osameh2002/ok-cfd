@@ -32,7 +32,7 @@ pub(crate) fn build_preset_preview_snapshot_stretched(
     } else {
         0.0
     };
-    let (label, mesh) = match case {
+    let (label, mut mesh) = match case {
         CaseChoice::Poiseuille2D => (
             "Poiseuille 2D".to_owned(),
             if beta > 0.0 {
@@ -70,6 +70,7 @@ pub(crate) fn build_preset_preview_snapshot_stretched(
         }
         CaseChoice::CustomFile => return None,
     };
+    crate::worker::normalize_preset_mesh_patches(case, &mut mesh);
     let nc = mesh.n_cells;
     Some(FieldSnapshot::from_solution(
         label,
@@ -321,6 +322,11 @@ pub fn run_smoke_test() -> Result<(), String> {
                         &[],
                         None,
                     );
+                    let mut smoke_gov = ok_linalg::ComputeGovernor::init(
+                        None,
+                        ok_linalg::PowerProfile::Balanced,
+                        false,
+                    );
                     let _ = draw_task_page(
                         ui,
                         &mut TaskPageState {
@@ -370,6 +376,8 @@ pub fn run_smoke_test() -> Result<(), String> {
                             workbench_error: None,
                             advisor_expanded: true,
                             gpu_label: "Smoke GPU",
+                            governor: &mut smoke_gov,
+                            live_telemetry: None,
                         },
                     );
                 });

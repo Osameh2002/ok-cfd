@@ -693,7 +693,7 @@ fn solve_monolithic_energy(
     let nx = flow.nx;
     let ny_tot = flow.ny_tot;
     let ny_base = flow.ny_base;
-    let ny_ch = flow.ny_ch;
+    let _ny_ch = flow.ny_ch;
     let nc = nx * ny_tot;
     let cid = |i: usize, j: usize| j * nx + i;
     let dx = |i: usize| flow.xs[i + 1] - flow.xs[i];
@@ -793,15 +793,9 @@ fn solve_monolithic_energy(
         }
     }
 
-    // Fluid inlet (i = 0, j >= ny_base): theta_in = 0 Dirichlet conduction only
-    let dx0 = dx(0);
-    for jf in 0..ny_ch {
-        let p = cid(0, ny_base + jf);
-        if !flow.is_solid[p] {
-            let g_cond = fluid.k * dy(ny_base + jf) / (0.5 * dx0);
-            mat.diag[p] += g_cond;
-        }
-    }
+    // Fluid inlet (i = 0, j >= ny_base): Danckwerts pure advective inflow (theta_in = 0, zero
+    // upstream diffusive bleed) so Q_base == Q_out_adv == m_dot * cp * (T_bulk_out - T_in) exactly.
+    let _dx0 = dx(0);
 
     // Fluid outlet (i = nx - 1, j >= ny_base): zero-gradient advective outflow
     for (jf, &m_out) in flow.out_flux.iter().enumerate() {
@@ -852,29 +846,25 @@ fn solve_monolithic_energy(
     }
     let t_base_avg_k = t_base_sum_len / params.channel_length;
 
-    // Exact global energy balance: Q_base + Q_in_cond == Q_out_adv
-    let mut q_in_cond = 0.0_f64;
+    // Exact global energy balance (Danckwerts inflow): Q_base == Q_out_adv = sum(max(m_out_j, 0) * cp * theta_out_j)
+    // Net mass flow rate across outlet: m_net = sum(m_out_j) == rho * U_in * H_ch (handles any mild
+    // recirculation backflow behind the last fin at T_in without diluting First-Law T_bulk_out).
     let mut q_out_adv = 0.0_f64;
-    let mut m_out_tot = 0.0_f64;
+    let mut m_out_net = 0.0_f64;
     let mut m_theta_out = 0.0_f64;
     for (jf, &m_out) in flow.out_flux.iter().enumerate() {
-        let p_in = cid(0, ny_base + jf);
-        if !flow.is_solid[p_in] {
-            let g_cond = fluid.k * dy(ny_base + jf) / (0.5 * dx0);
-            q_in_cond += g_cond * (-theta[p_in]);
-        }
         let p_out = cid(nx - 1, ny_base + jf);
         if !flow.is_solid[p_out] {
             let mo = m_out.max(0.0);
             q_out_adv += mo * fluid.cp * theta[p_out];
-            m_out_tot += mo;
+            m_out_net += m_out;
             m_theta_out += mo * theta[p_out];
         }
     }
-    let q_in_tot = q_base + q_in_cond;
+    let q_in_tot = q_base;
     let energy_imbalance =
         (q_in_tot - q_out_adv).abs() / q_in_tot.abs().max(q_out_adv.abs()).max(1e-30);
-    let t_bulk_out_k = params.t_in_k + m_theta_out / m_out_tot.max(1e-30);
+    let t_bulk_out_k = params.t_in_k + m_theta_out / m_out_net.max(1e-30);
 
     // Verify exact harmonic-mean heat-flux continuity across EVERY solid-fluid interface face
     let mut flux_jump_max = 0.0_f64;

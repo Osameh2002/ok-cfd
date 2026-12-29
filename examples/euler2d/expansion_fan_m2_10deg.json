@@ -1,0 +1,12 @@
+{
+  "preset": "expansion-fan",
+  "title": "Supersonic Prandtl-Meyer Expansion Fan (M=2.0, theta=10 deg)",
+  "mach_inf": 2.0,
+  "theta_deg": 10.0,
+  "gamma": 1.4,
+  "nx": 100,
+  "ny": 50,
+  "flux": "hllc",
+  "cli": "ok-cfd euler2d --preset expansion-fan --mach 2.0 --theta 10.0 --nx 100 --ny 50 --flux hllc --out-dir tmp/euler2d_expansion",
+  "analytical_reference": "Isentropic Prandtl-Meyer function nu(M): M2=2.3848, p2/p1=0.5467, T2/T1=0.8419, mu1=30.00 deg, mu2=24.79 deg"
+}

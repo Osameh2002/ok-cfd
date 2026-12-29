@@ -5,9 +5,13 @@
 //! `Advanced Settings` toggle and keeping the `Smart Advisor` direct and noise-free.
 
 use egui::{CornerRadius, Margin, RichText, Stroke, Vec2};
+use ok_linalg::{ComputeGovernor, PowerProfile, RuntimeTelemetry};
 use ok_mesh::CoordinateSystem;
 
-use crate::advisor::{backend_explanation, post_solve_warnings, preset_values, SolverPreset};
+use crate::advisor::{
+    backend_explanation_with_governor, format_live_telemetry, post_solve_warnings, preset_values,
+    SolverPreset,
+};
 use crate::i18n::Lang;
 use crate::ui::console_dock::ConsoleDockTab;
 use crate::ui::drawers::{draw_custom_bc_card, draw_geometry_builder_card};
@@ -57,6 +61,8 @@ pub enum TaskPageAction {
     RunGciAuto,
     ToggleView3d,
     ToggleCutLine,
+    PowerProfileChanged,
+    RecalibrateGovernor,
     SelectDockTab(ConsoleDockTab),
 }
 
@@ -100,6 +106,8 @@ impl TaskPageAction {
             | Self::ToggleHeatSinkDrawer
             | Self::ToggleEuler2dDrawer
             | Self::RunGciAuto
+            | Self::PowerProfileChanged
+            | Self::RecalibrateGovernor
             | Self::SelectDockTab(_) => return None,
         })
     }
@@ -153,6 +161,8 @@ pub struct TaskPageState<'a> {
     pub workbench_error: Option<&'a str>,
     pub advisor_expanded: bool,
     pub gpu_label: &'a str,
+    pub governor: &'a mut ComputeGovernor,
+    pub live_telemetry: Option<RuntimeTelemetry>,
 }
 
 /// Logical Persian labels rendered inside Task Pages (single-pass tested).
@@ -181,6 +191,10 @@ pub fn task_page_raw_fa_labels() -> Vec<&'static str> {
         "آزمایشگاه‌ها",
         "خروجی CSV",
         "گزارش HTML",
+        "پروفایل مصرف",
+        "اقتصادی",
+        "حداکثر توان",
+        "کالیبراسیون مجدد",
     ]
 }
 
@@ -496,18 +510,46 @@ pub fn draw_task_page(ui: &mut egui::Ui, st: &mut TaskPageState<'_>) -> TaskPage
                     }
                 }
                 TaskPageKind::Materials => {
-                    ui.label(
-                        RichText::new(format!(
-                            "ρ = {} kg/m³\nμ = {} Pa·s\ncp = {} J/(kg·K)\nk = {} W/(m·K)",
-                            st.custom_fluid.rho,
-                            st.custom_fluid.mu,
-                            st.custom_fluid.cp,
-                            st.custom_fluid.k
-                        ))
-                        .monospace()
-                        .small()
-                        .color(pal.text_primary),
+                    let is_iso_rescaled = matches!(
+                        *st.case_choice,
+                        CaseChoice::Bfs | CaseChoice::Cavity | CaseChoice::Poiseuille2D
                     );
+                    if is_iso_rescaled {
+                        ui.label(
+                            RichText::new(l.t(
+                                "Mode: Isothermal (Re-scaled μ)",
+                                "حالت: هم‌دما — Isothermal (Re-scaled μ)",
+                            ))
+                            .small()
+                            .strong()
+                            .color(pal.accent_text),
+                        );
+                        let eff_mu = match *st.case_choice {
+                            CaseChoice::Bfs | CaseChoice::Cavity => 1.0 / st.param_val.max(10.0),
+                            _ => 0.01,
+                        };
+                        ui.label(
+                            RichText::new(format!(
+                                "ρ = 1.0 kg/m³\nμ_eff = {eff_mu:.4e} Pa·s (1/Re)\nEnergy eq: OFF (isothermal)"
+                            ))
+                            .monospace()
+                            .small()
+                            .color(pal.text_primary),
+                        );
+                    } else {
+                        ui.label(
+                            RichText::new(format!(
+                                "ρ = {} kg/m³\nμ = {} Pa·s\ncp = {} J/(kg·K)\nk = {} W/(m·K)",
+                                st.custom_fluid.rho,
+                                st.custom_fluid.mu,
+                                st.custom_fluid.cp,
+                                st.custom_fluid.k
+                            ))
+                            .monospace()
+                            .small()
+                            .color(pal.text_primary),
+                        );
+                    }
                     ui.add_space(4.0);
                     if matches!(*st.case_choice, CaseChoice::CustomFile) {
                         ui.horizontal(|ui| {
@@ -693,6 +735,49 @@ pub fn draw_task_page(ui: &mut egui::Ui, st: &mut TaskPageState<'_>) -> TaskPage
                     {
                         *st.max_threads = 2;
                     }
+
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new(l.t("Power Profile", "پروفایل مصرف"))
+                            .small()
+                            .color(pal.text_secondary),
+                    );
+                    let prev_prof = st.governor.cal.profile;
+                    ui.horizontal_wrapped(|ui| {
+                        for p in PowerProfile::ALL {
+                            if ui
+                                .selectable_label(
+                                    st.governor.cal.profile == p,
+                                    l.t(p.label_en(), p.label_fa()),
+                                )
+                                .clicked()
+                            {
+                                st.governor.cal.profile = p;
+                                *st.max_threads = p.recommended_threads(st.logical_cpus);
+                            }
+                        }
+                    });
+                    if st.governor.cal.profile != prev_prof {
+                        act = TaskPageAction::PowerProfileChanged;
+                    }
+                    ui.horizontal_wrapped(|ui| {
+                        if ui
+                            .small_button(l.t("Recalibrate", "کالیبراسیون مجدد"))
+                            .clicked()
+                        {
+                            act = TaskPageAction::RecalibrateGovernor;
+                        }
+                        ui.label(
+                            RichText::new(format!(
+                                "xover={} | {:.1} ms",
+                                st.governor.cal.crossover_cells,
+                                st.governor.cal.calibration_ms
+                            ))
+                            .monospace()
+                            .small()
+                            .color(pal.text_secondary),
+                        );
+                    });
 
                     ui.add_space(4.0);
                     if icon_label_button(
@@ -1160,16 +1245,25 @@ pub fn draw_task_page(ui: &mut egui::Ui, st: &mut TaskPageState<'_>) -> TaskPage
                     );
                 });
                 ui.label(
-                    RichText::new(backend_explanation(
+                    RichText::new(backend_explanation_with_governor(
                         l,
                         *st.case_choice,
                         *st.grid_n,
                         *st.backend_choice,
                         force_gpu,
+                        st.governor,
                     ))
                     .small()
                     .color(pal.text_primary),
                 );
+                if let Some(tel) = &st.live_telemetry {
+                    ui.label(
+                        RichText::new(format_live_telemetry(l, tel, st.governor))
+                            .monospace()
+                            .small()
+                            .color(pal.accent_text),
+                    );
+                }
                 if let Some(o) = st.outcome {
                     let mut seen = Vec::new();
                     for w in post_solve_warnings(l, o, tol_val) {

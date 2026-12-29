@@ -13,7 +13,7 @@ use ok_solver::{
 };
 use serde_json::json;
 
-const RELEASE_LABEL: &str = "v1.0.0-rc9";
+const RELEASE_LABEL: &str = "v1.0.0";
 
 /// Viridis-inspired clean scientific colormap `[r, g, b]` for `t in [0, 1]`.
 fn color_ramp(t: f64) -> (u8, u8, u8) {
@@ -61,6 +61,8 @@ fn render_contour_svg(
 
     let mut rects = String::with_capacity(65_536);
     let dx_dom = res.domain_lx / nx as f64;
+    let y_min = res.domain_y_min;
+    let y_span = (res.domain_ly - y_min).max(1e-9);
     let rw = ((dx_dom * sx as f64) / res.domain_lx) * pw + 0.4;
     for j in (0..ny).step_by(sy) {
         for i in (0..nx).step_by(sx) {
@@ -73,10 +75,10 @@ fn render_contour_svg(
             } else {
                 res.domain_ly
             };
-            let dy_cell = (y_top_next - c.y).abs().max(res.domain_ly / ny as f64);
+            let dy_cell = (y_top_next - c.y).abs().max(y_span / ny as f64);
             let px = ml + ((c.x - 0.5 * dx_dom).max(0.0) / res.domain_lx) * pw;
-            let rh = ((dy_cell / res.domain_ly) * ph).max(1.2) + 0.5;
-            let py = mt + (1.0 - (c.y / res.domain_ly).clamp(0.0, 1.0)) * ph - 0.5 * rh;
+            let rh = ((dy_cell / y_span) * ph).max(1.2) + 0.5;
+            let py = mt + (1.0 - ((c.y - y_min) / y_span).clamp(0.0, 1.0)) * ph - 0.5 * rh;
             let _ = write!(
                 rects,
                 "<rect x=\"{px:.1}\" y=\"{py:.1}\" width=\"{rw:.1}\" height=\"{rh:.1}\" fill=\"rgb({r},{g},{b})\"/>"
@@ -168,6 +170,19 @@ fn render_euler2d_html(res: &Euler2dResult, fa: bool) -> String {
     if let Some(p2) = res.region2_p_ratio {
         add_row(&mut rows, "Region 2 p_2 / p_1", p2);
     }
+    if let Some(pm) = res.prandtl_meyer {
+        add_row(&mut rows, "Leading Mach angle μ_1 [deg]", pm.mu1_deg);
+        add_row(&mut rows, "Trailing Mach angle μ_2 [deg]", pm.mu2_deg);
+    }
+    if let Some(da) = res.diamond_aero {
+        add_row(&mut rows, "Lift Coefficient C_l", da.cl);
+        add_row(&mut rows, "Wave Drag Coefficient C_d,wave", da.cd_wave);
+        add_row(&mut rows, "Lift-to-Drag Ratio L/D", da.l_over_d);
+        add_row(&mut rows, "Face 1 (Upper-Front) p/p_∞", da.p_faces[0]);
+        add_row(&mut rows, "Face 2 (Upper-Rear) p/p_∞", da.p_faces[1]);
+        add_row(&mut rows, "Face 3 (Lower-Front) p/p_∞", da.p_faces[2]);
+        add_row(&mut rows, "Face 4 (Lower-Rear) p/p_∞", da.p_faces[3]);
+    }
     add_row(
         &mut rows,
         &format!("{} Mach", res.target_region_label),
@@ -223,6 +238,8 @@ pub fn run_euler2d_command(
     preset_raw: &str,
     mach: Option<f64>,
     theta: Option<f64>,
+    tc: Option<f64>,
+    polar: Option<&str>,
     nx: Option<usize>,
     ny: Option<usize>,
     flux_raw: &str,
@@ -246,12 +263,17 @@ pub fn run_euler2d_command(
     let mut cfg = match preset {
         Euler2dPreset::Wedge => Euler2dConfig::wedge_default(),
         Euler2dPreset::ShockReflection => Euler2dConfig::shock_reflection_default(),
+        Euler2dPreset::ExpansionFan => Euler2dConfig::expansion_fan_default(),
+        Euler2dPreset::DiamondAirfoil => Euler2dConfig::diamond_airfoil_default(4.0),
     };
     if let Some(m) = mach {
         cfg.mach_inf = m;
     }
     if let Some(th) = theta {
         cfg.theta_deg = th;
+    }
+    if let Some(t) = tc {
+        cfg.thickness_ratio = t;
     }
     if let Some(v) = nx {
         cfg.nx = v;
@@ -262,6 +284,58 @@ pub fn run_euler2d_command(
     cfg.flux = flux;
     cfg.limiter = Euler2dLimiter::Minmod;
 
+    if let Err(e) = std::fs::create_dir_all(out_dir) {
+        eprintln!("FAILED: {e}");
+        return ExitCode::FAILURE;
+    }
+
+    // Optional short polar sweep for supersonic diamond airfoil (e.g. `--polar 0,2,4`)
+    if preset == Euler2dPreset::DiamondAirfoil {
+        if let Some(polar_s) = polar {
+            let angles: Vec<f64> = polar_s
+                .split(',')
+                .filter_map(|s| s.trim().parse::<f64>().ok())
+                .collect();
+            if !angles.is_empty() {
+                let polar_csv = out_dir.join("diamond_polar.csv");
+                if let Ok(mut pw) = File::create(&polar_csv).map(BufWriter::new) {
+                    let _ = writeln!(
+                        pw,
+                        "aoa_deg,cl_sim,cl_exact,cl_err_pct,cd_wave_sim,cd_wave_exact,cd_err_pct,ld_sim,ld_exact"
+                    );
+                    for &a in &angles {
+                        let mut pcfg = cfg;
+                        pcfg.theta_deg = a;
+                        if let Ok(pres) = solve_euler2d(&pcfg) {
+                            if let Some(da) = pres.diamond_aero {
+                                let _ = writeln!(
+                                    pw,
+                                    "{a:.2},{:.5},{:.5},{:.3},{:.5},{:.5},{:.3},{:.4},{:.4}",
+                                    da.cl.sim,
+                                    da.cl.exact,
+                                    da.cl.err_pct,
+                                    da.cd_wave.sim,
+                                    da.cd_wave.exact,
+                                    da.cd_wave.err_pct,
+                                    da.l_over_d.sim,
+                                    da.l_over_d.exact
+                                );
+                                println!(
+                                    "DIAMOND_POLAR aoa={a:.2}° Cl={:.5} (ex {:.5}, {:.2}%) Cd_wave={:.5} (ex {:.5}, {:.2}%) L/D={:.3} (ex {:.3})",
+                                    da.cl.sim, da.cl.exact, da.cl.err_pct, da.cd_wave.sim, da.cd_wave.exact, da.cd_wave.err_pct, da.l_over_d.sim, da.l_over_d.exact
+                                );
+                            }
+                        }
+                    }
+                    let _ = pw.flush();
+                }
+                if let Some(&last_a) = angles.last() {
+                    cfg.theta_deg = last_a;
+                }
+            }
+        }
+    }
+
     let res = match solve_euler2d(&cfg) {
         Ok(r) => r,
         Err(e) => {
@@ -269,11 +343,6 @@ pub fn run_euler2d_command(
             return ExitCode::FAILURE;
         }
     };
-
-    if let Err(e) = std::fs::create_dir_all(out_dir) {
-        eprintln!("FAILED: {e}");
-        return ExitCode::FAILURE;
-    }
 
     // 1. euler2d_field.csv
     let field_path = out_dir.join("euler2d_field.csv");
@@ -317,6 +386,18 @@ pub fn run_euler2d_command(
         "t_ratio": {"sim": res.t_ratio.sim, "exact": res.t_ratio.exact, "err_pct": res.t_ratio.err_pct},
         "rho_ratio": {"sim": res.rho_ratio.sim, "exact": res.rho_ratio.exact, "err_pct": res.rho_ratio.err_pct},
         "p0_ratio": {"sim": res.p0_ratio.sim, "exact": res.p0_ratio.exact, "err_pct": res.p0_ratio.err_pct},
+        "prandtl_meyer": res.prandtl_meyer.map(|pm| json!({
+            "mu1_deg": {"sim": pm.mu1_deg.sim, "exact": pm.mu1_deg.exact, "err_pct": pm.mu1_deg.err_pct},
+            "mu2_deg": {"sim": pm.mu2_deg.sim, "exact": pm.mu2_deg.exact, "err_pct": pm.mu2_deg.err_pct},
+        })),
+        "diamond_aero": res.diamond_aero.map(|da| json!({
+            "tc_ratio": da.exact.tc_ratio,
+            "aoa_deg": da.exact.aoa_deg,
+            "cl": {"sim": da.cl.sim, "exact": da.cl.exact, "err_pct": da.cl.err_pct},
+            "cd_wave": {"sim": da.cd_wave.sim, "exact": da.cd_wave.exact, "err_pct": da.cd_wave.err_pct},
+            "l_over_d": {"sim": da.l_over_d.sim, "exact": da.l_over_d.exact, "err_pct": da.l_over_d.err_pct},
+            "p_faces": da.p_faces.iter().map(|m| json!({"sim": m.sim, "exact": m.exact, "err_pct": m.err_pct})).collect::<Vec<_>>(),
+        })),
     });
     if let Err(e) = std::fs::write(
         &json_path,
@@ -345,6 +426,28 @@ pub fn run_euler2d_command(
         format!(
             "x_imp={:.4} (exact {:.4}, err={:.3}%)",
             xi.sim, xi.exact, xi.err_pct
+        )
+    } else if let Some(pm) = res.prandtl_meyer {
+        format!(
+            "mu1={:.3}° (ex {:.3}°, {:.2}%) mu2={:.3}° (ex {:.3}°, {:.2}%)",
+            pm.mu1_deg.sim,
+            pm.mu1_deg.exact,
+            pm.mu1_deg.err_pct,
+            pm.mu2_deg.sim,
+            pm.mu2_deg.exact,
+            pm.mu2_deg.err_pct
+        )
+    } else if let Some(da) = res.diamond_aero {
+        format!(
+            "Cl={:.5} (ex {:.5}, {:.2}%) Cd_wave={:.5} (ex {:.5}, {:.2}%) L/D={:.3} (ex {:.3})",
+            da.cl.sim,
+            da.cl.exact,
+            da.cl.err_pct,
+            da.cd_wave.sim,
+            da.cd_wave.exact,
+            da.cd_wave.err_pct,
+            da.l_over_d.sim,
+            da.l_over_d.exact
         )
     } else {
         String::new()

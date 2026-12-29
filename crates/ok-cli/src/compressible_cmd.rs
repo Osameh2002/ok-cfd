@@ -13,7 +13,7 @@ use ok_solver::{
     FluxScheme, IdealGas, ReconScheme,
 };
 
-const RELEASE_LABEL: &str = "v1.0.0-rc9";
+const RELEASE_LABEL: &str = "v1.0.0";
 
 fn svg_overlay(
     res: &CompressibleResult,

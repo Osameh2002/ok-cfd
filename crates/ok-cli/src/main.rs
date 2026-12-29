@@ -5,14 +5,17 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 mod airfoil_cmd;
+mod bench_cmd;
 mod cht_cmd;
 mod compressible_cmd;
 mod euler2d_cmd;
 mod gci_auto_cmd;
 mod gci_cmd;
 mod heatsink_cmd;
+mod hx_cmd;
 mod multiphysics_cmd;
 mod script_cmd;
+mod showcase_cmd;
 mod sweep_cmd;
 mod validation_cmd;
 
@@ -22,7 +25,7 @@ use ok_io::{
     extract_xy_profiles, write_csv_with_profile, write_offline_html_report_with_xy, write_vtu,
     CellField, HtmlReportData, ProfileExtractContext, ReportLang, ResidualPoint,
 };
-use ok_linalg::{configure_max_threads, ComputeBackend, Preconditioner};
+use ok_linalg::{configure_max_threads, ComputeBackend, PowerProfile, Preconditioner};
 use ok_mesh::gmsh::parse_gmsh_v41_file;
 use ok_mesh::{generate_rect_2d, Mesh, MeshQualityStatus};
 use ok_solver::{BackendOptions, SimpleSolver, SolveProgress};
@@ -91,9 +94,12 @@ enum Commands {
         /// Linear solver backend (`auto`, `cpu`, or `gpu`).
         #[arg(long, default_value = "auto")]
         backend: String,
-        /// Prefer GPU-resident linear solvers for `n_cells >= 50_000` (CPU `f64` AMG below threshold; pass `--backend gpu` to force GPU) and default `max-threads` to `2`.
+        /// Prefer GPU-resident linear solvers for meshes above calibrated crossover and default `max-threads` to `2`.
         #[arg(long, default_value_t = false)]
         gpu_first: bool,
+        /// Hardware power/performance profile (`eco`, `balanced`, or `perf`).
+        #[arg(long, default_value = "balanced")]
+        profile: String,
         /// Cap `rayon` CPU worker threads (keeps desktop responsive in GPU-First mode).
         #[arg(long)]
         max_threads: Option<usize>,
@@ -233,6 +239,9 @@ enum Commands {
         /// Wall-normal exponential stretching factor `beta` (`0..=6`).
         #[arg(long, default_value_t = 4.5)]
         beta: f64,
+        /// Use wall-resolved stretching (`beta>=5.5`, `n_normal>=36`) and conservative SST relaxation for high AoA.
+        #[arg(long, default_value_t = false)]
+        wall_resolved: bool,
         /// Output directory for `airfoil_polar.csv`, `airfoil_cp.csv`, and FA/EN HTML reports.
         #[arg(long)]
         out_dir: PathBuf,
@@ -356,21 +365,27 @@ enum Commands {
         #[arg(long, default_value = "fa")]
         lang: String,
     },
-    /// Run a 2D Compressible Euler gas-dynamics preset (`wedge` oblique shock or `shock-reflection`).
+    /// Run a 2D Compressible Euler gas-dynamics preset (`wedge`, `shock-reflection`, `expansion-fan`, `diamond-airfoil`).
     Euler2d {
-        /// Preset (`wedge` or `shock-reflection`).
+        /// Preset (`wedge`, `shock-reflection`, `expansion-fan`, or `diamond-airfoil`).
         #[arg(long, default_value = "wedge")]
         preset: String,
-        /// Freestream Mach number `M_inf` (`> 1.02`; defaults: `2.0` wedge, `2.9` reflection).
+        /// Freestream Mach number `M_inf` (`> 1.02`; defaults: `2.0` wedge/expansion/diamond, `2.9` reflection).
         #[arg(long)]
         mach: Option<f64>,
-        /// Deflection angle `theta` [deg] (defaults: `10.0` wedge, `10.94` reflection).
-        #[arg(long)]
+        /// Deflection angle `theta` [deg] (or AoA `alpha` [deg] for `diamond-airfoil`).
+        #[arg(long, allow_hyphen_values = true)]
         theta: Option<f64>,
-        /// Streamwise cells `nx` (defaults: `100` wedge, `120` reflection).
+        /// Thickness ratio `t/c` for `diamond-airfoil` (default `0.10`).
+        #[arg(long)]
+        tc: Option<f64>,
+        /// Comma-separated AoA polar list for `diamond-airfoil` (e.g. `0,2,4`).
+        #[arg(long, allow_hyphen_values = true)]
+        polar: Option<String>,
+        /// Streamwise cells `nx`.
         #[arg(long)]
         nx: Option<usize>,
-        /// Cross-stream cells `ny` (default: `50`).
+        /// Cross-stream cells `ny`.
         #[arg(long)]
         ny: Option<usize>,
         /// Riemann flux function (`hllc` or `rusanov`).
@@ -382,6 +397,60 @@ enum Commands {
         /// Report language hint (`fa` or `en`; both HTML reports are always exported).
         #[arg(long, default_value = "fa")]
         lang: String,
+    },
+    /// Run an Incropera concentric Double-Pipe Heat Exchanger (`parallel`, `counter`, or `both`) validated against exact `LMTD` & `epsilon-NTU`.
+    Hx {
+        /// Flow arrangement (`parallel`, `counter`, or `both`).
+        #[arg(long, default_value = "both")]
+        mode: String,
+        /// Hot fluid material ID from offline materials DB (`water_20c`, `engine_oil_40c`, etc.).
+        #[arg(long, default_value = "water_20c")]
+        hot: String,
+        /// Cold fluid material ID from offline materials DB (`water_20c`, `air_300k`, etc.).
+        #[arg(long, default_value = "water_20c")]
+        cold: String,
+        /// Inner-pipe wall solid material ID (`copper_pure`, `carbon_steel`, `stainless_304`, `aluminum_6061`).
+        #[arg(long, default_value = "copper_pure")]
+        wall: String,
+        /// Exchanger length [m].
+        #[arg(long, default_value_t = 10.0)]
+        length: f64,
+        /// Hot-stream mass flow rate [kg/s].
+        #[arg(long, default_value_t = 0.10)]
+        m_dot_hot: f64,
+        /// Cold-stream mass flow rate [kg/s].
+        #[arg(long, default_value_t = 0.15)]
+        m_dot_cold: f64,
+        /// Hot-stream inlet temperature [K].
+        #[arg(long, default_value_t = 360.0)]
+        t_hot_in: f64,
+        /// Cold-stream inlet temperature [K].
+        #[arg(long, default_value_t = 295.0)]
+        t_cold_in: f64,
+        /// Number of axial axisymmetric finite-volume stations.
+        #[arg(long, default_value_t = 120)]
+        nx: usize,
+        /// Output directory for `hx_profile.csv`, `hx_summary.json`, and offline FA/EN HTML reports.
+        #[arg(long, default_value = "tmp/hx")]
+        out_dir: PathBuf,
+        /// Report language hint (`fa` or `en`; both HTML reports are always exported).
+        #[arg(long, default_value = "fa")]
+        lang: String,
+    },
+    /// Run real CPU-1t / CPU-Balanced / CPU-Max / GPU-PCG linear benchmarks (`25k`, `100k`, `250k`) and write `docs/BENCHMARKS.md`.
+    Bench {
+        /// Destination Markdown report path (default: `docs/BENCHMARKS.md`).
+        #[arg(long, default_value = "docs/BENCHMARKS.md")]
+        out: PathBuf,
+        /// Include `250k` cell matrix tier when host VRAM/RAM budget allows (default: `true`).
+        #[arg(long, default_value_t = true)]
+        include_250k: bool,
+    },
+    /// Render 10 clean 1280×720 publication showcase PNGs directly from live solver runs (zero OS watermark).
+    RenderShowcase {
+        /// Destination directory for the 10 showcase PNG files (default: `assets/showcase`).
+        #[arg(long, default_value = "assets/showcase")]
+        out_dir: PathBuf,
     },
     /// Display engine version, Clean-Room license, and workspace module status.
     Version,
@@ -484,6 +553,7 @@ fn main() -> ExitCode {
             log_every,
             backend,
             gpu_first,
+            profile,
             max_threads,
             csv,
             report_html,
@@ -494,6 +564,7 @@ fn main() -> ExitCode {
             log_every,
             backend,
             gpu_first,
+            profile,
             max_threads,
             csv,
             report_html,
@@ -584,11 +655,23 @@ fn main() -> ExitCode {
             n_normal,
             n_wake,
             beta,
+            wall_resolved,
             out_dir,
             max_iters,
             tol,
         } => airfoil_cmd::run_airfoil_command(
-            &naca, aoa, polar, re, &model, n_chord, n_normal, n_wake, beta, &out_dir, max_iters,
+            &naca,
+            aoa,
+            polar,
+            re,
+            &model,
+            n_chord,
+            n_normal,
+            n_wake,
+            beta,
+            wall_resolved,
+            &out_dir,
+            max_iters,
             tol,
         ),
         Commands::Cht {
@@ -641,20 +724,52 @@ fn main() -> ExitCode {
             preset,
             mach,
             theta,
+            tc,
+            polar,
             nx,
             ny,
             flux,
             out_dir,
             lang,
-        } => euler2d_cmd::run_euler2d_command(&preset, mach, theta, nx, ny, &flux, &out_dir, &lang),
+        } => euler2d_cmd::run_euler2d_command(
+            &preset,
+            mach,
+            theta,
+            tc,
+            polar.as_deref(),
+            nx,
+            ny,
+            &flux,
+            &out_dir,
+            &lang,
+        ),
+        Commands::Hx {
+            mode,
+            hot,
+            cold,
+            wall,
+            length,
+            m_dot_hot,
+            m_dot_cold,
+            t_hot_in,
+            t_cold_in,
+            nx,
+            out_dir,
+            lang,
+        } => hx_cmd::run_hx_command(
+            &mode, &hot, &cold, &wall, length, m_dot_hot, m_dot_cold, t_hot_in, t_cold_in, nx,
+            &out_dir, &lang,
+        ),
+        Commands::Bench { out, include_250k } => bench_cmd::run_bench_command(&out, include_250k),
+        Commands::RenderShowcase { out_dir } => showcase_cmd::run_showcase_command(&out_dir),
         Commands::Version => {
             println!("ok-cfd {OK_VERSION}");
             println!("license: {OK_LICENSE} (Clean-Room)");
             println!("schema_version: {SCHEMA_VERSION}");
             println!(
-                "phase: 26 / v1.0.0-rc9 (Finned Heat Sink CHT + Pareto, One-Click GCI, 2D Compressible Euler Oblique Shock & Reflection, NASA TMR y+ < 1, NACA SST farfield fix, De Laval RK4+IRS & MRF O(h^2); builds on Phase 25 v1.0.0-rc8, Phase 24 v1.0.0-rc7, Phase 23 v1.0.0-rc6, Phase 22 v1.0.0-rc5, Phase 21 v1.0.0-rc4, Phase 20 v1.0.0-rc3, Phase 19 v1.0.0-rc2, Phase 18 v1.0.0-rc1, Phase 17 v0.9.10-beta, Phase 16 v0.9.9-beta, Phase 15 v0.9.8-beta, Phase 14 v0.9.7-beta, Phase 13 v0.9.6-beta, Phase 12 v0.9.5-beta, Phase 11 v1.0.0-rc1, Phase 10 v0.9.4-rc1, Phase 9 v0.9.3-rc1, Phase 8 v0.9.2, Phase 7 v0.9.1)"
+                "phase: 27 / v1.0.0 (Student Edition Flagship: ComputeGovernor + ok-cfd bench, 2D Euler Prandtl-Meyer & Diamond Airfoil Shock-Expansion, Incropera Double-Pipe Heat Exchanger LMTD/e-NTU, True Smooth Contours + 4 Colormaps + Live NASA TMR Overlay + Clean-Room PNG & 10 Showcase Renders; builds on Phase 26 v1.0.0-rc9, Phase 25 v1.0.0-rc8, Phase 24 v1.0.0-rc7, Phase 23 v1.0.0-rc6, Phase 22 v1.0.0-rc5, Phase 21 v1.0.0-rc4, Phase 20 v1.0.0-rc3, Phase 19 v1.0.0-rc2, Phase 18 v1.0.0-rc1, Phase 17 v0.9.10-beta, Phase 16 v0.9.9-beta, Phase 15 v0.9.8-beta, Phase 14 v0.9.7-beta, Phase 13 v0.9.6-beta, Phase 12 v0.9.5-beta, Phase 11 v1.0.0-rc1, Phase 10 v0.9.4-rc1, Phase 9 v0.9.3-rc1, Phase 8 v0.9.2, Phase 7 v0.9.1)"
             );
-            println!("release_target: v1.0.0-rc9 (internal crate version 0.1.0 kept for frozen Phase 0 contract)");
+            println!("release_target: v1.0.0 (internal crate version 0.1.0 kept for frozen Phase 0 contract)");
             println!("modules:");
             println!("  ok-core   : implemented (schema, sha256, gci 2D/3D)");
             println!(
@@ -722,6 +837,7 @@ fn run_solve_case(
     log_every: Option<usize>,
     backend_raw: String,
     gpu_first: bool,
+    profile_raw: String,
     max_threads: Option<usize>,
     csv_out: Option<PathBuf>,
     report_html_out: Option<PathBuf>,
@@ -735,13 +851,33 @@ fn run_solve_case(
             return ExitCode::FAILURE;
         }
     };
+    let mut profile = match PowerProfile::parse(&profile_raw) {
+        Ok(p) => p,
+        Err(err) => {
+            eprintln!("FAILED: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
+    if gpu_first && matches!(profile, PowerProfile::Balanced) {
+        profile = PowerProfile::Performance;
+    }
     let report_lang = match report_lang_raw.trim().to_ascii_lowercase().as_str() {
         "fa" | "persian" | "rtl" => ReportLang::Fa,
         _ => ReportLang::En,
     };
-    let effective_threads = max_threads.or(if gpu_first { Some(2) } else { None });
+    let logical_cpus = std::thread::available_parallelism()
+        .map(std::num::NonZeroUsize::get)
+        .unwrap_or(4);
+    let effective_threads = max_threads.or(if gpu_first {
+        Some(2)
+    } else {
+        Some(profile.recommended_threads(logical_cpus))
+    });
     let (active_threads, thread_note) = configure_max_threads(effective_threads);
-    println!("[threads] rayon max_threads={active_threads} ({thread_note})");
+    println!(
+        "[threads] rayon max_threads={active_threads} (profile={}, {thread_note})",
+        profile.as_str()
+    );
 
     let (spec, raw_bytes) = match CaseSpec::from_json_file(&case_file) {
         Ok(res) => res,
@@ -803,12 +939,13 @@ fn run_solve_case(
             });
         }
     };
-    let (sol, report, p_iters, backend_used) = match SimpleSolver::solve_with_options(
+    let (sol, report, p_iters, backend_used) = match SimpleSolver::solve_with_profile(
         &mesh,
         &bcs,
         &cfg,
         Preconditioner::Amg,
         backend_opts,
+        profile,
         None,
         if report_html_out.is_some() {
             Some(&mut progress_cb)

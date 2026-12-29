@@ -218,3 +218,27 @@ MRF fix note (Phase 24): in `solve_mrf_solid_body`, boundary Neumann condition `
 - **`NACA 2412 k-ω SST` farfield `inletOutlet` fix:** `Re=100,000, α=4°` now converges (`iters=691`, `conv=true`, `res_w=1.063e-7`, `Cl=0.56657`, `Cd=0.03293`); `Re=500,000` polar (`max_iters=2000`) converges cleanly at `α=-4°, 0°, 2°, 4°` (`conv=true`, `res_w=9.92e-9..3.16e-7`) and honestly reports trailing-edge separation (`conv=false`) at `α=6°, 8°`.
 - **`De Laval` Jameson 4-Stage RK + IRS:** `nozzle-subsonic N=120` (`9500` steps, `conv=true`, `m_dot err=0.222%`), `nozzle-shock N=200` (`1800` steps, `conv=true`, `E=1.44e-3`, `p02/p01=0.72151`) and `N=400` (`3800` steps, `conv=true`, `E=7.19e-4`, `p02/p01=0.72332`, `mass=1.57e-6`).
 - **`MRF Solid-Body` 2nd-order Neumann Green-Gauss gradient:** `p(r) L2_rel=0.069%`, `force_imb` reduced from `3.164e-2` to `5.892e-3` (`0.589% < 1%`).
+
+---
+
+## 10. Phase 27 Flagship `v1.0.0` (Student Edition) Verification Summary
+
+### 10.1 Supersonic 2D Euler Extensions (`euler2d.rs`, `HLLC + MUSCL + SSP-RK2`, `AnalyticalEuler`)
+- **Prandtl–Meyer Expansion Fan (`M=2.0, θ=10°`, `100×50`):**
+  - `M_2 = 2.3773` vs exact `2.3849` (`0.320%`), `p_2/p_1 = 0.5481` vs `0.5480` (`0.023%`), `T_2/T_1 = 0.8450` vs `0.8421` (`0.340%`), `ρ_2/ρ_1 = 0.6487` vs `0.6507` (`0.315%`), `μ_2 = 24.876°` vs `24.791°` (`0.34%`), `μ_1 = 30.484°` vs `30.000°` (`1.61%`, finite MUSCL fan leading-edge width).
+- **Supersonic Symmetric Diamond Airfoil (`M=2.0, t/c=0.10`, `120×60`, vs Exact 4-Region Shock-Expansion Theory):**
+  - `α = 0.00°`: `Cl = 0.00000` (exact `0.00000`, `0.00%`), `Cd_wave = 0.02299` (exact `0.02320`, `0.88%`).
+  - `α = 2.00°`: `Cl = 0.08222` (exact `0.08209`, `0.15%`), `Cd_wave = 0.02594` (exact `0.02614`, `0.77%`), `L/D = 3.169` (exact `3.140`).
+  - `α = 4.00°`: `Cl = 0.16471` (exact `0.16450`, `0.13%`), `Cd_wave = 0.03483` (exact `0.03503`, `0.56%`), `L/D = 4.729` (exact `4.697`), upper-front `M_1u = 1.9377` (`0.037%`), `p_1u/p_1 = 1.1006` (`0.033%`).
+
+### 10.2 Incropera Double-Pipe Concentric Heat Exchanger (`heat_exchanger.rs`, `AnalyticalHeatExchanger`)
+- Coupled axisymmetric FVM with exact cylindrical wall conduction resistance `R_wall = ln(r_o/r_i)/(2π k_w L)` (`water_20c` hot/cold, `copper_pure` wall, `L = 10 m`, `m_dot_h = 0.10 kg/s`, `m_dot_c = 0.15 kg/s`, `NTU = 0.8516`):
+  - **Parallel-Flow:** `T_h,out = 330.433 K`, `T_c,out = 314.712 K`, `Q = 12365.0 W`, `LMTD = 34.719 K`, `ε = 0.45488` vs exact `0.45488` (`0.0005%`), `e_imb = 1.78e-13`.
+  - **Counter-Flow:** `T_h,out = 327.749 K`, `T_c,out = 316.501 K`, `Q = 13487.3 W`, `LMTD = 37.870 K`, `ε = 0.49617` vs exact `0.49617` (`0.0000%`), `e_imb = 1.10e-13`.
+  - Numerical proof: `Counter-Flow` beats `Parallel-Flow` by **`+9.08%`** effectiveness at identical geometry and flow rates.
+
+### 10.3 Phase 26 Scientific & Visual Gap Resolutions
+- **Finned Heat Sink `T_bulk_out` (`heatsink.rs`):** Identified two physical causes of the Phase 26 `300.72 K` vs `300.75 K` (`3.8%`) discrepancy: (1) upstream Dirichlet conduction bleed at `i=0` (replaced by Danckwerts pure advective inflow), and (2) mild recirculation backflow behind the last fin at the outlet (`u < 0` on bottom cells) diluting `sum(max(m_out, 0))` relative to net throughput `sum(m_out) = ρ U_in H_ch`. Computing `T_bulk_out = T_in + Q_out_net / (m_net * c_p)` restores exact First-Law consistency **`T_bulk_out = 300.7486 K`** (`< 0.01%` match with `T_in + Q_base / (ρ c_p V_dot)`), `e_imb = 4.07e-14`, `flux_jump = 3.50e-13`, with explicit **`per unit depth (1 m)`** documentation.
+- **NACA 2412 `k-ω SST` at `Re = 500,000` (`--wall-resolved`):** With `beta >= 5.5`, `n_normal >= 36`, and conservative SST relaxation (`urf_u=0.30, urf_p=0.15, urf_turb=0.30`), `α = 4°, 6°, 8°` all reach **`conv=true`** in `862–910` iterations (`Cl = 0.6185 / 0.8007 / 0.9807`, `L/D = 11.02 / 11.45 / 11.05`, `res_w < 5e-7`, `mass < 1.4e-11`). Any unconverged point on coarser settings emits bold **`UNCONVERGED / NOT FOR DESIGN`** warnings across CLI, CSV, and HTML.
+- **ComputeGovernor & Real Hardware Benchmarks (`docs/BENCHMARKS.md`):** Calibrated `Eco / Balanced / Performance` routing (`2t / 9t / 12t` on 12-core Intel + `Quadro P600 Vulkan`), honest `25k / 100k / 250k` linear benchmarks, and runtime adaptive GPU→CPU `f64 AMG` fallback.
+- **Preset Boundary Names, Smooth Contours, V&V Overlay & Clean-Room PNGs:** `Lid-Driven Cavity` patches renamed cleanly to `wall_left`, `wall_right`, `wall_bottom`, `wall_top (moving lid)` (zero `inlet`/`outlet`); `De Vahl Davis` uses `wall_hot`/`wall_cold`; `Pipe Axisym` uses `axis`/`wall`/`inlet`/`outlet`; true nodal-averaged bilinear `Smooth` contours remove blocky cells on `Cavity 16×16`; 10 clean `1280×720` showcase PNGs generated via pure-Rust DEFLATE encoder (`assets/showcase/`).

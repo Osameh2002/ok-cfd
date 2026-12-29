@@ -65,7 +65,7 @@ pub use crate::ui::viewport_panel::format_stale_contour_banner;
 mod app_actions;
 
 /// Official release label displayed in UI chrome and exported offline HTML reports.
-pub const RELEASE_LABEL: &str = "v1.0.0-rc9";
+pub const RELEASE_LABEL: &str = "v1.0.0";
 
 #[derive(Debug, Clone)]
 enum StatusState {
@@ -337,23 +337,6 @@ impl OkGuiApp {
         }
     }
 
-    fn sync_window_title(&mut self, ctx: &egui::Context) {
-        let name = self
-            .project_path
-            .as_ref()
-            .and_then(|p| p.file_name())
-            .and_then(|s| s.to_str())
-            .map(str::to_owned)
-            .or_else(|| self.snapshot.as_ref().map(|s| s.case_label.clone()))
-            .unwrap_or_else(|| "Untitled".to_owned());
-        let star = if self.project_dirty { " *" } else { "" };
-        let title = format!("OK (ok-cfd {RELEASE_LABEL}) — {name}{star}");
-        if title != self.last_window_title {
-            self.last_window_title = title.clone();
-            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
-        }
-    }
-
     fn live_iter_label(&self) -> String {
         if self.vortex_rx.is_some() && !self.vortex_live_label.is_empty() {
             return self.vortex_live_label.clone();
@@ -515,6 +498,12 @@ impl OkGuiApp {
                         self.viewport.is_preview_only = false;
                         self.viewport.invalidate_texture();
                         self.viewport.request_fit();
+                        if outcome.backend_used.contains("fallback") {
+                            self.console.push(
+                                ConsoleLevel::Warning,
+                                format!("Adaptive GPU->CPU fallback: {}", outcome.backend_used),
+                            );
+                        }
                         self.console.push(
                             if outcome.converged {
                                 ConsoleLevel::Success
@@ -543,6 +532,7 @@ impl OkGuiApp {
         }
         if finished {
             self.running = false;
+            self.tools.solve_start = None;
             self.rx = None;
             self.cancel_flag = None;
         }
@@ -860,6 +850,7 @@ impl OkGuiApp {
                 self.outcome = None;
                 self.latest_iter = Some(0);
                 self.running = true;
+                self.tools.solve_start = Some(std::time::Instant::now());
                 self.status_state = StatusState::Running;
                 self.cancel_flag = Some(Arc::clone(&cancel));
                 self.rx = Some(rx);
@@ -1607,41 +1598,6 @@ impl OkGuiApp {
             }
         }
     }
-
-    fn handle_shortcuts(&mut self, ctx: &egui::Context) {
-        let (cs, co, cr, cz, cy) = ctx.input(|i| {
-            let c = i.modifiers.ctrl || i.modifiers.command;
-            let sh = i.modifiers.shift;
-            (
-                c && i.key_pressed(egui::Key::S),
-                c && i.key_pressed(egui::Key::O),
-                c && i.key_pressed(egui::Key::R),
-                c && !sh && i.key_pressed(egui::Key::Z),
-                (c && i.key_pressed(egui::Key::Y)) || (c && sh && i.key_pressed(egui::Key::Z)),
-            )
-        });
-        if cs {
-            self.trigger_save_case(true);
-        } else if co {
-            self.trigger_open_case();
-        } else if cr && !self.running {
-            if self.transient_selected {
-                self.start_vortex_run();
-            } else {
-                self.start_run();
-            }
-        } else if cz {
-            let cur = self.snap_case("edit");
-            if let Some(p) = self.tools.undo.undo(cur) {
-                self.restore_case(p, "Undo");
-            }
-        } else if cy {
-            let cur = self.snap_case("edit");
-            if let Some(n) = self.tools.undo.redo(cur) {
-                self.restore_case(n, "Redo");
-            }
-        }
-    }
 }
 
 impl eframe::App for OkGuiApp {
@@ -1845,6 +1801,7 @@ impl eframe::App for OkGuiApp {
                     }
 
                     ui.add_space(6.0);
+                    let live_tel = self.live_telemetry();
                     let tp_act = draw_task_page(
                         ui,
                         &mut TaskPageState {
@@ -1898,6 +1855,8 @@ impl eframe::App for OkGuiApp {
                             workbench_error: self.workbench_error.as_deref(),
                             advisor_expanded: true,
                             gpu_label: &self.adapter_label,
+                            live_telemetry: live_tel,
+                            governor: &mut self.tools.governor,
                         },
                     );
                     self.handle_task_action(ctx, tp_act);

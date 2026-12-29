@@ -68,8 +68,15 @@ pub fn status_bar_raw_fa_labels() -> Vec<&'static str> {
         "اعتبارسنجی تجربی",
         "واحدها",
         "سلول",
+        "1664 سلول",
         "پیش‌نمایش مش",
     ]
+}
+
+/// Format cell count with proper single-pass Persian BiDi (`1664 سلول` reads right-to-left cleanly).
+#[must_use]
+pub fn format_cell_count_label(lang: Lang, n_cells: usize) -> String {
+    lang.t(&format!("{n_cells} cells"), &format!("{n_cells} سلول"))
 }
 
 /// Consume a click on the bottom-bar `Design by Osameh Karimi` credit link.
@@ -164,10 +171,10 @@ pub fn draw_status_bar(ctx: &egui::Context, lang: Lang, pal: &Palette, inp: &Sta
 
                 status_sep(ui, pal);
 
-                // Cell count & backend
+                // Cell count & backend (single-pass BiDi shaped: `1664 سلول`)
                 if let Some(c) = inp.n_cells {
                     ui.label(
-                        RichText::new(format!("{c} {}", lang.t("cells", "سلول")))
+                        RichText::new(format_cell_count_label(lang, c))
                             .monospace()
                             .small()
                             .color(pal.text_secondary),
@@ -207,23 +214,31 @@ pub fn draw_status_bar(ctx: &egui::Context, lang: Lang, pal: &Palette, inp: &Sta
                     } else {
                         pal.badge_warn_bg
                     };
+                    let valid_fa_val = vv_status_raw_fa(inp.validation);
                     status_badge(
                         ui,
-                        &lang.t("Validation", "اعتبارسنجی تجربی"),
-                        &lang.vv_status_label(inp.validation),
+                        &lang.t(
+                            &format!("Validation: {}", inp.validation),
+                            &format!("اعتبارسنجی تجربی: {valid_fa_val}"),
+                        ),
                         valid_bg,
                     );
+                    ui.add_space(4.0);
                     let verif_bg = if inp.verification == "Verified" {
                         pal.badge_verif_bg
                     } else {
                         pal.badge_neutral_bg
                     };
+                    let verif_fa_val = vv_status_raw_fa(inp.verification);
                     status_badge(
                         ui,
-                        &lang.t("Verified", "تأیید عددی"),
-                        &lang.vv_status_label(inp.verification),
+                        &lang.t(
+                            &format!("Verified: {}", inp.verification),
+                            &format!("تأیید عددی: {verif_fa_val}"),
+                        ),
                         verif_bg,
                     );
+                    ui.add_space(2.0);
                     status_sep(ui, pal);
                     ui.label(
                         RichText::new("SI: m, s, kg, Pa, K")
@@ -240,16 +255,23 @@ fn status_sep(ui: &mut egui::Ui, pal: &Palette) {
     ui.label(RichText::new("|").small().color(pal.border));
 }
 
-fn status_badge(ui: &mut egui::Ui, key: &str, val: &str, bg: Color32) {
+fn vv_status_raw_fa(raw: &str) -> &str {
+    match raw {
+        "Verified" => "تأییدشده",
+        "Validated" => "معتبر",
+        "Unproven" => "تأییدنشده",
+        "OutOfTolerance" => "خارج از تلرانس",
+        "SecondaryLitRange" => "محدوده مرجع ثانویه",
+        other => other,
+    }
+}
+
+fn status_badge(ui: &mut egui::Ui, text: &str, bg: Color32) {
     egui::Frame::new()
         .fill(bg)
         .corner_radius(CornerRadius::same(3))
-        .inner_margin(Margin::symmetric(5, 1))
+        .inner_margin(Margin::symmetric(7, 2))
         .show(ui, |ui| {
-            ui.label(
-                RichText::new(format!("{key}: {val}"))
-                    .small()
-                    .color(Color32::WHITE),
-            );
+            ui.label(RichText::new(text).small().color(Color32::WHITE));
         });
 }

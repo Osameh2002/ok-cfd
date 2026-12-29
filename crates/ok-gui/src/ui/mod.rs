@@ -25,9 +25,8 @@ pub mod viewport_panel;
 pub mod welcome;
 
 /// Grouped floating coursework tool drawers (`Sweep`, `NACA Airfoil`, `Materials & CHT`,
-/// `Compressible`, `Multiphysics`, `HeatSink`, `Euler2D`, `Compare`, `3D View`, `About`, `Undo`)
-/// keeping `OkGuiApp` compact.
-#[derive(Default)]
+/// `Compressible`, `Multiphysics`, `HeatSink`, `Euler2D`, `Compare`, `3D View`, `About`, `Undo`,
+/// plus calibrated `ComputeGovernor` and live solve telemetry) keeping `OkGuiApp` compact.
 pub struct ToolDrawers {
     pub sweep: sweep_panel::SweepDrawerState,
     pub airfoil: airfoil_panel::AirfoilDrawerState,
@@ -40,6 +39,34 @@ pub struct ToolDrawers {
     pub view3d: view3d::View3dState,
     pub about_open: bool,
     pub undo: crate::undo::UndoStack<crate::undo::CaseSnapshot>,
+    pub governor: ok_linalg::ComputeGovernor,
+    pub solve_start: Option<std::time::Instant>,
+}
+
+impl Default for ToolDrawers {
+    fn default() -> Self {
+        let cache = std::path::Path::new("ok-cfd-workspace").join("hw_profile.json");
+        let governor = ok_linalg::ComputeGovernor::init(
+            Some(&cache),
+            ok_linalg::PowerProfile::Balanced,
+            false,
+        );
+        Self {
+            sweep: Default::default(),
+            airfoil: Default::default(),
+            mat_cht: Default::default(),
+            compressible: Default::default(),
+            multiphysics: Default::default(),
+            heatsink: Default::default(),
+            euler2d: Default::default(),
+            compare: Default::default(),
+            view3d: Default::default(),
+            about_open: false,
+            undo: Default::default(),
+            governor,
+            solve_start: None,
+        }
+    }
 }
 
 impl ToolDrawers {

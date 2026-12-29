@@ -63,7 +63,8 @@ function Sync-BundledAssets {
         [string]$DestRoot
     )
     $AssetGroups = @(
-        @{ Rel = "docs";                       Patterns = @("VV_PLAN.md", "VALIDATION.md", "ARCHITECTURE.md") },
+        @{ Rel = "assets\showcase";            Patterns = @("*.png") },
+        @{ Rel = "docs";                       Patterns = @("VV_PLAN.md", "VALIDATION.md", "ARCHITECTURE.md", "BENCHMARKS.md", "PROFESSOR_BRIEF_FA.md", "PROFESSOR_BRIEF_EN.md", "OUTREACH_TEMPLATE_FA.md") },
         @{ Rel = "examples\airfoil";           Patterns = @("*.json", "README.md") },
         @{ Rel = "examples\cht";               Patterns = @("*.json", "README.md") },
         @{ Rel = "examples\compressible";      Patterns = @("*.json", "README.md") },
@@ -166,7 +167,7 @@ if ($CreateZip) {
         Remove-Item -LiteralPath $ZipPath -Force
     }
     $ArchiveInputs = @($ExistingSync + @("SHA256SUMS.txt", "FULL_PACKAGE_SHA256.txt")) | ForEach-Object { Join-Path $VersionPath $_ }
-    foreach ($sub in @("docs", "examples", "validation")) {
+    foreach ($sub in @("assets", "docs", "examples", "validation")) {
         $subPath = Join-Path $VersionPath $sub
         if (Test-Path -LiteralPath $subPath) {
             $ArchiveInputs += $subPath

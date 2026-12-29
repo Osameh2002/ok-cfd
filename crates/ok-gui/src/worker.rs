@@ -123,6 +123,57 @@ pub struct LoadedMeshInfo {
     pub note: String,
 }
 
+/// Rename generic rectangular/pipe mesh boundary patches to physically honest preset names:
+/// - `Cavity`: `wall_left`, `wall_right`, `wall_bottom`, `wall_top (moving lid)` (zero `inlet`/`outlet`!)
+/// - `DeVahlDavis`: `wall_hot`, `wall_cold`, `wall_bottom`, `wall_top`
+/// - `PipeAxisym`: `axis`, `wall`, `inlet`, `outlet`
+pub fn normalize_preset_mesh_patches(case: CaseChoice, mesh: &mut Mesh) {
+    match case {
+        CaseChoice::Cavity => {
+            for p in &mut mesh.patches {
+                match p.name.as_str() {
+                    "inlet" => p.name = "wall_left".to_owned(),
+                    "outlet" => p.name = "wall_right".to_owned(),
+                    "wall_top" => p.name = "wall_top (moving lid)".to_owned(),
+                    _ => {}
+                }
+            }
+        }
+        CaseChoice::DeVahlDavis => {
+            for p in &mut mesh.patches {
+                match p.name.as_str() {
+                    "inlet" => p.name = "wall_hot".to_owned(),
+                    "outlet" => p.name = "wall_cold".to_owned(),
+                    _ => {}
+                }
+            }
+        }
+        CaseChoice::PipeAxisym => {
+            for p in &mut mesh.patches {
+                if p.name == "wall_top" {
+                    p.name = "wall".to_owned();
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Return the visible 2D boundary patch names for any built-in preset (excluding `front_and_back`).
+#[must_use]
+pub fn preset_visible_patch_names(case: CaseChoice) -> Vec<String> {
+    crate::smoke::build_preset_preview_snapshot(case, 12)
+        .map(|s| {
+            s.mesh
+                .patches
+                .iter()
+                .filter(|p| !is_empty_2d_patch(&p.name))
+                .map(|p| p.name.clone())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// Build a strict SI-unit [`CaseSpec`] from the current GUI parameters.
 #[must_use]
 pub fn build_case_spec_from_params(params: &RunParams, mesh_path: &str) -> CaseSpec {
@@ -160,7 +211,7 @@ pub fn build_case_spec_from_params(params: &RunParams, mesh_path: &str) -> CaseS
                 },
                 vec![
                     BoundaryConditionSpec {
-                        patch_name: "inlet".to_owned(),
+                        patch_name: "wall_hot".to_owned(),
                         kind: BoundaryKind::NoSlipWall {
                             velocity_m_s: None,
                             temperature_k: Some(301.0),
@@ -168,7 +219,7 @@ pub fn build_case_spec_from_params(params: &RunParams, mesh_path: &str) -> CaseS
                         },
                     },
                     BoundaryConditionSpec {
-                        patch_name: "outlet".to_owned(),
+                        patch_name: "wall_cold".to_owned(),
                         kind: BoundaryKind::NoSlipWall {
                             velocity_m_s: None,
                             temperature_k: Some(300.0),
@@ -218,7 +269,7 @@ pub fn build_case_spec_from_params(params: &RunParams, mesh_path: &str) -> CaseS
                 },
                 vec![
                     BoundaryConditionSpec {
-                        patch_name: "wall_top".to_owned(),
+                        patch_name: "wall_top (moving lid)".to_owned(),
                         kind: BoundaryKind::NoSlipWall {
                             velocity_m_s: Some([1.0, 0.0, 0.0]),
                             temperature_k: None,
@@ -234,7 +285,7 @@ pub fn build_case_spec_from_params(params: &RunParams, mesh_path: &str) -> CaseS
                         },
                     },
                     BoundaryConditionSpec {
-                        patch_name: "inlet".to_owned(),
+                        patch_name: "wall_left".to_owned(),
                         kind: BoundaryKind::NoSlipWall {
                             velocity_m_s: None,
                             temperature_k: None,
@@ -242,7 +293,7 @@ pub fn build_case_spec_from_params(params: &RunParams, mesh_path: &str) -> CaseS
                         },
                     },
                     BoundaryConditionSpec {
-                        patch_name: "outlet".to_owned(),
+                        patch_name: "wall_right".to_owned(),
                         kind: BoundaryKind::NoSlipWall {
                             velocity_m_s: None,
                             temperature_k: None,
@@ -744,8 +795,9 @@ fn run_job(
             let mu = rho * u_mean * d_pipe / re_d;
             let q_flux = 50.0_f64;
             let k_cond = 1.0_f64;
-            let mesh = generate_pipe_axisymmetric_2d(l_pipe, r_pipe, nx, nr, stretch_beta)
+            let mut mesh = generate_pipe_axisymmetric_2d(l_pipe, r_pipe, nx, nr, stretch_beta)
                 .map_err(|e| e.to_string())?;
+            normalize_preset_mesh_patches(CaseChoice::PipeAxisym, &mut mesh);
             let (mut vel, mut pres, mut therm) = (Vec::new(), Vec::new(), Vec::new());
             for p in &mesh.patches {
                 match p.name.as_str() {
@@ -962,12 +1014,13 @@ fn run_job(
         CaseChoice::Cavity => {
             let n = params.grid_n.clamp(8, 128);
             let re = params.param.max(10.0);
-            let mesh = if stretch_beta > 0.0 {
+            let mut mesh = if stretch_beta > 0.0 {
                 generate_rect_2d_stretched(n, n, 1.0, 1.0, stretch_beta)
             } else {
                 generate_rect_2d(n, n, 1.0, 1.0)
             }
             .map_err(|e| e.to_string())?;
+            normalize_preset_mesh_patches(CaseChoice::Cavity, &mut mesh);
             let bcs = cavity_bcs(&mesh);
             let cfg = SimpleConfig {
                 rho: 1.0,
@@ -1040,12 +1093,13 @@ fn run_job(
             let pr = 0.71_f64;
             let mu = (pr / ra).sqrt();
             let k = 1.0 / (ra * pr).sqrt();
-            let mesh = if stretch_beta > 0.0 {
+            let mut mesh = if stretch_beta > 0.0 {
                 generate_rect_2d_stretched(n, n, 1.0, 1.0, stretch_beta)
             } else {
                 generate_rect_2d(n, n, 1.0, 1.0)
             }
             .map_err(|e| e.to_string())?;
+            normalize_preset_mesh_patches(CaseChoice::DeVahlDavis, &mut mesh);
             let bcs = dvd_bcs(&mesh);
             let cfg = SimpleConfig {
                 rho: 1.0,
@@ -1085,7 +1139,10 @@ fn run_job(
             let nu_hot = sol
                 .temperature
                 .as_ref()
-                .and_then(|tf| SimpleSolver::patch_heat_flux(&mesh, "inlet", k, 1.0, tf))
+                .and_then(|tf| {
+                    SimpleSolver::patch_heat_flux(&mesh, "wall_hot", k, 1.0, tf)
+                        .or_else(|| SimpleSolver::patch_heat_flux(&mesh, "inlet", k, 1.0, tf))
+                })
                 .map_or(0.0, |q| q / k);
             let snap = FieldSnapshot::from_solution(
                 format!("De Vahl Davis Ra={ra:.0e}"),
@@ -1654,10 +1711,12 @@ fn channel_bcs(mesh: &Mesh, u_in: f64) -> BoundarySet {
 fn cavity_bcs(mesh: &Mesh) -> BoundarySet {
     let (mut vb, mut pb, mut tb) = (Vec::new(), Vec::new(), Vec::new());
     for patch in &mesh.patches {
-        match patch.name.as_str() {
-            "wall_top" => vb.push(VelocityBc::Fixed([1.0, 0.0, 0.0])),
-            "front_and_back" => vb.push(VelocityBc::Symmetry),
-            _ => vb.push(VelocityBc::Fixed([0.0, 0.0, 0.0])),
+        if patch.name.starts_with("wall_top") {
+            vb.push(VelocityBc::Fixed([1.0, 0.0, 0.0]));
+        } else if patch.name == "front_and_back" {
+            vb.push(VelocityBc::Symmetry);
+        } else {
+            vb.push(VelocityBc::Fixed([0.0, 0.0, 0.0]));
         }
         pb.push(PressureBc::ZeroGradient);
         tb.push(ThermalBc::Adiabatic);
@@ -1673,11 +1732,11 @@ fn dvd_bcs(mesh: &Mesh) -> BoundarySet {
     let (mut vb, mut pb, mut tb) = (Vec::new(), Vec::new(), Vec::new());
     for patch in &mesh.patches {
         match patch.name.as_str() {
-            "inlet" => {
+            "wall_hot" | "inlet" => {
                 vb.push(VelocityBc::Fixed([0.0, 0.0, 0.0]));
                 tb.push(ThermalBc::FixedTemperature(1.0));
             }
-            "outlet" => {
+            "wall_cold" | "outlet" => {
                 vb.push(VelocityBc::Fixed([0.0, 0.0, 0.0]));
                 tb.push(ThermalBc::FixedTemperature(0.0));
             }
