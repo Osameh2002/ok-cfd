@@ -9,6 +9,7 @@ mod bench_cmd;
 mod cht_cmd;
 mod compressible_cmd;
 mod euler2d_cmd;
+mod fmg_cmd;
 mod gci_auto_cmd;
 mod gci_cmd;
 mod heatsink_cmd;
@@ -454,17 +455,20 @@ enum Commands {
         #[arg(long, default_value = "assets/showcase")]
         out_dir: PathBuf,
     },
-    /// Run the GPU-Native `D3Q19` LBM auxiliary solver (`Esoteric-Pull`, `FP16S`, `TRT`, optional `Smagorinsky`) and export final compressed `.vtu`.
+    /// Run the GPU-Native `D3Q19` (+ thermal `D3Q7` Boussinesq) LBM auxiliary solver (`Esoteric-Pull`, `FP16S`, `TRT`, optional `Smagorinsky`) and export final compressed `.vtu`.
     Lbm {
-        /// Built-in LBM preset (`cavity3d` or `cylinder`).
+        /// Built-in LBM preset (`cavity3d`, `cylinder`, or `dvd3d`).
         #[arg(long, default_value = "cavity3d")]
         preset: String,
-        /// Grid size parameter `N` (`64` or `128` for 3D cavity; resolution scale for cylinder).
+        /// Grid size parameter `N` (`64` or `128` for 3D cavity/dvd3d; resolution scale for cylinder).
         #[arg(long, default_value_t = 64)]
         n: usize,
-        /// Optional Reynolds number (default: `100.0`).
+        /// Optional Reynolds number for `cavity3d`/`cylinder` (default: `100.0`).
         #[arg(long)]
         re: Option<f64>,
+        /// Optional Rayleigh number for `dvd3d` natural convection (default: `1e5`).
+        #[arg(long)]
+        ra: Option<f64>,
         /// Number of collision-streaming timesteps.
         #[arg(long, default_value_t = 500)]
         steps: usize,
@@ -480,6 +484,24 @@ enum Commands {
         /// Destination directory for compressed `.vtu`, `lbm_summary.json`, and optional `lbm_forces.csv`.
         #[arg(long, default_value = "tmp/lbm")]
         out_dir: PathBuf,
+    },
+    /// Run a Full Multigrid (`FMG`, `N/2 -> N`) coarse-to-fine FVM initialization benchmark vs Cold-Start `SIMPLE/AMG`.
+    Fmg {
+        /// Built-in FVM case (`cavity`, `poiseuille`, or `heatsink`).
+        #[arg(long, default_value = "cavity")]
+        case: String,
+        /// Fine mesh resolution `N` (coarse level runs on `N/2`).
+        #[arg(long, default_value_t = 48)]
+        n: usize,
+        /// Reynolds number (`Re`).
+        #[arg(long, default_value_t = 100.0)]
+        re: f64,
+        /// Fine-grid convergence tolerance.
+        #[arg(long, default_value_t = 1e-5)]
+        tol: f64,
+        /// Optional output directory for `fmg_summary.json`.
+        #[arg(long)]
+        out_dir: Option<PathBuf>,
     },
     /// Train a pure-Rust `O(M^2)` Method of Snapshots `POD/ROM` (`K = U^T U` + Jacobi SVD + RBF) and evaluate held-out & extrapolation accuracy.
     Pod {
@@ -825,12 +847,30 @@ fn main() -> ExitCode {
             preset,
             n,
             re,
+            ra,
             steps,
             smagorinsky,
             cpu,
             no_vtu,
             out_dir,
-        } => lbm_cmd::run_lbm_command(&preset, n, re, steps, smagorinsky, cpu, no_vtu, &out_dir),
+        } => lbm_cmd::run_lbm_command(
+            &preset,
+            n,
+            re,
+            ra,
+            steps,
+            smagorinsky,
+            cpu,
+            no_vtu,
+            &out_dir,
+        ),
+        Commands::Fmg {
+            case,
+            n,
+            re,
+            tol,
+            out_dir,
+        } => fmg_cmd::run_fmg_command(&case, n, re, tol, out_dir.as_deref()),
         Commands::Pod {
             case,
             n,
@@ -849,11 +889,11 @@ fn main() -> ExitCode {
             println!("license: {OK_LICENSE} (Clean-Room)");
             println!("schema_version: {SCHEMA_VERSION}");
             println!(
-                "phase: 30 / v1.3.0 (Computational Leap: GPU-Native D3Q19 LBM Esoteric-Pull FP16S TRT+Smagorinsky on wgpu/WGSL + Method of Snapshots POD/ROM with O(M^2) Jacobi SVD & RBF + RCM/FP32-AMG; builds on Phase 29 v1.2.0, Phase 28 v1.1.0, Phase 27 v1.0.0, Phase 26 v1.0.0-rc9, Phase 25 v1.0.0-rc8, Phase 24 v1.0.0-rc7, Phase 23 v1.0.0-rc6, Phase 22 v1.0.0-rc5, Phase 21 v1.0.0-rc4, Phase 20 v1.0.0-rc3, Phase 19 v1.0.0-rc2, Phase 18 v1.0.0-rc1, Phase 7 v0.9.1)"
+                "phase: 31 / v1.4.0 (Thermal D3Q7 GPU-LBM Boussinesq + FVM Full Multigrid FMG + Thermal VTU; builds on Phase 30 v1.3.0, Phase 29 v1.2.0, Phase 28 v1.1.0, Phase 27 v1.0.0, Phase 26 v1.0.0-rc9, Phase 25 v1.0.0-rc8, Phase 24 v1.0.0-rc7, Phase 23 v1.0.0-rc6, Phase 22 v1.0.0-rc5, Phase 21 v1.0.0-rc4, Phase 20 v1.0.0-rc3, Phase 19 v1.0.0-rc2, Phase 18 v1.0.0-rc1, Phase 7 v0.9.1)"
             );
-            println!("release_target: v1.3.0 (internal crate version 0.1.0 kept for frozen Phase 0 contract)");
+            println!("release_target: v1.4.0 (supersedes release_target: v1.3.0; internal crate version 0.1.0 kept for frozen Phase 0 contract)");
             println!("repository: {}", ok_core::REPO_URL);
-            println!("releases: {}", ok_core::PHASE30_RELEASE_URL);
+            println!("releases: {}", ok_core::PHASE31_RELEASE_URL);
             println!("modules:");
             println!("  ok-core   : implemented (schema, sha256, gci 2D/3D)");
             println!(

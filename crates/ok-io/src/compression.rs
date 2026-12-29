@@ -447,6 +447,37 @@ pub fn write_structured_grid_vtu_compressed(
     flags: Option<&[u8]>,
     output_path: &Path,
 ) -> Result<u64, CoreError> {
+    write_structured_grid_vtu_compressed_with_temp(
+        nx,
+        ny,
+        nz,
+        dx,
+        rho,
+        ux,
+        uy,
+        uz,
+        None,
+        flags,
+        output_path,
+    )
+}
+
+/// Write a **zlib-compressed binary ParaView `.vtu`** (`compressor="vtkZLibDataCompressor"`)
+/// directly from a 3D Cartesian LBM grid with optional thermal temperature scalar field `T`.
+#[allow(clippy::too_many_arguments)]
+pub fn write_structured_grid_vtu_compressed_with_temp(
+    nx: usize,
+    ny: usize,
+    nz: usize,
+    dx: f32,
+    rho: &[f32],
+    ux: &[f32],
+    uy: &[f32],
+    uz: &[f32],
+    temperature: Option<&[f32]>,
+    flags: Option<&[u8]>,
+    output_path: &Path,
+) -> Result<u64, CoreError> {
     let n_cells = nx
         .checked_mul(ny)
         .and_then(|v| v.checked_mul(nz))
@@ -460,6 +491,14 @@ pub fn write_structured_grid_vtu_compressed(
         return Err(CoreError::Validation(format!(
             "structured VTU field length mismatch (expected {n_cells})"
         )));
+    }
+    if let Some(temp) = temperature {
+        if temp.len() != n_cells || temp.iter().any(|v| !v.is_finite()) {
+            return Err(CoreError::Validation(format!(
+                "structured VTU temperature length {} != {n_cells} or non-finite",
+                temp.len()
+            )));
+        }
     }
     if let Some(fl) = flags {
         if fl.len() != n_cells {
@@ -609,6 +648,17 @@ pub fn write_structured_grid_vtu_compressed(
         encode_vtk_zlib_binary(&uvec_raw)
     )?;
     drop(uvec_raw);
+    if let Some(temp) = temperature {
+        let mut t_raw = Vec::with_capacity(n_cells * 4);
+        for &tv in temp {
+            t_raw.extend_from_slice(&tv.to_le_bytes());
+        }
+        writeln!(
+            w,
+            r#"        <DataArray type="Float32" Name="T" format="binary">{}</DataArray>"#,
+            encode_vtk_zlib_binary(&t_raw)
+        )?;
+    }
     if let Some(fl) = flags {
         writeln!(
             w,

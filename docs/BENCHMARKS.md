@@ -1,6 +1,6 @@
-# OK CFD (`v1.3.0`) Hardware, Mixed-Precision AMG, GPU-Native LBM & POD/ROM Benchmarks
+# OK CFD (`v1.4.0`) Hardware, Mixed-Precision AMG, GPU-Native LBM (D3Q19 + Thermal D3Q7), POD/ROM & FVM FMG Benchmarks
 
-Generated directly on the local build machine (`Intel i7-8850H` 6C/12T, single-channel `16 GB DDR4 @ 2667 MT/s` ~`11.86 GB/s` copy, `NVIDIA Quadro P600` 4008 MB VRAM / 2984 MB safe budget, `Vulkan 1.4.303`, zero synthetic numbers). Compares `CPU-1t`, `CPU-Balanced`, `CPU-Max` (`f64` Aggregation AMG-PCG), `CPU-FP32-AMG` (`f32` + `u32` inner V-cycle with strict `f64` outer PCG), `RCM` vs `Morton Z-order` cell reordering, `GPU-PCG` (`wgpu` resident `f32` VRAM Jacobi-PCG with outer `f64` defect correction), **GPU-Native `D3Q19` LBM (`Esoteric-Pull`, `FP16S`, `TRT`, `Smagorinsky`)**, and **Pure-Rust `O(M^2)` Method of Snapshots `POD/ROM`**.
+Generated directly on the local build machine (`Intel i7-8850H` 6C/12T, single-channel `16 GB DDR4 @ 2667 MT/s` ~`11.86 GB/s` copy, `NVIDIA Quadro P600` 4008 MB VRAM / 2984 MB safe budget, `Vulkan 1.4.303`, zero synthetic numbers). Compares `CPU-1t`, `CPU-Balanced`, `CPU-Max` (`f64` Aggregation AMG-PCG), `CPU-FP32-AMG` (`f32` + `u32` inner V-cycle with strict `f64` outer PCG), `RCM` vs `Morton Z-order` cell reordering, `GPU-PCG` (`wgpu` resident `f32` VRAM Jacobi-PCG with outer `f64` defect correction), **GPU-Native `D3Q19` LBM (`Esoteric-Pull`, `FP16S`, `TRT`, `Smagorinsky`)**, **Coupled Thermal `D3Q19 + D3Q7` Boussinesq GPU-LBM**, **Pure-Rust `O(M^2)` Method of Snapshots `POD/ROM`**, and **`Full Multigrid (FMG)` coarse-to-fine FVM initialization**.
 
 ## 1. Host Hardware & `ComputeGovernor` Calibration
 
@@ -73,10 +73,33 @@ Measured directly via `ok-cfd pod` (`snapshots = [50, 100, 150, 250]`, held-out 
 | `cavity` | `24×24` (`576`) | `96.97%` | `99.99%` | `100.00%` | `100.00%` | `1.37e-13` | `2,016 B` | `0.181%` (`1.81e-3`) | `0.005` | `475.4` | **`87,961x`** | `1.60e-2` (`2.73e-7`) | `1.103%` (`1.10e-2`) |
 | `poiseuille` | `60×24` (`1,440`) | `97.51%` | `99.97%` | `100.00%` | `100.00%` | `3.52e-13` | `2,016 B` | `0.032%` (`3.17e-4`) | `0.015` | `522.0` | **`33,775x`** | `7.60e-3` (`2.73e-6`) | `0.182%` (`1.82e-3`) |
 
-## 7. Honest Scientific Limitations (`LBM` & `POD/ROM` vs `FVM`)
+## 7. Phase 31 (`v1.4.0`) — Thermal `D3Q19 + D3Q7` Boussinesq GPU-LBM (`De Vahl Davis 3D`) on `Quadro P600`
 
-- **Mass drift in `FP16S` LBM:** Shifted `f16` (`g_q = f_q - w_q`) keeps closed-cavity relative mass drift at `~8e-7 – 1.3e-5` (pure IEEE-754 half-float rounding, vs `~1e-13` in `f64` FVM). On open inlet/outlet domains (`cylinder`), density adjustment at the velocity inlet yields `~8.7e-5` relative drift.
-- **High-`Re`, wall-resolved `y+ < 1`, shock, and CHT scope:** Standard Cartesian `D3Q19` LBM is weakly compressible (`Ma < 0.2`) and uses uniform voxels (staircase walls without stretched boundary-layer inflation). High-`Re` wall-resolved `k-ω SST` (`y+ < 1`), supersonic shocks (`Euler2D`), and monolithic Conjugate Heat Transfer (`CHT`) therefore remain strictly in the unchanged `f64` `FVM` core.
+Measured directly via `ok-cfd lbm --preset dvd3d` and `phase31_thermal_lbm_and_fmg` on `NVIDIA Quadro P600` (`Vulkan`, zero mid-run PCIe copies, fused single-buffer `Esoteric-Pull FP16S` `D3Q19` TRT + exact odd/even Guo buoyancy forcing + `D3Q7` thermal lattice with anti-bounce-back isothermal hot/cold walls and adiabatic bounce-back side walls, `Pr = 0.71`). Reference 3D Nusselt numbers are from Tric, Labrosse & Betrouni (2000) (`Nu_ref_3d = 2.0542` at `Ra = 10^4`, `4.3370` at `Ra = 10^5`; midplane `Nu(z=0.5) = 4.613` at `Ra = 10^5`):
+
+| Case (`nx×ny×nz`) | `Ra` | `Pr` | Steps | `tau_nu` / `tau_T` | Compute [ms] | Throughput [`MLUPs/s`] | Nominal BW [`GB/s`] (`104 B/cell`) | Hardware BW [`GB/s`] (`129 B/cell`) | VRAM [`MiB`] | `B/cell` | `Nu_hot` | `Nu_cold` | `Nu_mid` | `Nu_ref_3d` (Err) | `energy_drift` | `mass_drift` |
+| --- | ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---: | ---: |
+| `dvd3d` (`64×64×64`) | `10^4` | `0.71` | `4,000` | `0.845 / 1.148` | `9259.5` | `113.24` | `11.78` | `14.61` | `18.25` | `73.00` | `2.0722` | `2.0661` | `2.2692` | `2.0542` (**`0.88%`**) | `2.96e-3` | `6.77e-5` |
+| `dvd3d` (`64×64×64`) | `10^5` | `0.71` | `4,000` | `0.649 / 0.779` | `9202.5` | `113.94` | `11.85` | `14.70` | `18.25` | `73.00` | `4.3386` | `4.3300` | `4.6149` | `4.3370` (**`0.04%`**) | `1.98e-3` | `1.40e-4` |
+| `dvd3d` (`64×64×64`) | `10^5` | `0.71` | `8,000` | `0.649 / 0.779` | `23716.2` | `88.43` | `9.20` | `11.41` | `18.25` | `73.00` | `4.3422` | `4.3349` | `4.6215` | `4.3370` (**`0.12%`**) | `1.67e-3` | `1.20e-4` |
+
+*Note on `D3Q19 + D3Q7` VRAM layout:* Fused single-buffer `Esoteric-Pull FP16S` stores hydrodynamic `f` in `38.0 B/cell`, thermal `g` (`D3Q7`) in `14.0 B/cell`, packed flags in `1.0 B/cell`, hydrodynamic `(rho, ux, uy, uz)` in `16.0 B/cell`, and resident scalar `T` (`f32`) in `4.0 B/cell` = **`73.00 B/cell`** (`18.25 MiB` for `64^3` = `0.61%` of safe VRAM budget). Compressed `zlib` binary `.vtu` export (`lbm_dvd3d_64x64x64.vtu`, `16.56 MB`) includes `rho`, `U_mag`, `U`, `T`, and `cell_flag`.
+
+## 8. Phase 31 (`v1.4.0`) — `Full Multigrid (FMG)` Coarse-to-Fine Initialization for `FVM` (`N/2 -> N`)
+
+Measured directly via `ok-cfd fmg` and `phase31_thermal_lbm_and_fmg` on `Intel i7-8850H` (`SIMPLE + FP32-AMG + FP64 outer`, `Re = 100`, unified physical stopping criterion `max(res_u, res_v, res_t) <= 1e-5` and `mass_imbalance <= 1e-5`). Cold-start solves directly on fine mesh `N`; `FMG` solves coarse mesh `N/2` to loose tolerance, prolongates `(u, v, p, T)` and rebuilds consistent face mass fluxes onto `N`, and converges to the identical fine tolerance:
+
+| Case | Fine Mesh (`Cells`) | Coarse Mesh (`Cells`) | Cold Iters | Cold Time [ms] | FMG Coarse Iters ([ms]) | Prolong [ms] | FMG Fine Iters ([ms]) | FMG Total [ms] | Fine Iter Drop | Wall Speedup | `L2` Parity vs Cold |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `cavity` | `48×48` (`2,304`) | `24×24` (`576`) | `412` | `827.7` | `75` (`35.7`) | `0.22` | `224` (`413.3`) | `450.3` | **`45.6%`** | **`1.84x`** | `8.65e-5` |
+| `poiseuille` | `80×32` (`2,560`) | `40×16` (`640`) | `113` | `328.2` | `26` (`19.1`) | `0.23` | `68` (`173.3`) | `193.9` | **`39.8%`** | **`1.69x`** | `1.27e-4` |
+| `heatsink` (coupled `T`) | `N=36` (`3,664`) | `N=18` (`916`) | `131` | `569.8` | `50` (`52.1`) | `0.85` | `107` (`416.8`) | `471.8` | **`18.3%`** | **`1.21x`** | `5.44e-4` |
+
+## 9. Honest Scientific Limitations (`LBM`, `Thermal D3Q7`, `FMG` & `POD/ROM` vs `FVM`)
+
+- **Mass and thermal energy drift in `FP16S` LBM:** Shifted `f16` (`g_q = f_q - w_q`) keeps closed-cavity relative mass drift at `~8e-7 – 1.4e-4` (pure IEEE-754 half-float rounding, vs `~1e-13` in `f64` FVM). On open inlet/outlet domains (`cylinder`), density adjustment at the velocity inlet yields `~8.7e-5` relative drift. For coupled thermal `D3Q7` (`dvd3d`), hot-vs-cold wall Nusselt balance (`energy_drift = |Nu_hot - Nu_cold| / Nu_mean`) stays around `1.7e-3 – 3.0e-3` (`0.17% – 0.30%`), and higher `Ra >= 10^6` requires finer uniform grids (`128^3+`) to resolve thinner thermal boundary layers without staircase distortion.
+- **High-`Re`, wall-resolved `y+ < 1`, shock, and CHT scope:** Standard Cartesian `D3Q19`/`D3Q7` LBM is weakly compressible (`Ma < 0.2`) and uses uniform voxels (staircase walls without stretched boundary-layer inflation). High-`Re` wall-resolved `k-ω SST` (`y+ < 1`), supersonic shocks (`Euler2D`), and multi-region solid/fluid Conjugate Heat Transfer (`CHT`) therefore remain strictly in the unchanged `f64` `FVM` core.
+- **`FMG` coarse-to-fine scope:** Two-level `N/2 -> N` `FMG` delivers `1.21x–1.84x` speedup on elliptic/convective steady FVM problems where coarse-grid geometry is topologically faithful (`cavity`, `poiseuille`, `heatsink`). On very small meshes (`< 500` cells), coarse setup + prolongation overhead cancels iteration savings; on complex stepped geometries (`heatsink`), IDW prolongation captures the smooth bulk well while sharp fin-corner shear layers still require fine-grid iterations (`18.3%` iter drop vs `45.6%` on `cavity`).
 - **POD/ROM extrapolation honesty:** `POD + Cubic/Linear RBF` achieves sub-percent `L2_rel` error and `10^4x` speedup inside the training parameter envelope (`Re = 200`), whereas out-of-range extrapolation (`Re = 300`) exhibits `~6x` larger `L2_rel` error and `~3.3x` higher discrete FVM operator residual `||A u_ROM - b||/||b||`; final engineering designs outside the snapshot hull must be confirmed with full `FVM`.
 
 *Design by Osameh Karimi (MIT OR Apache-2.0)*

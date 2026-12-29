@@ -1,12 +1,13 @@
-//! CLI subcommand `ok-cfd lbm` — GPU-Native `D3Q19` LBM (`Esoteric-Pull`, `FP16S`, `TRT`,
-//! optional `Smagorinsky`) exporting final snapshot in zlib-compressed binary `.vtu` + JSON summary.
+//! CLI subcommand `ok-cfd lbm` — GPU-Native `D3Q19` (+ thermal `D3Q7` Boussinesq) LBM
+//! (`Esoteric-Pull`, `FP16S`, `TRT`, optional `Smagorinsky`) exporting final snapshot in
+//! zlib-compressed binary `.vtu` (including temperature `T` for `dvd3d`) + JSON summary.
 
 use std::fs::{self, File};
 use std::io::{BufWriter, Write};
 use std::path::Path;
 use std::process::ExitCode;
 
-use ok_io::write_structured_grid_vtu_compressed;
+use ok_io::write_structured_grid_vtu_compressed_with_temp;
 use ok_solver::{run_lbm_simulation, LbmConfig, LbmPreset};
 use serde_json::json;
 
@@ -15,6 +16,7 @@ pub fn run_lbm_command(
     preset_raw: &str,
     n: usize,
     re_opt: Option<f64>,
+    ra_opt: Option<f64>,
     steps: usize,
     smagorinsky: bool,
     force_cpu: bool,
@@ -29,9 +31,11 @@ pub fn run_lbm_command(
         }
     };
     let re = re_opt.unwrap_or(100.0);
+    let ra = ra_opt.unwrap_or(1.0e5);
     let mut cfg = match preset {
         LbmPreset::Cavity3D => LbmConfig::cavity_3d(n, re, steps),
         LbmPreset::Cylinder => LbmConfig::cylinder(n, re, steps),
+        LbmPreset::DeVahlDavis3D => LbmConfig::dvd_3d(n, ra, steps),
     };
     cfg.smagorinsky = smagorinsky;
     cfg.force_cpu = force_cpu;
@@ -41,18 +45,35 @@ pub fn run_lbm_command(
         return ExitCode::FAILURE;
     }
 
-    println!(
-        "LBM_START preset={} grid={}x{}x{} ({} cells) Re={:.1} steps={} tau={:.4} smagorinsky={}",
-        cfg.preset.as_str(),
-        cfg.nx,
-        cfg.ny,
-        cfg.nz,
-        cfg.n_cells(),
-        cfg.reynolds,
-        cfg.steps,
-        cfg.tau(),
-        cfg.smagorinsky
-    );
+    if cfg.preset == LbmPreset::DeVahlDavis3D {
+        let tp = ok_solver::compute_thermal_params(&cfg);
+        println!(
+            "LBM_START preset={} grid={}x{}x{} ({} cells) Ra={:.2e} Pr={:.2} steps={} tau_nu={:.4} tau_t={:.4}",
+            cfg.preset.as_str(),
+            cfg.nx,
+            cfg.ny,
+            cfg.nz,
+            cfg.n_cells(),
+            cfg.rayleigh,
+            cfg.prandtl,
+            cfg.steps,
+            tp.tau_nu,
+            tp.tau_t
+        );
+    } else {
+        println!(
+            "LBM_START preset={} grid={}x{}x{} ({} cells) Re={:.1} steps={} tau={:.4} smagorinsky={}",
+            cfg.preset.as_str(),
+            cfg.nx,
+            cfg.ny,
+            cfg.nz,
+            cfg.n_cells(),
+            cfg.reynolds,
+            cfg.steps,
+            cfg.tau(),
+            cfg.smagorinsky
+        );
+    }
 
     let rep = match run_lbm_simulation(&cfg) {
         Ok(r) => r,
@@ -78,7 +99,7 @@ pub fn run_lbm_command(
         0_u64
     } else {
         let dx = 1.0_f32 / (rep.ny.max(2) as f32);
-        match write_structured_grid_vtu_compressed(
+        match write_structured_grid_vtu_compressed_with_temp(
             rep.nx,
             rep.ny,
             rep.nz,
@@ -87,6 +108,7 @@ pub fn run_lbm_command(
             &rep.ux,
             &rep.uy,
             &rep.uz,
+            rep.temperature.as_deref(),
             Some(&rep.flags),
             &vtu_path,
         ) {
@@ -114,8 +136,45 @@ pub fn run_lbm_command(
     }
 
     let summary_path = out_dir.join("lbm_summary.json");
+    let cavity_json = rep.cavity_metrics.as_ref().map(|c| {
+        json!({
+            "u_center_min": c.u_center_min,
+            "v_center_min": c.v_center_min,
+            "v_center_max": c.v_center_max,
+            "u_of_y": c.u_of_y,
+            "v_of_x": c.v_of_x,
+        })
+    });
+    let cylinder_json = rep.cylinder_metrics.as_ref().map(|c| {
+        json!({
+            "cd_mean": c.cd_mean,
+            "cd_amp": c.cd_amp,
+            "cl_mean": c.cl_mean,
+            "cl_rms": c.cl_rms,
+            "cl_amp": c.cl_amp,
+            "strouhal": c.strouhal,
+            "shedding_period_steps": c.shedding_period_steps,
+            "shedding_cycles": c.shedding_cycles,
+        })
+    });
+    let thermal_json = rep.thermal_metrics.as_ref().map(|t| {
+        json!({
+            "rayleigh": t.rayleigh,
+            "prandtl": t.prandtl,
+            "tau_t": t.tau_t,
+            "nu_hot": t.nu_hot,
+            "nu_cold": t.nu_cold,
+            "nu_midplane": t.nu_midplane,
+            "nu_ref_3d": t.nu_ref_3d,
+            "nu_err_pct": t.nu_err_pct,
+            "energy_drift": t.energy_drift,
+            "bulk_temp_drift": t.bulk_temp_drift,
+            "t_min": t.t_min,
+            "t_max": t.t_max,
+        })
+    });
     let summary = json!({
-        "release_target": ok_core::PHASE30_RELEASE_TAG,
+        "release_target": ok_core::PHASE31_RELEASE_TAG,
         "designed_by": ok_core::AUTHOR_CREDIT,
         "backend": rep.backend,
         "used_gpu": rep.used_gpu,
@@ -124,7 +183,7 @@ pub fn run_lbm_command(
         "grid": [rep.nx, rep.ny, rep.nz],
         "n_cells": rep.n_cells,
         "n_fluid_cells": rep.n_fluid_cells,
-        "reynolds": rep.reynolds,
+        "reynolds_or_rayleigh": rep.reynolds,
         "u_char": rep.u_char,
         "tau": rep.tau,
         "smagorinsky": rep.smagorinsky,
@@ -139,25 +198,12 @@ pub fn run_lbm_command(
         "bytes_per_cell": rep.bytes_per_cell,
         "mass_drift": rep.mass_drift,
         "max_u_mag": rep.max_u_mag,
+        "has_temperature": rep.temperature.is_some(),
         "vtu_path": if skip_vtu { serde_json::Value::Null } else { json!(vtu_path.display().to_string()) },
         "vtu_bytes": vtu_bytes,
-        "cavity_metrics": rep.cavity_metrics.as_ref().map(|c| json!({
-            "u_center_min": c.u_center_min,
-            "v_center_min": c.v_center_min,
-            "v_center_max": c.v_center_max,
-            "u_of_y": c.u_of_y,
-            "v_of_x": c.v_of_x,
-        })),
-        "cylinder_metrics": rep.cylinder_metrics.as_ref().map(|c| json!({
-            "cd_mean": c.cd_mean,
-            "cd_amp": c.cd_amp,
-            "cl_mean": c.cl_mean,
-            "cl_rms": c.cl_rms,
-            "cl_amp": c.cl_amp,
-            "strouhal": c.strouhal,
-            "shedding_period_steps": c.shedding_period_steps,
-            "shedding_cycles": c.shedding_cycles,
-        })),
+        "cavity_metrics": cavity_json,
+        "cylinder_metrics": cylinder_json,
+        "thermal_metrics": thermal_json,
     });
     if let Ok(pretty) = serde_json::to_string_pretty(&summary) {
         let _ = fs::write(&summary_path, pretty);
@@ -192,10 +238,26 @@ pub fn run_lbm_command(
             cy.cd_mean, cy.cd_amp, cy.cl_rms, cy.cl_amp, cy.strouhal, cy.shedding_period_steps, cy.shedding_cycles
         );
     }
+    if let Some(tm) = &rep.thermal_metrics {
+        println!(
+            "LBM_DVD3D Ra={:.2e} Pr={:.2} | Nu_hot={:.4} Nu_cold={:.4} Nu_mid={:.4} | Nu_ref_3d={:.4} (err={:.2}%) | energy_drift={:.3e} | T=[{:.3}, {:.3}]",
+            tm.rayleigh,
+            tm.prandtl,
+            tm.nu_hot,
+            tm.nu_cold,
+            tm.nu_midplane,
+            tm.nu_ref_3d,
+            tm.nu_err_pct,
+            tm.energy_drift,
+            tm.t_min,
+            tm.t_max
+        );
+    }
     if !skip_vtu {
         println!(
-            "LBM_VTU: {} ({vtu_bytes} bytes, zlib binary)",
-            vtu_path.display()
+            "LBM_VTU: {} ({vtu_bytes} bytes, zlib binary, T={})",
+            vtu_path.display(),
+            rep.temperature.is_some()
         );
     }
     println!("LBM_JSON: {}", summary_path.display());

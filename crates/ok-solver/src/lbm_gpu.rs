@@ -90,16 +90,19 @@ pub enum LbmPreset {
     Cavity3D,
     /// Cross-flow past a circular cylinder (`Re = 100`, Karman vortex street `Cd` & `St`).
     Cylinder,
+    /// 3D Differentially Heated Cavity (`De Vahl Davis 3D`, `D3Q19 + D3Q7` Boussinesq, `Pr = 0.71`).
+    DeVahlDavis3D,
 }
 
 impl LbmPreset {
-    /// Parse CLI preset name (`"cavity3d"` / `"cavity"` or `"cylinder"`).
+    /// Parse CLI preset name (`"cavity3d"`, `"cylinder"`, or `"dvd3d"`).
     pub fn parse(raw: &str) -> Result<Self, String> {
         match raw.trim().to_ascii_lowercase().as_str() {
             "cavity3d" | "cavity-3d" | "cavity" => Ok(Self::Cavity3D),
             "cylinder" | "cylinder2d" | "cylinder-2d" | "cylinder3d" => Ok(Self::Cylinder),
+            "dvd3d" | "de-vahl-davis-3d" | "devahldavis3d" | "dvd" => Ok(Self::DeVahlDavis3D),
             other => Err(format!(
-                "invalid LBM preset '{other}' (expected 'cavity3d' or 'cylinder')"
+                "invalid LBM preset '{other}' (expected 'cavity3d', 'cylinder', or 'dvd3d')"
             )),
         }
     }
@@ -110,6 +113,7 @@ impl LbmPreset {
         match self {
             Self::Cavity3D => "cavity3d",
             Self::Cylinder => "cylinder",
+            Self::DeVahlDavis3D => "dvd3d",
         }
     }
 }
@@ -209,6 +213,10 @@ pub struct LbmConfig {
     pub force_sample_stride: usize,
     /// Timesteps batched per GPU `queue.submit` to stay far below Windows TDR timeout.
     pub chunk_steps: usize,
+    /// Rayleigh number for `LbmPreset::DeVahlDavis3D` (`Ra = g*beta*dT*L^3 / (nu*alpha)`).
+    pub rayleigh: f64,
+    /// Prandtl number for `LbmPreset::DeVahlDavis3D` (default `0.71` for air).
+    pub prandtl: f64,
 }
 
 impl LbmConfig {
@@ -237,6 +245,8 @@ impl LbmConfig {
             cyl_center: [0.0, 0.0],
             force_sample_stride: 0,
             chunk_steps: if n_aligned >= 128 { 16 } else { 64 },
+            rayleigh: 0.0,
+            prandtl: 0.71,
         }
     }
 
@@ -275,15 +285,55 @@ impl LbmConfig {
             cyl_center: [cx, cy],
             force_sample_stride: 20,
             chunk_steps: 64,
+            rayleigh: 0.0,
+            prandtl: 0.71,
         }
     }
 
-    /// Lattice kinematic viscosity `nu = U_char * L_char / Re`.
+    /// Construct a 3D Differentially Heated Cavity (`De Vahl Davis 3D`, `D3Q19 + D3Q7` Boussinesq)
+    /// configuration (`n x n x n`, `Pr = 0.71`, e.g. `Ra = 1e4` or `1e5`).
+    ///
+    /// `u_char` stores the free-fall velocity scale `U_b = sqrt(g * beta * dT * L)`; physical peak
+    /// velocity in a cubic cavity is `~0.22 * U_b` (~`0.05-0.07`, `Ma ~ 0.10`, strictly incompressible),
+    /// allowing `4,000-6,000` steps on `64^3` to reach converged thermal steady state cleanly.
+    #[must_use]
+    pub fn dvd_3d(n: usize, rayleigh: f64, steps: usize) -> Self {
+        let n_aligned = n.max(12).div_ceil(4) * 4;
+        let u_b = if rayleigh >= 5.0e4 {
+            0.30_f32
+        } else {
+            0.22_f32
+        };
+        Self {
+            preset: LbmPreset::DeVahlDavis3D,
+            nx: n_aligned,
+            ny: n_aligned,
+            nz: n_aligned,
+            reynolds: rayleigh.max(100.0),
+            u_char: u_b,
+            steps: steps.max(1),
+            smagorinsky: false,
+            smagorinsky_cs: 0.173,
+            force_cpu: false,
+            cyl_diameter: 0.0,
+            cyl_center: [0.0, 0.0],
+            force_sample_stride: 0,
+            chunk_steps: if n_aligned >= 128 { 16 } else { 64 },
+            rayleigh: rayleigh.max(100.0),
+            prandtl: 0.71,
+        }
+    }
+
+    /// Lattice kinematic viscosity `nu = U_char * L_char / Re` (or Boussinesq `nu` for `dvd3d`).
     #[must_use]
     pub fn lattice_nu(&self) -> f32 {
+        if self.preset == LbmPreset::DeVahlDavis3D {
+            return crate::lbm_thermal::compute_thermal_params(self).nu;
+        }
         let l_char = match self.preset {
             LbmPreset::Cavity3D => (self.ny.saturating_sub(2)).max(2) as f64,
             LbmPreset::Cylinder => f64::from(self.cyl_diameter.max(4.0)),
+            LbmPreset::DeVahlDavis3D => (self.nx.saturating_sub(2)).max(2) as f64,
         };
         ((f64::from(self.u_char) * l_char) / self.reynolds.max(1.0)) as f32
     }
@@ -317,9 +367,14 @@ impl LbmConfig {
         if !self.reynolds.is_finite() || self.reynolds <= 0.0 {
             return Err(format!("LBM Reynolds must be > 0, got {}", self.reynolds));
         }
-        if !self.u_char.is_finite() || self.u_char <= 0.0 || self.u_char >= 0.25 {
+        let max_u_char = if self.preset == LbmPreset::DeVahlDavis3D {
+            0.40
+        } else {
+            0.25
+        };
+        if !self.u_char.is_finite() || self.u_char <= 0.0 || self.u_char >= max_u_char {
             return Err(format!(
-                "LBM lattice velocity u_char must be in (0, 0.25), got {}",
+                "LBM lattice velocity u_char must be in (0, {max_u_char}), got {}",
                 self.u_char
             ));
         }
@@ -414,10 +469,14 @@ pub struct LbmRunReport {
     pub max_u_mag: f64,
     /// Mid-plane `z = nz / 2` velocity magnitude slice (`nx * ny`, `f32`) for GUI/visualization.
     pub midplane_umag: Vec<f32>,
+    /// Optional mid-plane `z = nz / 2` temperature slice (`nx * ny`, `f32`) for thermal `dvd3d`.
+    pub midplane_temp: Option<Vec<f32>>,
     /// Optional 3D cavity centerline diagnostics.
     pub cavity_metrics: Option<LbmCavity3dMetrics>,
     /// Optional cylinder `Cd`/`Cl`/`St` metrics.
     pub cylinder_metrics: Option<LbmCylinderMetrics>,
+    /// Optional 3D natural-convection thermal metrics (`Nu_hot`, `energy_drift`).
+    pub thermal_metrics: Option<crate::lbm_thermal::LbmThermalMetrics>,
     /// Time-series MEA force samples (non-empty for `Cylinder`).
     pub force_samples: Vec<LbmForceSample>,
     /// Final snapshot density `rho` (`n_cells`), read back once at end of solve.
@@ -428,6 +487,8 @@ pub struct LbmRunReport {
     pub uy: Vec<f32>,
     /// Final snapshot velocity `uz` (`n_cells`).
     pub uz: Vec<f32>,
+    /// Optional final snapshot temperature `T` (`n_cells`) for thermal `dvd3d`.
+    pub temperature: Option<Vec<f32>>,
     /// Final cell flags (`n_cells`, `FLAG_*`).
     pub flags: Vec<u8>,
 }
@@ -519,11 +580,15 @@ pub fn build_preset_flags(cfg: &LbmConfig) -> (Vec<u8>, ObstacleBBox) {
                 );
             }
         }
+        LbmPreset::DeVahlDavis3D => {
+            flags = crate::lbm_thermal::build_dvd3d_flags(cfg.nx, cfg.ny, cfg.nz);
+        }
     }
     (flags, obs_bbox)
 }
 
 /// Pack 1 byte per cell into `u32` words (4 cells per `u32`, `1.0 B/cell`).
+#[cfg(feature = "gpu")]
 fn pack_flags_u32(flags: &[u8]) -> Vec<u32> {
     let words = flags.len().div_ceil(4);
     let mut out = vec![0_u32; words];
@@ -1425,7 +1490,7 @@ mod gpu_impl {
         let n_pairs = (cfg.nx / 2) as u32;
         let plane_words = (n_pairs as usize * cfg.ny * cfg.nz) as u32;
         let u_init_x = match cfg.preset {
-            LbmPreset::Cavity3D => 0.0_f32,
+            LbmPreset::Cavity3D | LbmPreset::DeVahlDavis3D => 0.0_f32,
             LbmPreset::Cylinder => cfg.u_char,
         };
         let words: [u32; 16] = [
@@ -2107,13 +2172,16 @@ mod gpu_impl {
                 mass_drift,
                 max_u_mag: max_u2.sqrt(),
                 midplane_umag,
+                midplane_temp: None,
                 cavity_metrics,
                 cylinder_metrics,
+                thermal_metrics: None,
                 force_samples,
                 rho,
                 ux,
                 uy,
                 uz,
+                temperature: None,
                 flags: self.flags_host,
             })
         }
@@ -2176,7 +2244,7 @@ pub fn run_lbm_cpu_fallback(cfg: &LbmConfig, reason: &str) -> Result<LbmRunRepor
 
     let mut f = vec![0.0_f32; 19 * n_cells];
     let u_init_x = match cfg.preset {
-        LbmPreset::Cavity3D => 0.0_f32,
+        LbmPreset::Cavity3D | LbmPreset::DeVahlDavis3D => 0.0_f32,
         LbmPreset::Cylinder => cfg.u_char,
     };
     for c in 0..n_cells {
@@ -2474,13 +2542,16 @@ pub fn run_lbm_cpu_fallback(cfg: &LbmConfig, reason: &str) -> Result<LbmRunRepor
         mass_drift,
         max_u_mag: max_u2.sqrt(),
         midplane_umag,
+        midplane_temp: None,
         cavity_metrics,
         cylinder_metrics,
+        thermal_metrics: None,
         force_samples,
         rho,
         ux,
         uy,
         uz,
+        temperature: None,
         flags,
     })
 }
@@ -2489,6 +2560,9 @@ pub fn run_lbm_cpu_fallback(cfg: &LbmConfig, reason: &str) -> Result<LbmRunRepor
 /// falling back cleanly and honestly to CPU if `--force-cpu` is set or GPU init fails.
 pub fn run_lbm_simulation(cfg: &LbmConfig) -> Result<LbmRunReport, String> {
     cfg.validate()?;
+    if cfg.preset == LbmPreset::DeVahlDavis3D {
+        return crate::lbm_thermal::run_thermal_lbm_simulation(cfg);
+    }
     if !cfg.force_cpu {
         #[cfg(feature = "gpu")]
         {

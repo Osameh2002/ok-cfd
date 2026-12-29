@@ -21,7 +21,9 @@ pub fn lbm_raw_fa_labels() -> Vec<&'static str> {
     vec![
         "شتاب‌دهنده LBM و POD",
         "حفره سه‌بعدی LBM",
+        "جابه‌جایی طبیعی سه‌بعدی D3Q7",
         "استوانه Re=100",
+        "کانتور دما (T)",
         "اجرای LBM روی GPU",
         "اجرای مدل کاهیده POD",
         "انرژی تجمعی مودها",
@@ -53,8 +55,10 @@ pub struct LbmDrawerState {
     pub lbm_preset: LbmPreset,
     pub lbm_n: usize,
     pub lbm_re: f64,
+    pub lbm_ra: f64,
     pub lbm_steps: usize,
     pub lbm_smagorinsky: bool,
+    pub lbm_show_temp: bool,
     pub lbm_running: bool,
     pub lbm_report: Option<LbmRunReport>,
     pub lbm_status: String,
@@ -77,8 +81,10 @@ impl Default for LbmDrawerState {
             lbm_preset: LbmPreset::Cavity3D,
             lbm_n: 32,
             lbm_re: 100.0,
+            lbm_ra: 1.0e5,
             lbm_steps: 200,
             lbm_smagorinsky: false,
+            lbm_show_temp: true,
             lbm_running: false,
             lbm_report: None,
             lbm_status: String::new(),
@@ -177,6 +183,7 @@ impl LbmDrawerState {
         let mut cfg = match self.lbm_preset {
             LbmPreset::Cavity3D => LbmConfig::cavity_3d(self.lbm_n, self.lbm_re, self.lbm_steps),
             LbmPreset::Cylinder => LbmConfig::cylinder(self.lbm_n, self.lbm_re, self.lbm_steps),
+            LbmPreset::DeVahlDavis3D => LbmConfig::dvd_3d(self.lbm_n, self.lbm_ra, self.lbm_steps),
         };
         cfg.smagorinsky = self.lbm_smagorinsky;
         self.lbm_running = true;
@@ -284,25 +291,47 @@ fn draw_lbm_tab(ui: &mut egui::Ui, lang: Lang, pal: &Palette, state: &mut LbmDra
             LbmPreset::Cylinder,
             txt(lang, "Cylinder Re=100", "استوانه Re=100"),
         );
+        ui.selectable_value(
+            &mut state.lbm_preset,
+            LbmPreset::DeVahlDavis3D,
+            txt(
+                lang,
+                "De Vahl Davis 3D (D3Q7)",
+                "جابه‌جایی طبیعی سه‌بعدی D3Q7",
+            ),
+        );
         ui.label("N:");
         ui.add(
             egui::DragValue::new(&mut state.lbm_n)
                 .range(16..=128)
                 .speed(4),
         );
-        ui.label("Re:");
-        ui.add(
-            egui::DragValue::new(&mut state.lbm_re)
-                .range(20.0..=1000.0)
-                .speed(10.0),
-        );
+        if state.lbm_preset == LbmPreset::DeVahlDavis3D {
+            ui.label("Ra:");
+            ui.add(
+                egui::DragValue::new(&mut state.lbm_ra)
+                    .range(1e3..=1e6)
+                    .speed(1e3),
+            );
+            ui.checkbox(
+                &mut state.lbm_show_temp,
+                txt(lang, "Show T", "کانتور دما (T)"),
+            );
+        } else {
+            ui.label("Re:");
+            ui.add(
+                egui::DragValue::new(&mut state.lbm_re)
+                    .range(20.0..=1000.0)
+                    .speed(10.0),
+            );
+            ui.checkbox(&mut state.lbm_smagorinsky, "Smagorinsky (Cs=0.173)");
+        }
         ui.label("Steps:");
         ui.add(
             egui::DragValue::new(&mut state.lbm_steps)
                 .range(50..=10000)
                 .speed(50),
         );
-        ui.checkbox(&mut state.lbm_smagorinsky, "Smagorinsky (Cs=0.173)");
     });
 
     ui.horizontal(|ui| {
@@ -343,18 +372,45 @@ fn draw_lbm_tab(ui: &mut egui::Ui, lang: Lang, pal: &Palette, state: &mut LbmDra
             .monospace()
             .small(),
         );
+        if let Some(tm) = &rep.thermal_metrics {
+            ui.label(
+                RichText::new(format!(
+                    "De Vahl Davis 3D (Ra={:.1e}, Pr={:.2}) | Nu_hot={:.3} (ref={:.3}, err={:.2}%) | Nu_cold={:.3} | energy_drift={:.2e}",
+                    tm.rayleigh,
+                    tm.prandtl,
+                    tm.nu_hot,
+                    tm.nu_ref_3d,
+                    tm.nu_err_pct,
+                    tm.nu_cold,
+                    tm.energy_drift
+                ))
+                .monospace()
+                .small(),
+            );
+        }
         let (rect, _) = ui.allocate_exact_size(Vec2::new(500.0, 210.0), egui::Sense::hover());
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, CornerRadius::same(4), pal.canvas_bg);
-        let max_u = rep.midplane_umag.iter().copied().fold(1e-6_f32, f32::max);
+        let use_temp = state.lbm_show_temp && rep.midplane_temp.is_some();
+        let slice_vals: &[f32] = if use_temp {
+            rep.midplane_temp.as_deref().unwrap_or(&rep.midplane_umag)
+        } else {
+            &rep.midplane_umag
+        };
+        let (vmin, vmax) = if use_temp {
+            (-0.5_f32, 0.5_f32)
+        } else {
+            (0.0_f32, slice_vals.iter().copied().fold(1e-6_f32, f32::max))
+        };
+        let vspan = (vmax - vmin).max(1e-6);
         let step_x = (rep.nx / 64).max(1);
         let step_y = (rep.ny / 48).max(1);
         let cw = rect.width() / (rep.nx as f32 / step_x as f32);
         let ch = rect.height() / (rep.ny as f32 / step_y as f32);
         for (jy, y) in (0..rep.ny).step_by(step_y).enumerate() {
             for (ix, x) in (0..rep.nx).step_by(step_x).enumerate() {
-                let u = rep.midplane_umag[x + rep.nx * y];
-                let col = color_turbo(u / max_u);
+                let v = slice_vals[x + rep.nx * y];
+                let col = color_turbo((v - vmin) / vspan);
                 let cell_r = Rect::from_min_size(
                     Pos2::new(
                         rect.left() + ix as f32 * cw,

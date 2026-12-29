@@ -10,9 +10,11 @@ pub mod cavity;
 pub mod cht;
 pub mod compressible;
 pub mod euler2d;
+pub mod fmg;
 pub mod heat_exchanger;
 pub mod heatsink;
 pub mod lbm_gpu;
+pub mod lbm_thermal;
 pub mod multiphysics;
 pub mod pod_rom;
 pub mod transient;
@@ -42,6 +44,7 @@ pub use euler2d::{
     Euler2dLimiter, Euler2dMetricPair, Euler2dPreset, Euler2dResult, ObliqueShockExact,
     PrandtlMeyerComparison, PrandtlMeyerExact, ShockReflectionExact,
 };
+pub use fmg::{run_fmg_benchmark, FmgBenchmarkReport, FmgCaseKind, FmgConfig, FmgSingleRun};
 pub use heat_exchanger::{
     compare_parallel_vs_counter_hx, compute_lmtd, solve_double_pipe_hx, solve_hx_exact_ntu,
     HeatExchangerComparison, HeatExchangerExact, HeatExchangerMode, HeatExchangerParams,
@@ -58,6 +61,11 @@ pub use lbm_gpu::{
     LbmCavity3dMetrics, LbmConfig, LbmCylinderMetrics, LbmForceSample, LbmPreset, LbmRunReport,
     ObstacleBBox, D3Q19_C, D3Q19_W, FLAG_FLUID, FLAG_INLET, FLAG_LID, FLAG_OBSTACLE, FLAG_OUTLET,
     FLAG_WALL,
+};
+pub use lbm_thermal::{
+    build_dvd3d_flags, compute_thermal_params, extract_dvd3d_metrics, reference_dvd3d_nu,
+    run_thermal_lbm_cpu, run_thermal_lbm_simulation, LbmThermalMetrics, ThermalLatticeParams,
+    D3Q7_W, FLAG_WALL_COLD, FLAG_WALL_HOT,
 };
 pub use multiphysics::{
     effective_species_gamma, exact_peclet_profile, exact_taylor_couette_vtheta,
