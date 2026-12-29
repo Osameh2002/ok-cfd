@@ -1,16 +1,22 @@
-//! Modular SolidWorks / AutoCAD-style UI layer for `ok-gui`.
+//! Modular Fluent-style Clean-Room UI layer for `ok-gui` (`icons`, `outline_tree`,
+//! `task_page`, `console_dock`, `welcome`, plus preserved `model_tree`/`ribbon`/`drawers`).
 
 pub mod airfoil_panel;
 pub mod charts;
 pub mod compressible_panel;
+pub mod console_dock;
 pub mod drawers;
+pub mod icons;
 pub mod materials_cht_panel;
 pub mod model_tree;
+pub mod outline_tree;
 pub mod ribbon;
 pub mod status_bar;
 pub mod sweep_panel;
+pub mod task_page;
 pub mod theme;
 pub mod viewport_panel;
+pub mod welcome;
 
 /// Grouped floating coursework tool drawers (`Sweep`, `NACA Airfoil`, `Materials & CHT`,
 /// `Compressible Gas Dynamics`) to keep `OkGuiApp` concise and modular.
@@ -73,17 +79,30 @@ impl ToolDrawers {
     }
 }
 
+pub use console_dock::{
+    console_dock_raw_fa_labels, draw_console_dock, ConsoleDockTab, ConsoleEntry, ConsoleLevel,
+    ConsoleLog, MAX_CONSOLE_LINES,
+};
 pub use drawers::{draw_lab_manual_drawer, format_vv_tier3_footer};
+pub use icons::{paint_icon, paint_icon_mono, paint_icon_themed, paint_ok_brand_logo, IconFamily};
 pub use model_tree::{
     compute_model_tree_nodes, compute_model_tree_nodes_with_skew, model_tree_raw_fa_labels,
     ModelTreeNode, ModelTreeNodeKind, ModelTreeStatusInput, NodeStatus,
 };
+pub use outline_tree::{
+    branch_status, draw_outline_tree, outline_raw_fa_labels, OutlineBranch, OutlineNodeKind,
+    OutlineTreeEvent, OutlineTreeState, TaskPageKind,
+};
 pub use ribbon::{ribbon_raw_fa_labels, RibbonAction, RibbonTab};
 pub use status_bar::{status_bar_raw_fa_labels, StatusBarInput};
+pub use task_page::{draw_task_page, task_page_raw_fa_labels, TaskPageAction, TaskPageState};
 pub use theme::{
-    apply_theme, contrast_ratio, icon_label_button, paint_icon, paint_status_glyph,
-    relative_luminance, IconKind, Palette, StatusGlyph, ThemeMode,
+    apply_theme, contrast_ratio, icon_label_button, paint_status_glyph, relative_luminance,
+    IconKind, Palette, StatusGlyph, ThemeMode,
 };
 pub use viewport_panel::{
     format_stale_contour_banner, update_cursor_probe, ViewportAction, ViewportState,
+};
+pub use welcome::{
+    draw_welcome_overlay, welcome_raw_fa_labels, WelcomeCard, WelcomePreset, WELCOME_CARDS,
 };

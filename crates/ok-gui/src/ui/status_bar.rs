@@ -4,7 +4,7 @@
 use egui::{Color32, CornerRadius, Margin, RichText, Stroke, Vec2};
 
 use crate::i18n::Lang;
-use crate::ui::theme::{paint_icon, IconKind, Palette};
+use crate::ui::theme::{paint_icon_themed, IconKind, Palette};
 use crate::viewport::ProbeSample;
 
 /// Snapshot of information rendered in the bottom Status Bar.
@@ -109,7 +109,7 @@ pub fn draw_status_bar(ctx: &egui::Context, lang: Lang, pal: &Palette, inp: &Sta
                 let ic_rect = ui
                     .allocate_exact_size(Vec2::splat(13.0), egui::Sense::hover())
                     .0;
-                paint_icon(ui.painter(), ic_rect, IconKind::Probe, pal.accent_text);
+                paint_icon_themed(ui.painter(), ic_rect, IconKind::Probe, pal, false);
                 if let Some(pr) = inp.probe {
                     if inp.is_preview_only {
                         ui.label(

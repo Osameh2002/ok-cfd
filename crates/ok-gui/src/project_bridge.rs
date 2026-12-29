@@ -443,6 +443,125 @@ pub fn build_okproj_from_gui(
     OkProject::new(spec, results)
 }
 
+/// Build an offline [`ok_io::HtmlReportData`] payload cleanly from live GUI state.
+#[allow(clippy::too_many_arguments)]
+#[must_use]
+pub fn build_html_report_data(
+    lang: crate::i18n::Lang,
+    release_label: &str,
+    snap: &crate::viewport::FieldSnapshot,
+    outcome: Option<&RunOutcome>,
+    last_case_source: Option<&str>,
+    last_case_sha256: Option<&str>,
+    last_fluid_summary: Option<&str>,
+    last_bc_lines: &[String],
+    history: &[SolveProgress],
+    last_gci_summary: Option<&GuiGciSummary>,
+    residual_tol_exp: f64,
+) -> ok_io::HtmlReportData {
+    let q = snap.mesh.inspect_quality();
+    let max_u = snap
+        .ux
+        .iter()
+        .zip(snap.uy.iter())
+        .map(|(&u, &v)| (u * u + v * v).sqrt())
+        .fold(0.0_f64, f64::max);
+    let hist: Vec<ResidualPoint> = history
+        .iter()
+        .map(|p| ResidualPoint {
+            iter: p.iter,
+            res_u: p.res_u,
+            res_v: p.res_v,
+            res_p: p.res_p,
+            res_t: p.res_t,
+            mass_imbalance: p.mass_imbalance,
+        })
+        .collect();
+    let gci = last_gci_summary.map(|g| ReportGciInfo {
+        case_name: g.case_name.clone(),
+        param_label: g.param_label.clone(),
+        grids: g.grids,
+        observed_order_p: g.observed_order_p,
+        gci_fine_percent: g.gci_fine_percent,
+        json_path: g.json_path.display().to_string(),
+    });
+    let rlang = match lang {
+        crate::i18n::Lang::En => ok_io::ReportLang::En,
+        crate::i18n::Lang::Fa => ok_io::ReportLang::Fa,
+    };
+    let tol_req = 10.0_f64.powf(residual_tol_exp);
+    let (nu_value, xr_over_h) = outcome.map_or((None, None), |o| {
+        let nu = o
+            .qoi_summary
+            .split_whitespace()
+            .find_map(|tok| tok.strip_prefix("Nu_hot="))
+            .and_then(|s| s.parse::<f64>().ok());
+        let xr = o
+            .qoi_summary
+            .split_whitespace()
+            .find_map(|tok| tok.strip_prefix("xr/H="))
+            .and_then(|s| s.parse::<f64>().ok());
+        (nu, xr)
+    });
+    ok_io::HtmlReportData {
+        lang: rlang,
+        release_label: release_label.to_owned(),
+        internal_version: ok_core::OK_VERSION.to_owned(),
+        title: outcome.map_or_else(
+            || format!("OK (ok-cfd) — {} (Preview)", snap.case_label),
+            |o| format!("OK (ok-cfd) — {}", o.case_name),
+        ),
+        case_name: outcome.map_or_else(|| snap.case_label.clone(), |o| o.case_name.clone()),
+        case_source: last_case_source
+            .map(str::to_owned)
+            .unwrap_or_else(|| snap.case_label.clone()),
+        case_sha256: last_case_sha256.unwrap_or("N/A").to_owned(),
+        backend_used: outcome.map_or_else(
+            || "Mesh Inspector (Not Run)".to_owned(),
+            |o| o.backend_used.clone(),
+        ),
+        fluid_summary: last_fluid_summary
+            .unwrap_or("See case configuration")
+            .to_owned(),
+        bc_lines: last_bc_lines.to_vec(),
+        mesh_n_cells: snap.mesh.n_cells,
+        mesh_n_nodes: snap.mesh.n_nodes(),
+        mesh_n_internal_faces: snap.mesh.n_internal_faces,
+        mesh_n_boundary_faces: snap.mesh.n_boundary_faces,
+        mesh_quality_status: q.status.as_str().to_owned(),
+        mesh_max_non_orth_deg: q.max_non_orthogonality_deg,
+        mesh_max_skewness: q.max_skewness,
+        mesh_max_aspect_ratio: q.max_aspect_ratio,
+        mesh_gauss_closure_err: q.max_gauss_closure_error,
+        iterations: outcome.map_or(0, |o| o.iterations),
+        elapsed_ms: outcome.map_or(0.0, |o| o.elapsed_ms),
+        termination: outcome.map_or_else(|| "NotRun".to_owned(), |o| o.termination.clone()),
+        verification: outcome.map_or_else(|| "Unproven".to_owned(), |o| o.verification.clone()),
+        validation: outcome.map_or_else(|| "Unproven".to_owned(), |o| o.validation.clone()),
+        res_u: outcome.map_or(0.0, |o| o.res_u),
+        res_v: outcome.map_or(0.0, |o| o.res_v),
+        res_p: outcome.map_or(0.0, |o| o.res_p),
+        res_t: outcome
+            .and_then(|_| history.last())
+            .map(|p| p.res_t)
+            .filter(|&v| v > 0.0),
+        tol_requested: outcome.map_or(tol_req, |o| o.tol_requested),
+        tol_effective: outcome.map_or(tol_req, |o| o.tol_effective),
+        mass_imbalance: outcome.map_or(0.0, |o| o.mass_imbalance),
+        max_u,
+        qoi_summary: outcome.map_or_else(
+            || format!("cells={}", snap.mesh.n_cells),
+            |o| o.qoi_summary.clone(),
+        ),
+        y_plus_min: outcome.and_then(|o| o.y_plus_min),
+        y_plus_max: outcome.and_then(|o| o.y_plus_max),
+        nu_value,
+        xr_over_h,
+        history: hist,
+        gci,
+    }
+}
+
 /// Resolve a lab file path if `examples/lab_manual/<filename>` exists on disk.
 #[must_use]
 pub fn lab_okproj_path(lab: &BuiltinLab) -> Option<PathBuf> {

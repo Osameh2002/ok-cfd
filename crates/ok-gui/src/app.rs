@@ -1,27 +1,26 @@
 //! Thin `eframe`/`egui` + `wgpu` application coordinator (`OkGuiApp`) hosting the
-//! SolidWorks / AutoCAD-style Ribbon, fixed-`LEFT` FeatureManager Model Tree,
-//! interactive CAD/CFD Viewport, dual themes (`CAD Dark` / `Engineering Light`),
-//! Status Bar, `Smart Advisor`, and `AI & Agents Hub`.
+//! Clean-Room Fluent-style Outline Tree (`Setup / Solution / Results`), focused Task Page,
+//! interactive CAD/CFD Viewport, 3-tab Console Dock (`Residuals | XY & Polar | Console`),
+//! dismissible Quick-Start Welcome cards, vibrant multi-color vector icons, dual themes
+//! (`CAD Dark` / `Engineering Light`), Status Bar, and `AI & Agents Hub`.
 //!
 //! All public symbols previously exported from `ok_gui::app` are re-exported here
-//! so frozen regression tests (`phase7..phase14`) remain 100% source-compatible.
+//! so frozen regression tests (`phase7..phase22`) remain 100% source-compatible.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::Arc;
 
-use egui::{CornerRadius, Margin, RichText, Stroke};
+use egui::{Margin, Stroke};
 use ok_core::sha256_file;
 use ok_io::{
-    extract_xy_profiles, load_okproj, save_okproj, HtmlReportData, ProfileExtractContext,
-    ReportGciInfo, ReportLang, ResidualPoint, XyCurve, XyPlotKind,
+    extract_xy_profiles, load_okproj, save_okproj, ProfileExtractContext, XyCurve, XyPlotKind,
 };
 use ok_mesh::CoordinateSystem;
 use ok_solver::{SolveProgress, VortexMetrics};
 use serde_json::{json, Value};
 
-use crate::advisor::{backend_explanation, post_solve_warnings};
 use crate::ai_hub::{
     default_workspace_root, spawn_approved_tool, spawn_byok_turn, spawn_ollama_check, AiWorkerMsg,
     ByokProvider, ByokRequest, McpClientKind, OllamaCheckResult, PendingToolCall, SecretKey,
@@ -29,23 +28,25 @@ use crate::ai_hub::{
 use crate::fa_bidi;
 use crate::i18n::{sidebar_is_left, Lang, FIXED_SIDEBAR_SIDE};
 use crate::project_bridge::{
-    build_okproj_from_gui, lab_okproj_path, preset_id_to_case_choice, project_bcs_to_custom,
-    str_to_backend, str_to_precond, BUILTIN_LABS,
+    build_html_report_data, build_okproj_from_gui, lab_okproj_path, preset_id_to_case_choice,
+    project_bcs_to_custom, str_to_backend, str_to_precond, BUILTIN_LABS,
 };
-use crate::ui::charts::{draw_charts_panel, BottomChartTab};
+use crate::ui::console_dock::{draw_console_dock, ConsoleDockTab, ConsoleLevel, ConsoleLog};
 use crate::ui::drawers::{
-    draw_ai_hub_drawer, draw_custom_bc_card, draw_geometry_builder_card, draw_lab_manual_drawer,
-    draw_vv_drawer, load_vv_matrix, AiHubAction, AiHubView, AiTab, VvDatasetRow,
+    draw_ai_hub_drawer, draw_lab_manual_drawer, draw_vv_drawer, load_vv_matrix, AiHubAction,
+    AiHubView, AiTab, VvDatasetRow,
 };
 use crate::ui::materials_cht_panel::MaterialsChtAction;
-use crate::ui::model_tree::{
-    compute_model_tree_nodes_with_skew, draw_model_tree, ModelTreeEvent, ModelTreeNodeKind,
-    ModelTreeStatusInput,
+use crate::ui::model_tree::{compute_model_tree_nodes_with_skew, ModelTreeStatusInput};
+use crate::ui::outline_tree::{
+    draw_outline_tree, OutlineNodeKind, OutlineTreeEvent, OutlineTreeState,
 };
 use crate::ui::ribbon::{draw_ribbon, RibbonAction, RibbonState, RibbonTab};
 use crate::ui::status_bar::{draw_status_bar, StatusBarInput};
+use crate::ui::task_page::{draw_task_page, TaskPageAction, TaskPageState};
 use crate::ui::theme::{apply_theme, Palette, ThemeMode};
 use crate::ui::viewport_panel::{draw_interactive_viewport, ViewportAction, ViewportState};
+use crate::ui::welcome::{draw_welcome_overlay, WelcomePreset};
 use crate::ui::ToolDrawers;
 use crate::viewport::FieldSnapshot;
 use crate::worker::{
@@ -69,7 +70,7 @@ pub use crate::ui::status_bar::{format_finished_status, format_iter_label, forma
 pub use crate::ui::viewport_panel::format_stale_contour_banner;
 
 /// Official release label displayed in UI chrome and exported offline HTML reports.
-pub const RELEASE_LABEL: &str = "v1.0.0-rc5";
+pub const RELEASE_LABEL: &str = "v1.0.0-rc6";
 
 #[derive(Debug, Clone)]
 enum StatusState {
@@ -94,10 +95,12 @@ pub struct OkGuiApp {
     lang: Lang,
     theme: ThemeMode,
     active_tab: RibbonTab,
-    tree_expanded: [bool; 6],
+    outline: OutlineTreeState,
+    show_welcome: bool,
+    has_ever_solved: bool,
+    console: ConsoleLog,
     advanced_open: bool,
 
-    font_source: String,
     adapter_label: String,
     logical_cpus: usize,
     exe_path: String,
@@ -121,7 +124,7 @@ pub struct OkGuiApp {
     last_gci_summary: Option<GuiGciSummary>,
 
     // Charts & transient wake
-    bottom_tab: BottomChartTab,
+    dock_tab: ConsoleDockTab,
     cached_xy_curves: Vec<XyCurve>,
     selected_xy_id: String,
     vortex_re: f64,
@@ -218,14 +221,21 @@ impl OkGuiApp {
             .unwrap_or_else(|_| "ok-cfd.exe".to_owned());
         let default_ws = default_workspace_root();
         let initial_preview = build_preset_preview_snapshot(CaseChoice::Poiseuille2D, 16);
+        let mut console = ConsoleLog::default();
+        console.push(
+            ConsoleLevel::Info,
+            format!("UI font: {font_source} | GPU: {adapter_label}"),
+        );
 
         Self {
             lang: Lang::En,
             theme,
             active_tab: RibbonTab::Geometry,
-            tree_expanded: [true, true, false, true, false, true],
+            outline: OutlineTreeState::default(),
+            show_welcome: true,
+            has_ever_solved: false,
+            console,
             advanced_open: false,
-            font_source,
             adapter_label,
             logical_cpus,
             exe_path,
@@ -245,7 +255,7 @@ impl OkGuiApp {
             last_fluid_summary: None,
             last_bc_lines: Vec::new(),
             last_gci_summary: None,
-            bottom_tab: BottomChartTab::Convergence,
+            dock_tab: ConsoleDockTab::Residuals,
             cached_xy_curves: Vec::new(),
             selected_xy_id: "u_y".to_owned(),
             vortex_re: 100.0,
@@ -504,13 +514,32 @@ impl OkGuiApp {
                             }
                         }
                         self.snapshot = Some(snap);
-                        self.outcome = Some(outcome);
+                        self.outcome = Some(outcome.clone());
+                        self.has_ever_solved = true;
+                        self.show_welcome = false;
                         self.viewport.is_preview_only = false;
                         self.viewport.invalidate_texture();
                         self.viewport.request_fit();
+                        self.console.push(
+                            if outcome.converged {
+                                ConsoleLevel::Success
+                            } else {
+                                ConsoleLevel::Warning
+                            },
+                            format!(
+                                "{} finished: {} ({} iters, mass={:.2e}, {:.0} ms)",
+                                outcome.case_name,
+                                outcome.termination,
+                                outcome.iterations,
+                                outcome.mass_imbalance,
+                                outcome.elapsed_ms
+                            ),
+                        );
                         finished = true;
                     }
                     WorkerMsg::Error(e) => {
+                        self.console
+                            .push(ConsoleLevel::Error, format!("Solve stopped: {e}"));
                         self.status_state = StatusState::Message(format!("ERROR: {e}"));
                         finished = true;
                     }
@@ -608,7 +637,20 @@ impl OkGuiApp {
                             y_plus_min: None,
                             y_plus_max: None,
                         });
-                        self.vortex_metrics = Some(metrics);
+                        self.vortex_metrics = Some(metrics.clone());
+                        self.console.push(
+                            ConsoleLevel::Success,
+                            format!(
+                                "Vortex done: Cd={:.4} Cl_amp={:.4} St={st_str} dr={}",
+                                metrics.cd_mean,
+                                metrics.cl_amp,
+                                metrics
+                                    .decay_ratio
+                                    .map_or_else(|| "N/A".to_owned(), |v| format!("{v:.3}"))
+                            ),
+                        );
+                        self.has_ever_solved = true;
+                        self.show_welcome = false;
                         self.snapshot = Some(*snap);
                         self.viewport.is_preview_only = false;
                         self.viewport.invalidate_texture();
@@ -655,7 +697,7 @@ impl OkGuiApp {
             if self.selected_xy_id != "cd_t" && self.selected_xy_id != "cl_t" {
                 self.selected_xy_id = "cl_t".to_owned();
             }
-            self.bottom_tab = BottomChartTab::XyPlots;
+            self.dock_tab = ConsoleDockTab::XyPolar;
             ctx.request_repaint();
         }
         if vortex_done {
@@ -746,11 +788,20 @@ impl OkGuiApp {
             "wall_bottom/top -> Symmetry".to_owned(),
         ];
         self.running = true;
+        self.show_welcome = false;
+        self.has_ever_solved = true;
         self.status_state = StatusState::Running;
         self.cancel_flag = Some(Arc::clone(&cancel));
         self.vortex_rx = Some(rx);
-        self.bottom_tab = BottomChartTab::XyPlots;
+        self.dock_tab = ConsoleDockTab::XyPolar;
         self.selected_xy_id = "cl_t".to_owned();
+        self.console.push(
+            ConsoleLevel::Solver,
+            format!(
+                "Started transient vortex run: Re={:.0}, dt={:.3} s, steps={}",
+                self.vortex_re, self.vortex_dt, self.vortex_steps
+            ),
+        );
         spawn_vortex_shedding_job(
             self.vortex_re,
             self.vortex_dt,
@@ -953,9 +1004,17 @@ impl OkGuiApp {
         self.outcome = None;
         self.latest_iter = Some(0);
         self.running = true;
+        self.show_welcome = false;
         self.status_state = StatusState::Running;
         self.cancel_flag = Some(Arc::clone(&cancel));
         self.rx = Some(rx);
+        self.console.push(
+            ConsoleLevel::Solver,
+            format!(
+                "Started {:?} (N={}, tol={tol:.1e}, max_iters={})",
+                self.case_choice, self.grid_n, self.max_iterations
+            ),
+        );
         let custom_opt = if custom_path_trim.is_empty() {
             None
         } else {
@@ -987,6 +1046,8 @@ impl OkGuiApp {
         if let Some(flag) = &self.cancel_flag {
             flag.store(true, Ordering::Relaxed);
             self.status_state = StatusState::Stopping;
+            self.console
+                .push(ConsoleLevel::Warning, "Stop requested by user.");
         }
     }
 
@@ -1125,160 +1186,33 @@ impl OkGuiApp {
             .add_filter("Offline HTML Report", &["html"])
             .save_file()
         {
-            let q = snap.mesh.inspect_quality();
-            let max_u = snap
-                .ux
-                .iter()
-                .zip(snap.uy.iter())
-                .map(|(&u, &v)| (u * u + v * v).sqrt())
-                .fold(0.0_f64, f64::max);
-            let hist: Vec<ResidualPoint> = self
-                .history
-                .iter()
-                .map(|p| ResidualPoint {
-                    iter: p.iter,
-                    res_u: p.res_u,
-                    res_v: p.res_v,
-                    res_p: p.res_p,
-                    res_t: p.res_t,
-                    mass_imbalance: p.mass_imbalance,
-                })
-                .collect();
-            let gci_info = self.last_gci_summary.as_ref().map(|g| ReportGciInfo {
-                case_name: g.case_name.clone(),
-                param_label: g.param_label.clone(),
-                grids: g.grids,
-                observed_order_p: g.observed_order_p,
-                gci_fine_percent: g.gci_fine_percent,
-                json_path: g.json_path.display().to_string(),
-            });
-            let (nu_val, xr_val) = if let Some(o) = &self.outcome {
-                let nu = o
-                    .qoi_summary
-                    .split_whitespace()
-                    .find_map(|tok| tok.strip_prefix("Nu_hot="))
-                    .and_then(|s| s.parse::<f64>().ok());
-                let xr = o
-                    .qoi_summary
-                    .split_whitespace()
-                    .find_map(|tok| tok.strip_prefix("xr/H="))
-                    .and_then(|s| s.parse::<f64>().ok());
-                (nu, xr)
-            } else {
-                (None, None)
-            };
-            let data = match &self.outcome {
-                Some(o) => HtmlReportData {
-                    lang: match self.lang {
-                        Lang::En => ReportLang::En,
-                        Lang::Fa => ReportLang::Fa,
-                    },
-                    release_label: RELEASE_LABEL.to_owned(),
-                    internal_version: ok_core::OK_VERSION.to_owned(),
-                    title: format!("OK (ok-cfd) — {}", o.case_name),
-                    case_name: o.case_name.clone(),
-                    case_source: self
-                        .last_case_source
-                        .clone()
-                        .unwrap_or_else(|| snap.case_label.clone()),
-                    case_sha256: self
-                        .last_case_sha256
-                        .clone()
-                        .unwrap_or_else(|| "N/A".to_owned()),
-                    backend_used: o.backend_used.clone(),
-                    fluid_summary: self
-                        .last_fluid_summary
-                        .clone()
-                        .unwrap_or_else(|| "See case configuration".to_owned()),
-                    bc_lines: self.last_bc_lines.clone(),
-                    mesh_n_cells: snap.mesh.n_cells,
-                    mesh_n_nodes: snap.mesh.n_nodes(),
-                    mesh_n_internal_faces: snap.mesh.n_internal_faces,
-                    mesh_n_boundary_faces: snap.mesh.n_boundary_faces,
-                    mesh_quality_status: q.status.as_str().to_owned(),
-                    mesh_max_non_orth_deg: q.max_non_orthogonality_deg,
-                    mesh_max_skewness: q.max_skewness,
-                    mesh_max_aspect_ratio: q.max_aspect_ratio,
-                    mesh_gauss_closure_err: q.max_gauss_closure_error,
-                    iterations: o.iterations,
-                    elapsed_ms: o.elapsed_ms,
-                    termination: o.termination.clone(),
-                    verification: o.verification.clone(),
-                    validation: o.validation.clone(),
-                    res_u: o.res_u,
-                    res_v: o.res_v,
-                    res_p: o.res_p,
-                    res_t: self.history.last().map(|p| p.res_t).filter(|&v| v > 0.0),
-                    tol_requested: o.tol_requested,
-                    tol_effective: o.tol_effective,
-                    mass_imbalance: o.mass_imbalance,
-                    max_u,
-                    qoi_summary: o.qoi_summary.clone(),
-                    y_plus_min: o.y_plus_min,
-                    y_plus_max: o.y_plus_max,
-                    nu_value: nu_val,
-                    xr_over_h: xr_val,
-                    history: hist,
-                    gci: gci_info,
-                },
-                None => HtmlReportData {
-                    lang: match self.lang {
-                        Lang::En => ReportLang::En,
-                        Lang::Fa => ReportLang::Fa,
-                    },
-                    release_label: RELEASE_LABEL.to_owned(),
-                    internal_version: ok_core::OK_VERSION.to_owned(),
-                    title: format!("OK (ok-cfd) — {} (Preview)", snap.case_label),
-                    case_name: snap.case_label.clone(),
-                    case_source: self
-                        .last_case_source
-                        .clone()
-                        .unwrap_or_else(|| snap.case_label.clone()),
-                    case_sha256: self
-                        .last_case_sha256
-                        .clone()
-                        .unwrap_or_else(|| "N/A".to_owned()),
-                    backend_used: "Mesh Inspector (Not Run)".to_owned(),
-                    fluid_summary: self
-                        .last_fluid_summary
-                        .clone()
-                        .unwrap_or_else(|| "Not solved yet".to_owned()),
-                    bc_lines: self.last_bc_lines.clone(),
-                    mesh_n_cells: snap.mesh.n_cells,
-                    mesh_n_nodes: snap.mesh.n_nodes(),
-                    mesh_n_internal_faces: snap.mesh.n_internal_faces,
-                    mesh_n_boundary_faces: snap.mesh.n_boundary_faces,
-                    mesh_quality_status: q.status.as_str().to_owned(),
-                    mesh_max_non_orth_deg: q.max_non_orthogonality_deg,
-                    mesh_max_skewness: q.max_skewness,
-                    mesh_max_aspect_ratio: q.max_aspect_ratio,
-                    mesh_gauss_closure_err: q.max_gauss_closure_error,
-                    iterations: 0,
-                    elapsed_ms: 0.0,
-                    termination: "NotRun".to_owned(),
-                    verification: "Unproven".to_owned(),
-                    validation: "Unproven".to_owned(),
-                    res_u: 0.0,
-                    res_v: 0.0,
-                    res_p: 0.0,
-                    res_t: None,
-                    tol_requested: 10.0_f64.powf(self.residual_tol_exp),
-                    tol_effective: 10.0_f64.powf(self.residual_tol_exp),
-                    mass_imbalance: 0.0,
-                    max_u,
-                    qoi_summary: format!("cells={}", snap.mesh.n_cells),
-                    y_plus_min: None,
-                    y_plus_max: None,
-                    nu_value: None,
-                    xr_over_h: None,
-                    history: hist,
-                    gci: gci_info,
-                },
-            };
+            let data = build_html_report_data(
+                self.lang,
+                RELEASE_LABEL,
+                &snap,
+                self.outcome.as_ref(),
+                self.last_case_source.as_deref(),
+                self.last_case_sha256.as_deref(),
+                self.last_fluid_summary.as_deref(),
+                &self.last_bc_lines,
+                &self.history,
+                self.last_gci_summary.as_ref(),
+                self.residual_tol_exp,
+            );
             let msg = match export_offline_html_report_with_xy(&data, &self.cached_xy_curves, &path)
             {
-                Ok(p) => format!("HTML report saved: {}", p.display()),
-                Err(e) => format!("HTML report failed: {e}"),
+                Ok(p) => {
+                    self.console.push(
+                        ConsoleLevel::Success,
+                        format!("Exported HTML report: {}", p.display()),
+                    );
+                    format!("HTML report saved: {}", p.display())
+                }
+                Err(e) => {
+                    self.console
+                        .push(ConsoleLevel::Error, format!("HTML report failed: {e}"));
+                    format!("HTML report failed: {e}")
+                }
             };
             self.status_state = StatusState::Message(msg);
         }
@@ -1598,6 +1532,9 @@ impl OkGuiApp {
         let Some(lab) = BUILTIN_LABS.get(idx).copied() else {
             return;
         };
+        self.show_welcome = false;
+        self.console
+            .push(ConsoleLevel::Info, format!("Loaded {}", lab.title_en));
         if let Some(p) = lab_okproj_path(&lab) {
             self.load_project_from_path(&p);
             self.labs_drawer_open = false;
@@ -1737,6 +1674,84 @@ impl OkGuiApp {
         );
     }
 
+    fn handle_welcome_preset(&mut self, preset: WelcomePreset) {
+        self.show_welcome = false;
+        match preset {
+            WelcomePreset::PipeChannel => {
+                self.case_choice = CaseChoice::Poiseuille2D;
+                self.coord_system = CoordinateSystem::Planar2D;
+                self.grid_n = 20;
+                self.transient_selected = false;
+                self.outline.select(OutlineNodeKind::General);
+                self.refresh_preset_preview();
+                self.console
+                    .push(ConsoleLevel::Param, "Quick Start: Pipe & Channel (N=20).");
+            }
+            WelcomePreset::HeatedCavity => {
+                self.case_choice = CaseChoice::DeVahlDavis;
+                self.coord_system = CoordinateSystem::Planar2D;
+                self.grid_n = 24;
+                self.param_val = 1e4;
+                self.transient_selected = false;
+                self.outline.select(OutlineNodeKind::Models);
+                self.refresh_preset_preview();
+                self.console
+                    .push(ConsoleLevel::Param, "Quick Start: Heated Cavity (Ra=1e4).");
+            }
+            WelcomePreset::BackwardStep => {
+                self.case_choice = CaseChoice::Bfs;
+                self.coord_system = CoordinateSystem::Planar2D;
+                self.grid_n = 18;
+                self.param_val = 36_000.0;
+                self.transient_selected = false;
+                self.outline.select(OutlineNodeKind::Models);
+                self.refresh_preset_preview();
+                self.console
+                    .push(ConsoleLevel::Param, "Quick Start: Backward Step (SST).");
+            }
+            WelcomePreset::NacaAirfoil => {
+                self.tools.airfoil.open = true;
+                self.outline.select(OutlineNodeKind::PlotsCutLine);
+                self.console
+                    .push(ConsoleLevel::Info, "Opened NACA Airfoil module.");
+            }
+            WelcomePreset::Cht => {
+                self.tools.mat_cht.open = true;
+                self.outline.select(OutlineNodeKind::Materials);
+                self.console
+                    .push(ConsoleLevel::Info, "Opened Materials & CHT.");
+            }
+            WelcomePreset::DeLavalNozzle => {
+                self.tools.compressible.open = true;
+                self.outline.select(OutlineNodeKind::Models);
+                self.console
+                    .push(ConsoleLevel::Info, "Opened Compressible Gas module.");
+            }
+        }
+    }
+
+    fn handle_task_action(&mut self, ctx: &egui::Context, act: TaskPageAction) {
+        if let Some(r) = act.to_ribbon_action() {
+            self.handle_ribbon_action(ctx, r);
+            return;
+        }
+        match act {
+            TaskPageAction::CoordChanged => {
+                self.project_dirty = true;
+                self.console.push(
+                    ConsoleLevel::Param,
+                    format!("Coord: {:?}", self.coord_system),
+                );
+            }
+            TaskPageAction::OpenWelcome => self.show_welcome = true,
+            TaskPageAction::ToggleCutLine => {
+                self.viewport.cut_line_open = !self.viewport.cut_line_open
+            }
+            TaskPageAction::SelectDockTab(t) => self.dock_tab = t,
+            _ => {}
+        }
+    }
+
     fn handle_ribbon_action(&mut self, ctx: &egui::Context, act: RibbonAction) {
         match act {
             RibbonAction::None => {}
@@ -1808,8 +1823,9 @@ impl OkGuiApp {
             RibbonAction::ExportHtml => self.trigger_export_html_report(),
             RibbonAction::ExportVtu => self.trigger_export_vtu(false),
             RibbonAction::ExportPvd => self.trigger_export_vtu(true),
-            RibbonAction::SelectConvergenceTab => self.bottom_tab = BottomChartTab::Convergence,
-            RibbonAction::SelectXyTab => self.bottom_tab = BottomChartTab::XyPlots,
+            RibbonAction::SelectConvergenceTab => self.dock_tab = ConsoleDockTab::Residuals,
+            RibbonAction::SelectXyTab => self.dock_tab = ConsoleDockTab::XyPolar,
+            RibbonAction::ToggleWelcome => self.show_welcome = !self.show_welcome,
             RibbonAction::CaseChanged => {
                 self.transient_selected = false;
                 self.loaded_mesh_info = None;
@@ -1915,7 +1931,7 @@ impl eframe::App for OkGuiApp {
                 show_vectors: &mut self.viewport.show_vectors,
                 show_wireframe: &mut self.viewport.show_wireframe,
                 smooth_contour: &mut self.viewport.smooth_contour,
-                convergence_tab_active: self.bottom_tab == BottomChartTab::Convergence,
+                convergence_tab_active: self.dock_tab == ConsoleDockTab::Residuals,
                 vv_open: self.vv_drawer_open,
                 labs_open: self.labs_drawer_open,
                 sweep_open: self.tools.sweep.open,
@@ -2020,6 +2036,7 @@ impl eframe::App for OkGuiApp {
             mesh_skew,
         );
 
+        let mesh_skew_str = mesh_skew.map(|v| format!("{v:.3}"));
         let side_frame = egui::Frame::new()
             .fill(pal.panel_bg)
             .stroke(Stroke::new(1.0_f32, pal.border))
@@ -2030,132 +2047,87 @@ impl eframe::App for OkGuiApp {
             .exact_width(304.0)
             .show(ctx, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| {
-                    let evt = draw_model_tree(
+                    match draw_outline_tree(
                         ui,
                         l,
                         &pal,
+                        &mut self.outline,
                         &tree_nodes,
-                        &mut self.tree_expanded,
                         &patch_names,
                         self.viewport.selected_patch.as_deref(),
-                    );
-                    match evt {
-                        ModelTreeEvent::None => {}
-                        ModelTreeEvent::SelectNode(kind) => {
-                            self.active_tab = kind.target_tab();
-                            if kind == ModelTreeNodeKind::Geometry
-                                && self.loaded_mesh_info.is_some()
-                            {
-                                self.geo_builder_open = true;
-                            }
+                    ) {
+                        OutlineTreeEvent::None => {}
+                        OutlineTreeEvent::SelectNode(node) => {
+                            self.active_tab = node.legacy_ribbon_tab();
                         }
-                        ModelTreeEvent::SelectPatch(pname) => {
+                        OutlineTreeEvent::SelectPatch(pname) => {
                             self.viewport.selected_patch = Some(pname);
                             self.active_tab = RibbonTab::PhysicsBcs;
+                            self.outline.select(OutlineNodeKind::BoundaryConditions);
                         }
-                    }
-
-                    if let Some(err) = &self.workbench_error {
-                        ui.add_space(4.0);
-                        ui.label(
-                            RichText::new(l.t_wrap(
-                                &format!("Workbench Error: {err}"),
-                                &format!("خطای فایل کیس/مش: {err}"),
-                                34,
-                            ))
-                            .small()
-                            .color(pal.danger),
-                        );
-                    }
-
-                    if self.geo_builder_open {
-                        ui.add_space(6.0);
-                        if draw_geometry_builder_card(ui, l, &pal, &mut self.geo_state) {
-                            self.build_and_load_parametric_mesh();
-                        }
-                    }
-
-                    if let Some(info) = &self.loaded_mesh_info {
-                        ui.add_space(6.0);
-                        draw_custom_bc_card(
-                            ui,
-                            l,
-                            &pal,
-                            info,
-                            &mut self.custom_fluid,
-                            &mut self.custom_patch_bcs,
-                            &mut self.viewport.selected_patch,
-                        );
-                    }
-
-                    // Compact Smart Advisor card
-                    ui.add_space(8.0);
-                    let force_gpu = matches!(self.precond_choice, PrecondChoice::GpuPcg)
-                        && !matches!(self.backend_choice, BackendChoice::Cpu);
-                    egui::Frame::new()
-                        .fill(pal.card_bg)
-                        .stroke(Stroke::new(1.0_f32, pal.border))
-                        .corner_radius(CornerRadius::same(4))
-                        .inner_margin(Margin::same(6))
-                        .show(ui, |ui| {
-                            ui.label(
-                                RichText::new(l.t("Smart Advisor", "مشاور هوشمند"))
-                                    .small()
-                                    .strong()
-                                    .color(pal.accent_text),
-                            );
-                            ui.label(
-                                RichText::new(backend_explanation(
-                                    l,
-                                    self.case_choice,
-                                    self.grid_n,
-                                    self.backend_choice,
-                                    force_gpu,
-                                ))
-                                .small()
-                                .color(pal.text_primary),
-                            );
-                            if let Some(o) = &self.outcome {
-                                for w in post_solve_warnings(l, o, tol_val) {
-                                    ui.label(RichText::new(w).small().color(pal.warning));
-                                }
-                            }
-                        });
-
-                    if let Some(m) = &self.vortex_metrics {
-                        ui.add_space(6.0);
-                        let st = m
-                            .strouhal
-                            .map_or_else(|| "N/A".to_owned(), |v| format!("{v:.4}"));
-                        let dr = m
-                            .decay_ratio
-                            .map_or_else(|| "N/A".to_owned(), |v| format!("{v:.3}"));
-                        ui.label(
-                            RichText::new(format!(
-                                "Cd={:.4} Cl_amp={:.4} St={st} dr={dr} (cycles={})",
-                                m.cd_mean, m.cl_amp, m.n_cycles
-                            ))
-                            .monospace()
-                            .small()
-                            .color(pal.success),
-                        );
                     }
 
                     ui.add_space(6.0);
-                    ui.label(
-                        RichText::new(format!("GPU: {}", self.adapter_label))
-                            .small()
-                            .color(pal.success),
+                    let tp_act = draw_task_page(
+                        ui,
+                        &mut TaskPageState {
+                            lang: l,
+                            pal: &pal,
+                            active_node: self.outline.selected,
+                            case_choice: &mut self.case_choice,
+                            coord_system: &mut self.coord_system,
+                            geo_builder_open: &mut self.geo_builder_open,
+                            geo_state: &mut self.geo_state,
+                            loaded_mesh_info: self.loaded_mesh_info.as_ref(),
+                            custom_fluid: &mut self.custom_fluid,
+                            custom_patch_bcs: &mut self.custom_patch_bcs,
+                            selected_patch: &mut self.viewport.selected_patch,
+                            grid_n: &mut self.grid_n,
+                            use_wall_stretch: &mut self.use_wall_stretch,
+                            mesh_stretch_beta: &mut self.mesh_stretch_beta,
+                            param_val: &mut self.param_val,
+                            backend_choice: &mut self.backend_choice,
+                            precond_choice: &mut self.precond_choice,
+                            max_threads: &mut self.max_threads,
+                            logical_cpus: self.logical_cpus,
+                            max_iterations: &mut self.max_iterations,
+                            residual_tol_exp: &mut self.residual_tol_exp,
+                            advanced_open: &mut self.advanced_open,
+                            running: self.running,
+                            gci_running: self.gci_running,
+                            transient_selected: self.transient_selected,
+                            has_snapshot: self.snapshot.is_some(),
+                            has_temperature: self
+                                .snapshot
+                                .as_ref()
+                                .and_then(|s| s.t.as_ref())
+                                .is_some(),
+                            field_kind: &mut self.viewport.field_kind,
+                            show_vectors: &mut self.viewport.show_vectors,
+                            show_streamlines: &mut self.viewport.show_streamlines,
+                            show_wireframe: &mut self.viewport.show_wireframe,
+                            smooth_contour: &mut self.viewport.smooth_contour,
+                            cut_line_open: self.viewport.cut_line_open,
+                            mesh_cells: self.snapshot.as_ref().map(|s| s.mesh.n_cells),
+                            mesh_quality: mesh_q_status,
+                            mesh_non_orth_deg: mesh_no_deg,
+                            mesh_skewness: mesh_skew_str.as_deref(),
+                            mesh_quality_summary: mesh_q_summary.as_deref(),
+                            vortex_re: &mut self.vortex_re,
+                            vortex_dt: &mut self.vortex_dt,
+                            vortex_steps: &mut self.vortex_steps,
+                            live_iter_label: &iter_lbl,
+                            outcome: self.outcome.as_ref(),
+                            workbench_error: self.workbench_error.as_deref(),
+                            advisor_expanded: true,
+                            gpu_label: &self.adapter_label,
+                        },
                     );
-                    ui.label(
-                        RichText::new(format!("Font: {}", self.font_source))
-                            .small()
-                            .color(pal.text_secondary),
-                    );
+                    self.handle_task_action(ctx, tp_act);
                 });
             });
 
-        // 4. Central Interactive CAD/CFD Viewport + Bottom Convergence/XY Plot Tabs
+        // 4. Central Interactive CAD/CFD Viewport + 3-Tab Console Dock
         let central_frame = egui::Frame::new()
             .fill(pal.canvas_bg)
             .inner_margin(Margin::symmetric(8, 6));
@@ -2177,7 +2149,11 @@ impl eframe::App for OkGuiApp {
                     ViewportAction::None => {}
                     ViewportAction::PickedPatch(pname) => {
                         self.active_tab = RibbonTab::PhysicsBcs;
-                        self.tree_expanded[3] = true;
+                        self.outline.select(OutlineNodeKind::BoundaryConditions);
+                        self.console.push(
+                            ConsoleLevel::Info,
+                            format!("Selected boundary patch: {pname}"),
+                        );
                         self.status_state = StatusState::Bilingual {
                             en: format!("Selected boundary: {pname}"),
                             fa: format!("مرز انتخاب شد: {pname}"),
@@ -2189,20 +2165,29 @@ impl eframe::App for OkGuiApp {
                         }
                         self.cached_xy_curves.retain(|c| !c.id.starts_with("rake_"));
                         self.cached_xy_curves.extend(curves);
-                        self.bottom_tab = BottomChartTab::XyPlots;
+                        self.dock_tab = ConsoleDockTab::XyPolar;
                     }
                 }
                 ui.add_space(6.0);
-                draw_charts_panel(
+                draw_console_dock(
+                    ctx,
                     ui,
                     l,
                     &pal,
-                    &mut self.bottom_tab,
+                    &mut self.dock_tab,
                     &self.history,
                     &self.cached_xy_curves,
                     &mut self.selected_xy_id,
+                    &mut self.console,
                 );
             });
+
+        // 4b. Dismissible Quick-Start Welcome overlay (before first solve)
+        if !self.has_ever_solved && !self.running {
+            if let Some(preset) = draw_welcome_overlay(ctx, l, &pal, &mut self.show_welcome) {
+                self.handle_welcome_preset(preset);
+            }
+        }
 
         // 5. Optional modal drawers
         if self.vv_drawer_open {

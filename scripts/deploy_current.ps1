@@ -63,7 +63,7 @@ function Sync-BundledAssets {
         [string]$DestRoot
     )
     $AssetGroups = @(
-        @{ Rel = "docs";                       Patterns = @("VV_PLAN.md") },
+        @{ Rel = "docs";                       Patterns = @("VV_PLAN.md", "VALIDATION.md", "ARCHITECTURE.md") },
         @{ Rel = "examples\airfoil";           Patterns = @("*.json", "README.md") },
         @{ Rel = "examples\cht";               Patterns = @("*.json", "README.md") },
         @{ Rel = "examples\compressible";      Patterns = @("*.json", "README.md") },

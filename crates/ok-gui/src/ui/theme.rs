@@ -1,9 +1,14 @@
 //! Dual engineering color themes (`CAD Dark` / `Engineering Light`), WCAG contrast utilities,
-//! and Clean-Room vector icons drawn strictly with `egui::Painter` (zero image deps / zero tofu).
+//! and button/status-glyph helpers. Vector icons live in [`crate::ui::icons`] and are re-exported
+//! here for 100% compatibility with existing callers.
 
 use egui::{Color32, CornerRadius, Margin, Painter, Pos2, Rect, Stroke, Vec2};
 
 use crate::i18n::Lang;
+
+pub use crate::ui::icons::{
+    paint_icon, paint_icon_mono, paint_icon_themed, paint_ok_brand_logo, IconFamily, IconKind,
+};
 
 /// Active UI theme inspired by AutoCAD (`CadDark`) and SolidWorks (`EngineeringLight`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -263,428 +268,13 @@ pub fn apply_theme(ctx: &egui::Context, mode: ThemeMode) {
     ctx.set_style(style);
 }
 
-/// Clean-Room vector icon identifiers drawn strictly via `egui::Painter`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum IconKind {
-    OkLogo,
-    Open,
-    Save,
-    FitView,
-    VvMatrix,
-    AiSpark,
-    Moon,
-    Sun,
-    Globe,
-    Geometry,
-    Mesh,
-    Physics,
-    Boundary,
-    Play,
-    Stop,
-    Results,
-    Vectors,
-    Export,
-    Report,
-    Settings,
-    Probe,
-    Vortex,
-    ChevronRight,
-    ChevronDown,
-    Book,
-}
-
-/// Visual status dot drawn in the FeatureManager-style model tree (no missing Unicode glyphs).
+/// Visual status dot drawn in the Outline / Model Tree (no missing Unicode glyphs).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StatusGlyph {
     Converged,
     Warning,
     NotRun,
     Active,
-}
-
-/// Draw one of the 24 crisp linear vector icons inside `rect`.
-pub fn paint_icon(painter: &Painter, rect: Rect, kind: IconKind, color: Color32) {
-    let c = rect.center();
-    let s = rect.width().min(rect.height()).max(8.0);
-    let r = s * 0.42;
-    let sw = (s * 0.095).clamp(1.1, 2.0);
-    let stroke = Stroke::new(sw, color);
-
-    match kind {
-        IconKind::OkLogo => {
-            let bg = Rect::from_center_size(c, Vec2::splat(s));
-            painter.rect_filled(bg, 4.0, Color32::from_rgb(0x0B, 0x63, 0xCE));
-            painter.circle_stroke(
-                Pos2::new(c.x - s * 0.16, c.y),
-                s * 0.18,
-                Stroke::new(sw * 1.15, Color32::WHITE),
-            );
-            let kx = c.x + s * 0.09;
-            painter.line_segment(
-                [Pos2::new(kx, c.y - s * 0.22), Pos2::new(kx, c.y + s * 0.22)],
-                Stroke::new(sw * 1.15, Color32::from_rgb(0x22, 0xD3, 0xEE)),
-            );
-            painter.line_segment(
-                [Pos2::new(kx, c.y), Pos2::new(kx + s * 0.18, c.y - s * 0.20)],
-                Stroke::new(sw * 1.1, Color32::from_rgb(0x22, 0xD3, 0xEE)),
-            );
-            painter.line_segment(
-                [Pos2::new(kx, c.y), Pos2::new(kx + s * 0.18, c.y + s * 0.20)],
-                Stroke::new(sw * 1.1, Color32::from_rgb(0x22, 0xD3, 0xEE)),
-            );
-        }
-        IconKind::Open => {
-            let pts = vec![
-                Pos2::new(c.x - r, c.y + r * 0.7),
-                Pos2::new(c.x - r, c.y - r * 0.55),
-                Pos2::new(c.x - r * 0.25, c.y - r * 0.55),
-                Pos2::new(c.x - r * 0.05, c.y - r * 0.25),
-                Pos2::new(c.x + r * 0.9, c.y - r * 0.25),
-                Pos2::new(c.x + r * 0.9, c.y + r * 0.7),
-            ];
-            painter.add(egui::Shape::closed_line(pts, stroke));
-            painter.line_segment(
-                [
-                    Pos2::new(c.x - r * 0.85, c.y + r * 0.15),
-                    Pos2::new(c.x + r * 0.9, c.y + r * 0.15),
-                ],
-                stroke,
-            );
-        }
-        IconKind::Save => {
-            let box_r = Rect::from_center_size(c, Vec2::splat(r * 1.75));
-            painter.rect_stroke(box_r, 1.5, stroke, egui::StrokeKind::Inside);
-            let slot = Rect::from_min_max(
-                Pos2::new(box_r.left() + r * 0.35, box_r.top()),
-                Pos2::new(box_r.right() - r * 0.35, box_r.top() + r * 0.65),
-            );
-            painter.rect_stroke(slot, 0.5, stroke, egui::StrokeKind::Inside);
-            let label_r = Rect::from_min_max(
-                Pos2::new(box_r.left() + r * 0.28, box_r.bottom() - r * 0.72),
-                Pos2::new(box_r.right() - r * 0.28, box_r.bottom()),
-            );
-            painter.rect_stroke(label_r, 0.5, stroke, egui::StrokeKind::Inside);
-        }
-        IconKind::FitView => {
-            let k = r * 0.45;
-            let corners = [
-                (Pos2::new(c.x - r, c.y - r), 1.0_f32, 1.0_f32),
-                (Pos2::new(c.x + r, c.y - r), -1.0, 1.0),
-                (Pos2::new(c.x - r, c.y + r), 1.0, -1.0),
-                (Pos2::new(c.x + r, c.y + r), -1.0, -1.0),
-            ];
-            for (pt, dx, dy) in corners {
-                painter.line_segment([pt, Pos2::new(pt.x + dx * k, pt.y)], stroke);
-                painter.line_segment([pt, Pos2::new(pt.x, pt.y + dy * k)], stroke);
-            }
-            painter.circle_filled(c, sw * 1.2, color);
-        }
-        IconKind::VvMatrix => {
-            let box_r = Rect::from_center_size(c, Vec2::splat(r * 1.8));
-            painter.rect_stroke(box_r, 1.5, stroke, egui::StrokeKind::Inside);
-            painter.line_segment(
-                [
-                    Pos2::new(box_r.left(), c.y - r * 0.25),
-                    Pos2::new(box_r.right(), c.y - r * 0.25),
-                ],
-                stroke,
-            );
-            painter.line_segment(
-                [
-                    Pos2::new(c.x - r * 0.1, box_r.top()),
-                    Pos2::new(c.x - r * 0.1, box_r.bottom()),
-                ],
-                stroke,
-            );
-            // Tiny check in bottom-right cell
-            painter.line_segment(
-                [
-                    Pos2::new(c.x + r * 0.15, c.y + r * 0.3),
-                    Pos2::new(c.x + r * 0.38, c.y + r * 0.55),
-                ],
-                stroke,
-            );
-            painter.line_segment(
-                [
-                    Pos2::new(c.x + r * 0.38, c.y + r * 0.55),
-                    Pos2::new(c.x + r * 0.72, c.y + r * 0.08),
-                ],
-                stroke,
-            );
-        }
-        IconKind::AiSpark => {
-            let star = vec![
-                Pos2::new(c.x, c.y - r),
-                Pos2::new(c.x + r * 0.26, c.y - r * 0.26),
-                Pos2::new(c.x + r, c.y),
-                Pos2::new(c.x + r * 0.26, c.y + r * 0.26),
-                Pos2::new(c.x, c.y + r),
-                Pos2::new(c.x - r * 0.26, c.y + r * 0.26),
-                Pos2::new(c.x - r, c.y),
-                Pos2::new(c.x - r * 0.26, c.y - r * 0.26),
-            ];
-            painter.add(egui::Shape::closed_line(star, stroke));
-            painter.circle_filled(c, sw * 0.9, color);
-        }
-        IconKind::Moon => {
-            let n = 12;
-            let mut arc = Vec::with_capacity(n + 1);
-            for i in 0..=n {
-                let a = std::f32::consts::FRAC_PI_2 * 0.8
-                    + (i as f32 / n as f32) * std::f32::consts::PI * 1.35;
-                arc.push(Pos2::new(
-                    c.x + r * 0.85 * a.cos(),
-                    c.y + r * 0.85 * a.sin(),
-                ));
-            }
-            painter.add(egui::Shape::line(arc.clone(), stroke));
-            if let (Some(&first), Some(&last)) = (arc.first(), arc.last()) {
-                let mid = Pos2::new(c.x + r * 0.15, c.y - r * 0.12);
-                painter.add(egui::Shape::line(vec![last, mid, first], stroke));
-            }
-        }
-        IconKind::Sun => {
-            painter.circle_stroke(c, r * 0.44, stroke);
-            for i in 0..8 {
-                let a = i as f32 * std::f32::consts::FRAC_PI_4;
-                let dir = Vec2::new(a.cos(), a.sin());
-                painter.line_segment([c + dir * (r * 0.66), c + dir * r], stroke);
-            }
-        }
-        IconKind::Globe => {
-            painter.circle_stroke(c, r * 0.9, stroke);
-            painter.line_segment(
-                [Pos2::new(c.x - r * 0.9, c.y), Pos2::new(c.x + r * 0.9, c.y)],
-                stroke,
-            );
-            painter.line_segment(
-                [Pos2::new(c.x, c.y - r * 0.9), Pos2::new(c.x, c.y + r * 0.9)],
-                stroke,
-            );
-        }
-        IconKind::Geometry => {
-            let top = Pos2::new(c.x, c.y - r * 0.9);
-            let tr = Pos2::new(c.x + r * 0.82, c.y - r * 0.42);
-            let br = Pos2::new(c.x + r * 0.82, c.y + r * 0.42);
-            let bot = Pos2::new(c.x, c.y + r * 0.9);
-            let bl = Pos2::new(c.x - r * 0.82, c.y + r * 0.42);
-            let tl = Pos2::new(c.x - r * 0.82, c.y - r * 0.42);
-            painter.add(egui::Shape::closed_line(
-                vec![top, tr, br, bot, bl, tl],
-                stroke,
-            ));
-            painter.line_segment([tl, c], stroke);
-            painter.line_segment([tr, c], stroke);
-            painter.line_segment([c, bot], stroke);
-        }
-        IconKind::Mesh => {
-            let b = Rect::from_center_size(c, Vec2::splat(r * 1.8));
-            painter.rect_stroke(b, 1.0, stroke, egui::StrokeKind::Inside);
-            for t in [1.0_f32 / 3.0, 2.0 / 3.0] {
-                let x = b.left() + b.width() * t;
-                let y = b.top() + b.height() * t;
-                painter.line_segment([Pos2::new(x, b.top()), Pos2::new(x, b.bottom())], stroke);
-                painter.line_segment([Pos2::new(b.left(), y), Pos2::new(b.right(), y)], stroke);
-            }
-        }
-        IconKind::Physics => {
-            for dy in [-r * 0.55, 0.0, r * 0.55] {
-                let pts: Vec<Pos2> = (0..=8)
-                    .map(|i| {
-                        let t = i as f32 / 8.0;
-                        let x = c.x - r + 2.0 * r * t;
-                        let y = c.y + dy + (t * std::f32::consts::TAU).sin() * r * 0.18;
-                        Pos2::new(x, y)
-                    })
-                    .collect();
-                painter.add(egui::Shape::line(pts, stroke));
-            }
-        }
-        IconKind::Boundary => {
-            painter.line_segment(
-                [
-                    Pos2::new(c.x - r * 0.75, c.y - r * 0.85),
-                    Pos2::new(c.x - r * 0.75, c.y + r * 0.85),
-                ],
-                Stroke::new(sw * 1.4, color),
-            );
-            for dy in [-r * 0.45, 0.0, r * 0.45] {
-                let p0 = Pos2::new(c.x - r * 0.75, c.y + dy);
-                let p1 = Pos2::new(c.x + r * 0.72, c.y + dy);
-                painter.line_segment([p0, p1], stroke);
-                painter.line_segment([p1, Pos2::new(p1.x - r * 0.28, p1.y - r * 0.2)], stroke);
-                painter.line_segment([p1, Pos2::new(p1.x - r * 0.28, p1.y + r * 0.2)], stroke);
-            }
-        }
-        IconKind::Play => {
-            let tri = vec![
-                Pos2::new(c.x - r * 0.55, c.y - r * 0.8),
-                Pos2::new(c.x + r * 0.85, c.y),
-                Pos2::new(c.x - r * 0.55, c.y + r * 0.8),
-            ];
-            painter.add(egui::Shape::convex_polygon(tri, color, Stroke::NONE));
-        }
-        IconKind::Stop => {
-            let sq = Rect::from_center_size(c, Vec2::splat(r * 1.35));
-            painter.rect_filled(sq, 2.0, color);
-        }
-        IconKind::Results => {
-            let b = Rect::from_center_size(c, Vec2::splat(r * 1.8));
-            painter.line_segment([b.left_top(), b.left_bottom()], stroke);
-            painter.line_segment([b.left_bottom(), b.right_bottom()], stroke);
-            let heights = [0.42_f32, 0.82, 0.62];
-            for (i, h) in heights.iter().enumerate() {
-                let x = b.left() + r * (0.38 + i as f32 * 0.52);
-                let bar = Rect::from_min_max(
-                    Pos2::new(x - r * 0.16, b.bottom() - b.height() * h),
-                    Pos2::new(x + r * 0.16, b.bottom() - sw),
-                );
-                painter.rect_filled(bar, 1.0, color);
-            }
-        }
-        IconKind::Vectors => {
-            let arrows = [
-                (
-                    Pos2::new(c.x - r * 0.85, c.y + r * 0.45),
-                    Pos2::new(c.x - r * 0.1, c.y - r * 0.1),
-                ),
-                (
-                    Pos2::new(c.x - r * 0.1, c.y + r * 0.5),
-                    Pos2::new(c.x + r * 0.85, c.y - r * 0.45),
-                ),
-            ];
-            for (p0, p1) in arrows {
-                painter.line_segment([p0, p1], stroke);
-                let d = (p1 - p0).normalized();
-                let perp = Vec2::new(-d.y, d.x);
-                painter.line_segment([p1, p1 - d * (r * 0.38) + perp * (r * 0.22)], stroke);
-                painter.line_segment([p1, p1 - d * (r * 0.38) - perp * (r * 0.22)], stroke);
-            }
-        }
-        IconKind::Export => {
-            let tray = vec![
-                Pos2::new(c.x - r * 0.85, c.y + r * 0.25),
-                Pos2::new(c.x - r * 0.85, c.y + r * 0.8),
-                Pos2::new(c.x + r * 0.85, c.y + r * 0.8),
-                Pos2::new(c.x + r * 0.85, c.y + r * 0.25),
-            ];
-            painter.add(egui::Shape::line(tray, stroke));
-            let p0 = Pos2::new(c.x, c.y + r * 0.35);
-            let p1 = Pos2::new(c.x, c.y - r * 0.85);
-            painter.line_segment([p0, p1], stroke);
-            painter.line_segment([p1, Pos2::new(c.x - r * 0.4, c.y - r * 0.42)], stroke);
-            painter.line_segment([p1, Pos2::new(c.x + r * 0.4, c.y - r * 0.42)], stroke);
-        }
-        IconKind::Report => {
-            let doc = Rect::from_center_size(c, Vec2::new(r * 1.45, r * 1.8));
-            painter.rect_stroke(doc, 1.5, stroke, egui::StrokeKind::Inside);
-            for fy in [0.28_f32, 0.52, 0.74] {
-                let y = doc.top() + doc.height() * fy;
-                painter.line_segment(
-                    [
-                        Pos2::new(doc.left() + r * 0.26, y),
-                        Pos2::new(doc.right() - r * 0.26, y),
-                    ],
-                    stroke,
-                );
-            }
-        }
-        IconKind::Settings => {
-            painter.circle_stroke(c, r * 0.4, stroke);
-            for i in 0..6 {
-                let a = i as f32 * std::f32::consts::TAU / 6.0;
-                let dir = Vec2::new(a.cos(), a.sin());
-                painter.line_segment([c + dir * (r * 0.5), c + dir * (r * 0.9)], stroke);
-            }
-        }
-        IconKind::Probe => {
-            painter.circle_stroke(c, r * 0.55, stroke);
-            painter.line_segment(
-                [
-                    Pos2::new(c.x - r * 0.95, c.y),
-                    Pos2::new(c.x - r * 0.25, c.y),
-                ],
-                stroke,
-            );
-            painter.line_segment(
-                [
-                    Pos2::new(c.x + r * 0.25, c.y),
-                    Pos2::new(c.x + r * 0.95, c.y),
-                ],
-                stroke,
-            );
-            painter.line_segment(
-                [
-                    Pos2::new(c.x, c.y - r * 0.95),
-                    Pos2::new(c.x, c.y - r * 0.25),
-                ],
-                stroke,
-            );
-            painter.line_segment(
-                [
-                    Pos2::new(c.x, c.y + r * 0.25),
-                    Pos2::new(c.x, c.y + r * 0.95),
-                ],
-                stroke,
-            );
-        }
-        IconKind::Vortex => {
-            let pts: Vec<Pos2> = (0..=18)
-                .map(|i| {
-                    let t = i as f32 / 18.0;
-                    let a = t * std::f32::consts::TAU * 1.45;
-                    let rad = r * (0.15 + 0.78 * t);
-                    Pos2::new(c.x + rad * a.cos(), c.y + rad * a.sin())
-                })
-                .collect();
-            painter.add(egui::Shape::line(pts, stroke));
-        }
-        IconKind::ChevronRight => {
-            painter.add(egui::Shape::line(
-                vec![
-                    Pos2::new(c.x - r * 0.3, c.y - r * 0.55),
-                    Pos2::new(c.x + r * 0.35, c.y),
-                    Pos2::new(c.x - r * 0.3, c.y + r * 0.55),
-                ],
-                stroke,
-            ));
-        }
-        IconKind::ChevronDown => {
-            painter.add(egui::Shape::line(
-                vec![
-                    Pos2::new(c.x - r * 0.55, c.y - r * 0.3),
-                    Pos2::new(c.x, c.y + r * 0.35),
-                    Pos2::new(c.x + r * 0.55, c.y - r * 0.3),
-                ],
-                stroke,
-            ));
-        }
-        IconKind::Book => {
-            let cover = Rect::from_center_size(c, Vec2::new(r * 1.6, r * 1.85));
-            painter.rect_stroke(cover, 1.5, stroke, egui::StrokeKind::Inside);
-            painter.line_segment(
-                [
-                    Pos2::new(c.x, cover.top() + 1.0),
-                    Pos2::new(c.x, cover.bottom() - 1.0),
-                ],
-                stroke,
-            );
-            painter.line_segment(
-                [
-                    Pos2::new(cover.left() + r * 0.28, c.y - r * 0.3),
-                    Pos2::new(c.x - r * 0.16, c.y - r * 0.3),
-                ],
-                stroke,
-            );
-            painter.line_segment(
-                [
-                    Pos2::new(c.x + r * 0.16, c.y - r * 0.3),
-                    Pos2::new(cover.right() - r * 0.28, c.y - r * 0.3),
-                ],
-                stroke,
-            );
-        }
-    }
 }
 
 /// Draw a vector status glyph (`✓`, `⚠`, `○`, `●`) without relying on OS Unicode emoji fonts.
@@ -743,7 +333,8 @@ pub fn paint_status_glyph(
     }
 }
 
-/// Draw a compact icon + label toolbar button (used in Quick Access Toolbar and Ribbon).
+/// Draw a compact icon + label toolbar button featuring layered semantic multi-color icons
+/// (or crisp monochrome white icons when rendered over solid colored Start/Stop pills).
 pub fn icon_label_button(
     ui: &mut egui::Ui,
     icon: IconKind,
@@ -762,16 +353,20 @@ pub fn icon_label_button(
     } else {
         pal.text_primary
     };
-    let font = egui::FontId::proportional(12.0);
+    let font = egui::FontId::proportional(11.8);
     let galley = ui
         .painter()
         .layout_no_wrap(label.to_owned(), font, text_col);
-    let icon_sz = 14.0_f32;
+    let icon_sz = if fill_override.is_some() {
+        14.0_f32
+    } else {
+        18.0_f32
+    };
     let gap = if label.is_empty() { 0.0 } else { 5.0 };
-    let pad = Vec2::new(8.0, 4.0);
+    let pad = Vec2::new(7.0, 4.0);
     let size = Vec2::new(
         pad.x * 2.0 + icon_sz + gap + galley.size().x,
-        (galley.size().y.max(icon_sz) + pad.y * 2.0).max(24.0),
+        (galley.size().y.max(icon_sz) + pad.y * 2.0).max(26.0),
     );
     let (rect, resp) = ui.allocate_exact_size(
         size,
@@ -812,11 +407,11 @@ pub fn icon_label_button(
         } else {
             Color32::TRANSPARENT
         };
-        ui.painter().rect_filled(rect, 3.0, fill);
+        ui.painter().rect_filled(rect, 4.0, fill);
         if border_col != Color32::TRANSPARENT {
             ui.painter().rect_stroke(
                 rect,
-                3.0,
+                4.0,
                 Stroke::new(1.0_f32, border_col),
                 egui::StrokeKind::Inside,
             );
@@ -825,7 +420,13 @@ pub fn icon_label_button(
             Pos2::new(rect.left() + pad.x + icon_sz * 0.5, rect.center().y),
             Vec2::splat(icon_sz),
         );
-        paint_icon(ui.painter(), icon_rect, icon, text_col);
+        if fill_override.is_some() {
+            paint_icon_mono(ui.painter(), icon_rect, icon, text_col);
+        } else if !enabled {
+            paint_icon_mono(ui.painter(), icon_rect, icon, pal.muted);
+        } else {
+            paint_icon_themed(ui.painter(), icon_rect, icon, pal, true);
+        }
         if !label.is_empty() {
             ui.painter().galley(
                 Pos2::new(

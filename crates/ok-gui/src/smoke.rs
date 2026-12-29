@@ -140,11 +140,16 @@ pub(crate) fn install_fonts(ctx: &egui::Context) -> Option<String> {
 }
 use crate::fa_bidi;
 use crate::i18n::{sidebar_is_left, Lang, FIXED_SIDEBAR_SIDE};
-use crate::ui::model_tree::{compute_model_tree_nodes, draw_model_tree, ModelTreeStatusInput};
+use crate::ui::console_dock::{draw_console_dock, ConsoleDockTab, ConsoleLog};
+use crate::ui::icons::{paint_icon_themed, IconFamily, IconKind};
+use crate::ui::model_tree::{compute_model_tree_nodes, ModelTreeStatusInput};
+use crate::ui::outline_tree::{draw_outline_tree, OutlineTreeState};
 use crate::ui::ribbon::{draw_ribbon, RibbonState, RibbonTab};
 use crate::ui::status_bar::{draw_status_bar, StatusBarInput};
+use crate::ui::task_page::{draw_task_page, TaskPageState};
 use crate::ui::theme::{apply_theme, contrast_ratio, Palette, ThemeMode};
 use crate::ui::viewport_panel::{draw_interactive_viewport, ViewportState};
+use crate::ui::welcome::{draw_welcome_overlay, WELCOME_CARDS};
 use crate::viewport::{build_contour_image, FieldKind, ViewTransform};
 use crate::worker::{
     export_offline_html_report_with_xy, export_snapshot_csv, export_snapshot_vtu_pvd,
@@ -207,7 +212,14 @@ pub fn run_smoke_test() -> Result<(), String> {
         let mut v_re = 100.0_f64;
         let mut v_dt = 0.15_f64;
         let mut v_steps = 100_usize;
-        let mut tree_exp = [true; 6];
+        let mut outline_state = OutlineTreeState::default();
+        let mut dock_tab = ConsoleDockTab::Residuals;
+        let mut console_log = ConsoleLog::default();
+        let mut welcome_open = true;
+        let mut geo_state = crate::worker::ParametricBuilderState::default();
+        let mut custom_fluid = crate::worker::CustomFluidConfig::default();
+        let mut custom_bcs: Vec<crate::worker::CustomPatchBc> = Vec::new();
+        let mut selected_xy = String::new();
         let mut raw_in = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
@@ -300,7 +312,66 @@ pub fn run_smoke_test() -> Result<(), String> {
             egui::SidePanel::left("smoke_tree")
                 .exact_width(304.0)
                 .show(ctx, |ui| {
-                    let _ = draw_model_tree(ui, Lang::En, &pal, &nodes, &mut tree_exp, &[], None);
+                    let _ = draw_outline_tree(
+                        ui,
+                        Lang::En,
+                        &pal,
+                        &mut outline_state,
+                        &nodes,
+                        &[],
+                        None,
+                    );
+                    let _ = draw_task_page(
+                        ui,
+                        &mut TaskPageState {
+                            lang: Lang::En,
+                            pal: &pal,
+                            active_node: outline_state.selected,
+                            case_choice: &mut case,
+                            coord_system: &mut coord_sys,
+                            geo_builder_open: &mut geo_open,
+                            geo_state: &mut geo_state,
+                            loaded_mesh_info: None,
+                            custom_fluid: &mut custom_fluid,
+                            custom_patch_bcs: &mut custom_bcs,
+                            selected_patch: &mut vp.selected_patch,
+                            grid_n: &mut grid_n,
+                            use_wall_stretch: &mut false,
+                            mesh_stretch_beta: &mut 1.0_f64,
+                            param_val: &mut param,
+                            backend_choice: &mut backend,
+                            precond_choice: &mut precond,
+                            max_threads: &mut max_thr,
+                            logical_cpus: 4,
+                            max_iterations: &mut max_it,
+                            residual_tol_exp: &mut tol_exp,
+                            advanced_open: &mut adv_open,
+                            running: false,
+                            gci_running: false,
+                            transient_selected: false,
+                            has_snapshot: preview.is_some(),
+                            has_temperature: false,
+                            field_kind: &mut vp.field_kind,
+                            show_vectors: &mut vp.show_vectors,
+                            show_streamlines: &mut vp.show_streamlines,
+                            show_wireframe: &mut vp.show_wireframe,
+                            smooth_contour: &mut vp.smooth_contour,
+                            cut_line_open: vp.cut_line_open,
+                            mesh_cells: preview.as_ref().map(|s| s.mesh.n_cells),
+                            mesh_quality: Some("PASS"),
+                            mesh_non_orth_deg: Some(0.0),
+                            mesh_skewness: Some("0.000"),
+                            mesh_quality_summary: Some("max_ar=1.0"),
+                            vortex_re: &mut v_re,
+                            vortex_dt: &mut v_dt,
+                            vortex_steps: &mut v_steps,
+                            live_iter_label: "iter 0 / 400",
+                            outcome: None,
+                            workbench_error: None,
+                            advisor_expanded: true,
+                            gpu_label: "Smoke GPU",
+                        },
+                    );
                 });
             egui::CentralPanel::default().show(ctx, |ui| {
                 let _ = draw_interactive_viewport(
@@ -314,7 +385,28 @@ pub fn run_smoke_test() -> Result<(), String> {
                     0,
                     400,
                 );
+                draw_console_dock(
+                    ctx,
+                    ui,
+                    Lang::En,
+                    &pal,
+                    &mut dock_tab,
+                    &[],
+                    &[],
+                    &mut selected_xy,
+                    &mut console_log,
+                );
+                // Render all 36 semantic color vector icons headlessly in this theme.
+                ui.horizontal_wrapped(|ui| {
+                    for kind in IconKind::ALL {
+                        let r = ui
+                            .allocate_exact_size(egui::Vec2::splat(20.0), egui::Sense::hover())
+                            .0;
+                        paint_icon_themed(ui.painter(), r, kind, &pal, true);
+                    }
+                });
             });
+            let _ = draw_welcome_overlay(ctx, Lang::En, &pal, &mut welcome_open);
         });
         if out.shapes.is_empty() {
             return Err(format!("Headless UI render for {mode:?} produced 0 shapes"));
@@ -353,7 +445,12 @@ pub fn run_smoke_test() -> Result<(), String> {
             tree_nodes.len()
         ));
     }
-    println!("GUI_SMOKE_CAD_UI=PASS (themes=2, view_transform=OK, model_tree=6)");
+    println!(
+        "GUI_SMOKE_CAD_UI=PASS (themes=2, view_transform=OK, model_tree=6, icons={}, families={}, welcome_cards={})",
+        IconKind::ALL.len(),
+        IconFamily::ALL.len(),
+        WELCOME_CARDS.len()
+    );
 
     // 1c. Embedded OK window icon check
     let icon = load_window_icon()?;

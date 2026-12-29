@@ -18,13 +18,19 @@
 - **SI Units Only:** Every physical parameter and boundary condition uses base/derived SI units.
 - **Explicit Status Vocabulary:** Report outcomes exclusively as `PASS`, `PARTIAL`, `BLOCKED`, `UNPROVEN`, or `FAILED`. Keep `verified` distinct from `validated`.
 
-## 4. Frozen Tests & Anti-Tampering Lock
+## 4. Frozen Tests, Two-Tier Test Policy & Anti-Tampering Lock
 - **`tests/frozen/` is immutable.** Never weaken, skip, comment out, or delete assertions in `tests/frozen/` to force a passing build.
-- Official verification commands (must pass cleanly with zero warnings):
-  - `cargo fmt --all -- --check`
-  - `cargo clippy --workspace --all-targets -- -D warnings`
-  - `cargo test --workspace`
-  - `cargo tree --format "{p} ({l})"`
+- **Two-Tier Test Policy (laptop CPU/GPU protection):**
+  - **Intermediate phases (`23`, `24`, `25`) — Fast Affected Gate ONLY (do NOT run full `cargo test --workspace`):**
+    1. `cargo fmt --all -- --check`
+    2. `cargo clippy --workspace --all-targets -- -D warnings`
+    3. `cargo test --release -p ok-solver --test zero_alloc -- --nocapture`
+    4. `cargo test --release -p ok-linalg --test zero_alloc_amg -- --nocapture`
+    5. `cargo test -p ok-gui --lib`
+    6. Contract tests affected by modified crates/files (e.g., Phase 23 UI/docs: `phase7_unified_ai_contract`, `phase11_v1_readiness`, `phase15_cad_ui_ux`, `phase17_project_labs_polish`, `phase18_release_gate`, `phase19_postproc_sweep_fix`, and `phase23_fluent_ui_icons_readme`).
+    7. Untouched heavy solver tests (`phase2`, `phase3`, `phase4`, `phase5`, `phase6a`, `phase6b`, `phase20`, `phase21`, `phase22`, etc.) must be logged transparently in the QA report as **`SKIPPED_UNCHANGED (deferred to Phase 26 full release gate)`**.
+  - **Release gate (`Phase 26`) — Full Workspace Run:**
+    - Run `cargo test --workspace` once in full alongside `cargo tree --format "{p} ({l})"` before closing Phase 26.
 - Run Python scripts (such as hooks) via the verified `uv` Python binary: `C:/Users/winte/AppData/Roaming/uv/python/cpython-3.14-windows-x86_64-none/python.exe`.
 
 ## 5. End-of-Phase QA Bundle, Auto Shortcut Sync & Permanent Cleanup Policy

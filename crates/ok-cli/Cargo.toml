@@ -101,6 +101,10 @@ path = "../../tests/frozen/phase21_materials_cht_airfoil_audit.rs"
 name = "phase22_compressible_gas_dynamics"
 path = "../../tests/frozen/phase22_compressible_gas_dynamics.rs"
 
+[[test]]
+name = "phase23_fluent_ui_icons_readme"
+path = "../../tests/frozen/phase23_fluent_ui_icons_readme.rs"
+
 [features]
 default = ["gpu", "gui"]
 gpu = ["ok-linalg/gpu", "ok-solver/gpu", "ok-mcp/gpu"]
