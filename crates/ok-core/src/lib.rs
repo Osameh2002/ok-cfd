@@ -45,3 +45,14 @@ pub const OK_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// SPDX license expression for OK (`ok-cfd`).
 pub const OK_LICENSE: &str = "MIT OR Apache-2.0";
+
+/// Single-source-of-truth project URLs and academic branding metadata.
+/// Note: External URLs appear ONLY in docs, CLI metadata, and interactive desktop modals —
+/// NEVER inside offline exported HTML reports.
+pub const REPO_URL: &str = "https://github.com/Osameh2002/ok-cfd";
+pub const RELEASES_URL: &str = "https://github.com/Osameh2002/ok-cfd/releases";
+pub const LATEST_RELEASE_TAG: &str = "v1.1.0";
+pub const LATEST_RELEASE_URL: &str = "https://github.com/Osameh2002/ok-cfd/releases/tag/v1.1.0";
+pub const DOCS_URL: &str = "https://github.com/Osameh2002/ok-cfd/tree/master/docs";
+pub const ISSUES_URL: &str = "https://github.com/Osameh2002/ok-cfd/issues";
+pub const AUTHOR_CREDIT: &str = "Design by Osameh Karimi";

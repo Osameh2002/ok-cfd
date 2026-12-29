@@ -2,6 +2,7 @@
 //! printable HTML report writers.
 
 pub mod compare;
+pub mod compression;
 pub mod export;
 pub mod gci_report;
 pub mod okscript;
@@ -13,6 +14,10 @@ pub mod sweep;
 pub use compare::{
     compare_case_files, render_compare_html, write_compare_outputs, CompareReport, CompareRow,
     CompareSide,
+};
+pub use compression::{
+    base64_encode, load_compressed_snapshot, save_compressed_snapshot, write_vtu_binary_compressed,
+    zlib_compress_fast, zlib_decompress, CompressionCodec,
 };
 pub use export::{
     forces_csv_path, profile_csv_path, render_offline_html_report,

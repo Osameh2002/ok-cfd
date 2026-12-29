@@ -122,6 +122,10 @@ path = "../../tests/frozen/phase26_competitive_domains.rs"
 name = "phase27_v1_flagship_gate"
 path = "../../tests/frozen/phase27_v1_flagship_gate.rs"
 
+[[test]]
+name = "phase28_visual_identity_and_perf"
+path = "../../tests/frozen/phase28_visual_identity_and_perf.rs"
+
 [features]
 default = ["gpu", "gui"]
 gpu = ["ok-linalg/gpu", "ok-solver/gpu", "ok-mcp/gpu"]

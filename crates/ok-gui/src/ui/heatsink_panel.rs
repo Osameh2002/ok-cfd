@@ -11,13 +11,14 @@ use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
 
-use egui::{Color32, CornerRadius, Margin, Pos2, RichText, Stroke, Vec2};
+use egui::{Color32, RichText, Vec2};
 use ok_solver::{
     run_heatsink_pareto_sweep, solve_finned_heatsink_cht, BaseThermalBc, HeatSinkParams,
     HeatSinkParetoReport, HeatSinkResult, ParetoDesignPoint,
 };
 
 use crate::i18n::Lang;
+use crate::ui::charts::{draw_multi_xy_canvas, MultiChartSeries};
 use crate::ui::icons::{paint_icon_themed, IconKind};
 use crate::ui::theme::Palette;
 
@@ -368,57 +369,65 @@ pub fn draw_heatsink_drawer(
                 );
             }
             if let Some(pr) = &st.pareto {
-                let (rect, _) =
-                    ui.allocate_exact_size(Vec2::new(560.0, 195.0), egui::Sense::hover());
-                let painter = ui.painter();
-                painter.rect_filled(rect, CornerRadius::same(4), pal.canvas_bg);
-                painter.rect_stroke(
-                    rect,
-                    CornerRadius::same(4),
-                    Stroke::new(1.0_f32, pal.border),
-                    egui::StrokeKind::Inside,
-                );
-                let (mut xmin, mut xmax, mut ymin, mut ymax) = (
-                    f64::INFINITY,
-                    f64::NEG_INFINITY,
-                    f64::INFINITY,
-                    f64::NEG_INFINITY,
-                );
-                for p in &pr.points {
-                    xmin = xmin.min(p.w_pump_w);
-                    xmax = xmax.max(p.w_pump_w);
-                    ymin = ymin.min(p.r_th_k_per_w);
-                    ymax = ymax.max(p.r_th_k_per_w);
-                }
-                let dx = (xmax - xmin).max(1e-9);
-                let dy = (ymax - ymin).max(1e-9);
-                let inner = rect.shrink2(Vec2::new(Margin::same(18).left as f32 + 12.0, 18.0));
-                let to_pos = |wp: f64, rth: f64| {
-                    Pos2::new(
-                        inner.left() + ((wp - xmin) / dx) as f32 * inner.width(),
-                        inner.top() + (1.0 - ((rth - ymin) / dy) as f32) * inner.height(),
-                    )
-                };
-                let front: Vec<Pos2> = pr
+                let front_pts: Vec<[f64; 2]> = pr
                     .pareto_indices
                     .iter()
-                    .map(|&i| to_pos(pr.points[i].w_pump_w, pr.points[i].r_th_k_per_w))
+                    .map(|&i| [pr.points[i].w_pump_w * 1000.0, pr.points[i].r_th_k_per_w])
                     .collect();
-                if front.len() >= 2 {
-                    painter.add(egui::Shape::line(
-                        front,
-                        Stroke::new(2.0_f32, Color32::from_rgb(22, 163, 74)),
-                    ));
+                let al_pts: Vec<[f64; 2]> = pr
+                    .points
+                    .iter()
+                    .filter(|p| !p.solid_id.contains("copper"))
+                    .map(|p| [p.w_pump_w * 1000.0, p.r_th_k_per_w])
+                    .collect();
+                let cu_pts: Vec<[f64; 2]> = pr
+                    .points
+                    .iter()
+                    .filter(|p| p.solid_id.contains("copper"))
+                    .map(|p| [p.w_pump_w * 1000.0, p.r_th_k_per_w])
+                    .collect();
+                let mut series = Vec::new();
+                if front_pts.len() >= 2 {
+                    series.push(MultiChartSeries {
+                        id: "hs_pareto_front",
+                        label: "Pareto Front",
+                        color: Color32::from_rgb(34, 197, 94),
+                        points: &front_pts,
+                        scatter_only: false,
+                    });
                 }
-                for p in &pr.points {
-                    let c = if p.solid_id.contains("copper") {
-                        Color32::from_rgb(217, 119, 6)
-                    } else {
-                        pal.accent
-                    };
-                    let r = if p.is_pareto { 5.0 } else { 3.2 };
-                    painter.circle_filled(to_pos(p.w_pump_w, p.r_th_k_per_w), r, c);
+                if !al_pts.is_empty() {
+                    series.push(MultiChartSeries {
+                        id: "hs_al_pts",
+                        label: "Al 6061",
+                        color: pal.accent,
+                        points: &al_pts,
+                        scatter_only: true,
+                    });
                 }
+                if !cu_pts.is_empty() {
+                    series.push(MultiChartSeries {
+                        id: "hs_cu_pts",
+                        label: "Copper",
+                        color: Color32::from_rgb(245, 158, 11),
+                        points: &cu_pts,
+                        scatter_only: true,
+                    });
+                }
+                let title = lang.t(
+                    "Pareto Front: Thermal Resistance vs Pumping Power",
+                    "جبهه پارتو: مقاومت حرارتی در برابر توان پمپاژ",
+                );
+                ui.allocate_ui(Vec2::new(560.0, 210.0), |ui| {
+                    draw_multi_xy_canvas(
+                        ui,
+                        pal,
+                        &title,
+                        "W_pump [mW/m]",
+                        "R_th [K/W]",
+                        &series,
+                    );
+                });
             }
         });
     st.open = open;

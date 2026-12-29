@@ -23,8 +23,9 @@ use crate::CsrMatrix;
 
 const WORKGROUP_SIZE: u32 = 256;
 
-/// Safe per-solve VRAM cap (`1 GiB`) to avoid trusting unbounded driver reports (`u64::MAX`).
-pub const SAFE_VRAM_BUDGET_BYTES: u64 = 1024 * 1024 * 1024;
+/// Safe per-solve VRAM ceiling (`3 GiB`, leaving `>= 1 GiB` OS margin on 4 GB GPUs such as
+/// `Quadro P600`) to avoid trusting unbounded driver reports (`u64::MAX`).
+pub const SAFE_VRAM_BUDGET_BYTES: u64 = 3 * 1024 * 1024 * 1024;
 
 /// Default chunk size (iterations per `queue.submit`) keeping submits short under Windows TDR.
 pub const DEFAULT_CHUNK_SIZE: usize = 24;
@@ -719,7 +720,9 @@ pub struct GpuAdapterInfo {
     pub max_buffer_size: u64,
     /// Maximum single storage buffer binding size in bytes.
     pub max_storage_buffer_binding_size: u64,
-    /// Safe VRAM cap enforced by `ok-cfd` (`<= SAFE_VRAM_BUDGET_BYTES`).
+    /// Detected physical dedicated GPU VRAM in bytes (`0` if unavailable on host OS).
+    pub total_vram_bytes: u64,
+    /// Safe usable VRAM cap enforced by `ok-cfd` (`<= SAFE_VRAM_BUDGET_BYTES`, preserving `~1 GiB` OS margin).
     pub safe_vram_budget_bytes: u64,
 }
 
@@ -906,7 +909,21 @@ impl GpuContext {
         let raw_info = adapter.get_info();
         let limits = adapter.limits();
         let supports_shader_f64 = adapter.features().contains(wgpu::Features::SHADER_F64);
-        let safe_vram_budget_bytes = limits.max_buffer_size.min(SAFE_VRAM_BUDGET_BYTES);
+        let total_vram_bytes =
+            crate::reorder::detect_host_dedicated_vram_bytes(raw_info.vendor, raw_info.device)
+                .unwrap_or(0);
+        let os_reserve_bytes: u64 = 1024 * 1024 * 1024; // Reserve ~1 GiB for OS / compositor
+        let host_usable = if total_vram_bytes > os_reserve_bytes {
+            total_vram_bytes
+                .saturating_sub(os_reserve_bytes)
+                .clamp(512 * 1024 * 1024, SAFE_VRAM_BUDGET_BYTES)
+        } else {
+            1024 * 1024 * 1024
+        };
+        let safe_vram_budget_bytes = limits
+            .max_buffer_size
+            .min(host_usable)
+            .min(SAFE_VRAM_BUDGET_BYTES);
         let info = GpuAdapterInfo {
             name: raw_info.name,
             vendor: raw_info.vendor,
@@ -915,6 +932,7 @@ impl GpuContext {
             supports_shader_f64,
             max_buffer_size: limits.max_buffer_size,
             max_storage_buffer_binding_size: u64::from(limits.max_storage_buffer_binding_size),
+            total_vram_bytes,
             safe_vram_budget_bytes,
         };
 

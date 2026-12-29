@@ -417,6 +417,27 @@ impl AmgWorkspace {
         self.levels.last().map_or(0, |l| l.mat.n)
     }
 
+    /// Approximate heap memory occupied by all `f64` AMG levels, operators, and scratch vectors.
+    #[must_use]
+    pub fn memory_bytes(&self) -> usize {
+        let mut bytes = self.coarse_chol_tmp.len() * core::mem::size_of::<f64>();
+        if let Some(c) = &self.coarse_chol_l {
+            bytes += c.len() * core::mem::size_of::<f64>();
+        }
+        for lvl in &self.levels {
+            let m = &lvl.mat;
+            bytes += (m.row_ptr.len() + m.col_idx.len() + m.diag_pos.len())
+                * core::mem::size_of::<usize>();
+            bytes += (m.val.len() + m.diag.len() + m.inv_diag.len()) * core::mem::size_of::<f64>();
+            bytes += (lvl.rhs.len() + lvl.x.len() + lvl.res.len()) * core::mem::size_of::<f64>();
+            for op in [&lvl.prolong, &lvl.restrict].into_iter().flatten() {
+                bytes += (op.row_ptr.len() + op.col_idx.len()) * core::mem::size_of::<usize>()
+                    + op.val.len() * core::mem::size_of::<f64>();
+            }
+        }
+        bytes
+    }
+
     /// Apply one strictly symmetric AMG V-cycle `dst = M^{-1} * src` with **zero heap allocations**.
     pub fn apply(&mut self, src: &[f64], dst: &mut [f64]) {
         let num_levels = self.levels.len();
@@ -977,5 +998,301 @@ fn solve_dense_cholesky(n: usize, l: &[f64], b: &[f64], y: &mut [f64], x: &mut [
             sum -= l[k * n + i] * x[k];
         }
         x[i] = sum / l[i * n + i];
+    }
+}
+
+// ============================================================================
+// Mixed-Precision FP32 Inner AMG (u32 indices + f32 values) for Single-Channel
+// DDR4 Bandwidth Relief — Outer PCG Residuals, Dot Products & Updates Stay f64!
+// ============================================================================
+
+#[derive(Debug, Clone)]
+struct CsrMatrixF32 {
+    n: usize,
+    row_ptr: Vec<u32>,
+    col_idx: Vec<u32>,
+    val: Vec<f32>,
+    diag_pos: Vec<u32>,
+    inv_diag: Vec<f32>,
+}
+
+impl CsrMatrixF32 {
+    fn from_f64(src: &CsrMatrix) -> Self {
+        Self {
+            n: src.n,
+            row_ptr: src.row_ptr.iter().map(|&v| v as u32).collect(),
+            col_idx: src.col_idx.iter().map(|&v| v as u32).collect(),
+            val: src.val.iter().map(|&v| v as f32).collect(),
+            diag_pos: src.diag_pos.iter().map(|&v| v as u32).collect(),
+            inv_diag: src.inv_diag.iter().map(|&v| v as f32).collect(),
+        }
+    }
+
+    fn residual_serial(&self, x: &[f32], b: &[f32], r: &mut [f32]) {
+        for i in 0..self.n {
+            let s = self.row_ptr[i] as usize;
+            let e = self.row_ptr[i + 1] as usize;
+            let mut ax = 0.0_f32;
+            for k in s..e {
+                ax += self.val[k] * x[self.col_idx[k] as usize];
+            }
+            r[i] = b[i] - ax;
+        }
+    }
+
+    fn gs_forward(&self, b: &[f32], x: &mut [f32], zero_initial: bool) {
+        for i in 0..self.n {
+            let s = self.row_ptr[i] as usize;
+            let e = self.row_ptr[i + 1] as usize;
+            let dp = self.diag_pos[i] as usize;
+            let mut sum = b[i];
+            for k in s..dp {
+                sum -= self.val[k] * x[self.col_idx[k] as usize];
+            }
+            if !zero_initial {
+                for k in (dp + 1)..e {
+                    sum -= self.val[k] * x[self.col_idx[k] as usize];
+                }
+            }
+            x[i] = sum * self.inv_diag[i];
+        }
+    }
+
+    fn gs_backward(&self, b: &[f32], x: &mut [f32]) {
+        for i in (0..self.n).rev() {
+            let s = self.row_ptr[i] as usize;
+            let e = self.row_ptr[i + 1] as usize;
+            let dp = self.diag_pos[i] as usize;
+            let mut sum = b[i];
+            for k in s..dp {
+                sum -= self.val[k] * x[self.col_idx[k] as usize];
+            }
+            for k in (dp + 1)..e {
+                sum -= self.val[k] * x[self.col_idx[k] as usize];
+            }
+            x[i] = sum * self.inv_diag[i];
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+struct CsrTransferF32 {
+    n_rows: usize,
+    row_ptr: Vec<u32>,
+    col_idx: Vec<u32>,
+    val: Vec<f32>,
+}
+
+impl CsrTransferF32 {
+    fn from_f64(src: &CsrTransfer) -> Self {
+        Self {
+            n_rows: src.n_rows,
+            row_ptr: src.row_ptr.iter().map(|&v| v as u32).collect(),
+            col_idx: src.col_idx.iter().map(|&v| v as u32).collect(),
+            val: src.val.iter().map(|&v| v as f32).collect(),
+        }
+    }
+
+    fn matvec(&self, x: &[f32], y: &mut [f32]) {
+        for (i, yi) in y.iter_mut().enumerate().take(self.n_rows) {
+            let s = self.row_ptr[i] as usize;
+            let e = self.row_ptr[i + 1] as usize;
+            let mut sum = 0.0_f32;
+            for k in s..e {
+                sum += self.val[k] * x[self.col_idx[k] as usize];
+            }
+            *yi = sum;
+        }
+    }
+
+    fn matvec_add(&self, x: &[f32], y: &mut [f32]) {
+        for (i, yi) in y.iter_mut().enumerate().take(self.n_rows) {
+            let s = self.row_ptr[i] as usize;
+            let e = self.row_ptr[i + 1] as usize;
+            let mut sum = 0.0_f32;
+            for k in s..e {
+                sum += self.val[k] * x[self.col_idx[k] as usize];
+            }
+            *yi += sum;
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+struct AmgLevelF32 {
+    mat: CsrMatrixF32,
+    prolong: Option<CsrTransferF32>,
+    restrict: Option<CsrTransferF32>,
+    rhs: Vec<f32>,
+    x: Vec<f32>,
+    res: Vec<f32>,
+}
+
+/// Bandwidth-optimized **Mixed-Precision `FP32` Inner AMG V-cycle** (`u32` column indices +
+/// `f32` matrix/scratch entries -> ~50% lower RAM & DRAM traffic on single-channel DDR4),
+/// retaining exact `f64` coarsest Cholesky and **zero heap allocations** inside PCG loops.
+/// Outer PCG residuals, dot products, norms, and solution updates remain strictly `f64`.
+#[derive(Debug, Clone)]
+pub struct AmgMixedWorkspace {
+    levels: Vec<AmgLevelF32>,
+    smooth_sweeps: usize,
+    coarse_chol_l: Option<Vec<f64>>,
+    coarse_rhs_f64: Vec<f64>,
+    coarse_tmp_f64: Vec<f64>,
+    coarse_x_f64: Vec<f64>,
+}
+
+impl AmgMixedWorkspace {
+    /// Build a compact mixed-precision `FP32+u32` AMG hierarchy from an SPD [`LduMatrix`].
+    #[must_use]
+    pub fn build(mat: &LduMatrix, owners: &[usize], neighbors: &[usize], cfg: AmgConfig) -> Self {
+        let f64_amg = AmgWorkspace::build(mat, owners, neighbors, cfg);
+        Self::from_f64_amg(&f64_amg)
+    }
+
+    /// Downcast a prebuilt [`AmgWorkspace`] into compact `FP32+u32` storage (coarsest Cholesky stays `f64`).
+    #[must_use]
+    pub fn from_f64_amg(src: &AmgWorkspace) -> Self {
+        let levels: Vec<AmgLevelF32> = src
+            .levels
+            .iter()
+            .map(|lvl| {
+                let n = lvl.mat.n;
+                AmgLevelF32 {
+                    mat: CsrMatrixF32::from_f64(&lvl.mat),
+                    prolong: lvl.prolong.as_ref().map(CsrTransferF32::from_f64),
+                    restrict: lvl.restrict.as_ref().map(CsrTransferF32::from_f64),
+                    rhs: vec![0.0_f32; n],
+                    x: vec![0.0_f32; n],
+                    res: vec![0.0_f32; n],
+                }
+            })
+            .collect();
+        let coarse_n = levels.last().map_or(0, |l| l.mat.n);
+        Self {
+            levels,
+            smooth_sweeps: src.smooth_sweeps,
+            coarse_chol_l: src.coarse_chol_l.clone(),
+            coarse_rhs_f64: vec![0.0_f64; coarse_n],
+            coarse_tmp_f64: vec![0.0_f64; coarse_n],
+            coarse_x_f64: vec![0.0_f64; coarse_n],
+        }
+    }
+
+    #[must_use]
+    pub fn n_levels(&self) -> usize {
+        self.levels.len()
+    }
+
+    #[must_use]
+    pub fn coarse_size(&self) -> usize {
+        self.levels.last().map_or(0, |l| l.mat.n)
+    }
+
+    /// Approximate heap memory occupied by all `FP32+u32` AMG levels and scratch vectors.
+    #[must_use]
+    pub fn memory_bytes(&self) -> usize {
+        let mut bytes =
+            (self.coarse_rhs_f64.len() + self.coarse_tmp_f64.len() + self.coarse_x_f64.len())
+                * core::mem::size_of::<f64>();
+        if let Some(c) = &self.coarse_chol_l {
+            bytes += c.len() * core::mem::size_of::<f64>();
+        }
+        for lvl in &self.levels {
+            let m = &lvl.mat;
+            bytes += (m.row_ptr.len() + m.col_idx.len() + m.diag_pos.len())
+                * core::mem::size_of::<u32>();
+            bytes += (m.val.len() + m.inv_diag.len()) * core::mem::size_of::<f32>();
+            bytes += (lvl.rhs.len() + lvl.x.len() + lvl.res.len()) * core::mem::size_of::<f32>();
+            for op in [&lvl.prolong, &lvl.restrict].into_iter().flatten() {
+                bytes += (op.row_ptr.len() + op.col_idx.len()) * core::mem::size_of::<u32>()
+                    + op.val.len() * core::mem::size_of::<f32>();
+            }
+        }
+        bytes
+    }
+
+    /// Apply one strictly symmetric `FP32` inner AMG V-cycle `dst_f64 = M_f32^{-1} * src_f64`
+    /// with **zero heap allocations** (scales `src` to unit peak norm before `f32` cast so
+    /// tiny residuals like `1e-12` never suffer `f32` underflow!).
+    pub fn apply(&mut self, src_f64: &[f64], dst_f64: &mut [f64]) {
+        let mut max_abs = 0.0_f64;
+        for &v in src_f64 {
+            let a = v.abs();
+            if a > max_abs {
+                max_abs = a;
+            }
+        }
+        if !max_abs.is_finite() || max_abs < 1e-300 {
+            dst_f64.fill(0.0);
+            return;
+        }
+        let inv_scale = 1.0 / max_abs;
+        let num_levels = self.levels.len();
+        for (dst_r, &s) in self.levels[0].rhs.iter_mut().zip(src_f64.iter()) {
+            *dst_r = (s * inv_scale) as f32;
+        }
+        self.levels[0].x.fill(0.0);
+
+        for l in 0..(num_levels - 1) {
+            let sweeps = self.smooth_sweeps;
+            {
+                let lvl = &mut self.levels[l];
+                for s in 0..sweeps {
+                    lvl.mat.gs_forward(&lvl.rhs, &mut lvl.x, s == 0);
+                }
+                lvl.mat.residual_serial(&lvl.x, &lvl.rhs, &mut lvl.res);
+            }
+            let (left, right) = self.levels.split_at_mut(l + 1);
+            let fine = &left[l];
+            let coarse = &mut right[0];
+            if let Some(r_op) = &fine.restrict {
+                r_op.matvec(&fine.res, &mut coarse.rhs);
+            }
+            coarse.x.fill(0.0);
+        }
+
+        // Exact f64 Cholesky on coarsest level (<= 64 unknowns) for rock-solid symmetry
+        {
+            let coarse = &mut self.levels[num_levels - 1];
+            if let Some(chol) = &self.coarse_chol_l {
+                for (b64, &b32) in self.coarse_rhs_f64.iter_mut().zip(coarse.rhs.iter()) {
+                    *b64 = f64::from(b32);
+                }
+                solve_dense_cholesky(
+                    coarse.mat.n,
+                    chol,
+                    &self.coarse_rhs_f64,
+                    &mut self.coarse_tmp_f64,
+                    &mut self.coarse_x_f64,
+                );
+                for (x32, &x64) in coarse.x.iter_mut().zip(self.coarse_x_f64.iter()) {
+                    *x32 = x64 as f32;
+                }
+            } else {
+                coarse.x.fill(0.0);
+                for _ in 0..24 {
+                    coarse.mat.gs_forward(&coarse.rhs, &mut coarse.x, false);
+                    coarse.mat.gs_backward(&coarse.rhs, &mut coarse.x);
+                }
+            }
+        }
+
+        for l in (0..(num_levels - 1)).rev() {
+            let (left, right) = self.levels.split_at_mut(l + 1);
+            let fine = &mut left[l];
+            let coarse = &right[0];
+            if let Some(p_op) = &fine.prolong {
+                p_op.matvec_add(&coarse.x, &mut fine.x);
+            }
+            let sweeps = self.smooth_sweeps;
+            for _ in 0..sweeps {
+                fine.mat.gs_backward(&fine.rhs, &mut fine.x);
+            }
+        }
+
+        for (out, &x32) in dst_f64.iter_mut().zip(self.levels[0].x.iter()) {
+            *out = f64::from(x32) * max_abs;
+        }
     }
 }

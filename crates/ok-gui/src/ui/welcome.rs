@@ -133,25 +133,31 @@ pub fn draw_welcome_overlay(
                 .corner_radius(CornerRadius::same(8))
                 .inner_margin(Margin::same(14))
                 .show(ui, |ui| {
-                    ui.set_max_width(570.0);
+                    let tok = pal.tokens();
+                    ui.set_max_width(580.0);
                     ui.horizontal(|ui| {
                         let logo_r = ui
-                            .allocate_exact_size(Vec2::splat(26.0), egui::Sense::hover())
+                            .allocate_exact_size(Vec2::splat(30.0), egui::Sense::hover())
                             .0;
                         paint_ok_brand_logo(ui.painter(), logo_r, pal.mode);
                         ui.vertical(|ui| {
                             ui.label(
-                                RichText::new(lang.t("Quick Start", "شروع سریع"))
-                                    .strong()
-                                    .size(14.5)
-                                    .color(pal.text_primary),
+                                RichText::new(
+                                    lang.t(
+                                        "Quick Start — OK CFD v1.1.0",
+                                        "شروع سریع — OK CFD v1.1.0",
+                                    ),
+                                )
+                                .strong()
+                                .size(tok.font_title)
+                                .color(pal.text_primary),
                             );
                             ui.label(
                                 RichText::new(lang.t(
                                     "Pick a case to prepare the workbench immediately",
                                     "یک نمونه برای شروع انتخاب کنید",
                                 ))
-                                .small()
+                                .size(tok.font_caption)
                                 .color(pal.text_secondary),
                             );
                         });

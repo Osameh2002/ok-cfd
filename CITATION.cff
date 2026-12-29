@@ -4,12 +4,13 @@ title: "OK CFD: Clean-Room Rust CFD Workbench"
 authors:
   - family-names: "Karimi"
     given-names: "Osameh"
-version: "1.0.0" # supersedes 1.0.0-rc9, 1.0.0-rc8
+version: "1.1.0" # supersedes 1.0.0, 1.0.0-rc9, 1.0.0-rc8
 date-released: "2026-12-29"
 license:
   - MIT
   - Apache-2.0
 repository-code: "https://github.com/Osameh2002/ok-cfd"
+url: "https://github.com/Osameh2002/ok-cfd/releases/tag/v1.1.0"
 keywords:
   - cfd
   - finite-volume

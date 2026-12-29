@@ -2,10 +2,11 @@
 
 use std::path::PathBuf;
 
-use egui::{Color32, CornerRadius, Margin, Pos2, RichText, Stroke, Vec2};
+use egui::{Color32, RichText, Vec2};
 use ok_io::{compare_case_files, write_compare_outputs, CompareReport};
 
 use crate::i18n::Lang;
+use crate::ui::charts::{draw_multi_xy_canvas, MultiChartSeries};
 use crate::ui::theme::Palette;
 
 /// Logical Persian labels rendered inside the Compare drawer (`fa_bidi` single-pass tested).
@@ -168,53 +169,32 @@ pub fn draw_compare_drawer(
                         }
                     });
                 if rep.a.xy_points.len() >= 2 || rep.b.xy_points.len() >= 2 {
-                    let (rect, _) =
-                        ui.allocate_exact_size(Vec2::new(530.0, 150.0), egui::Sense::hover());
-                    let painter = ui.painter();
-                    painter.rect_filled(rect, CornerRadius::same(4), pal.canvas_bg);
-                    painter.rect_stroke(
-                        rect,
-                        CornerRadius::same(4),
-                        Stroke::new(1.0_f32, pal.border),
-                        egui::StrokeKind::Inside,
-                    );
-                    let (mut xmin, mut xmax, mut ymin, mut ymax) = (
-                        f64::INFINITY,
-                        f64::NEG_INFINITY,
-                        f64::INFINITY,
-                        f64::NEG_INFINITY,
-                    );
-                    for p in rep.a.xy_points.iter().chain(rep.b.xy_points.iter()) {
-                        xmin = xmin.min(p[0]);
-                        xmax = xmax.max(p[0]);
-                        ymin = ymin.min(p[1]);
-                        ymax = ymax.max(p[1]);
-                    }
-                    let dx = (xmax - xmin).max(1e-12);
-                    let dy = (ymax - ymin).max(1e-12);
-                    let inner = rect.shrink2(Vec2::splat(Margin::same(14).left as f32));
-                    let map = |pts: &[[f64; 2]]| -> Vec<Pos2> {
-                        pts.iter()
-                            .map(|p| {
-                                Pos2::new(
-                                    inner.left() + ((p[0] - xmin) / dx) as f32 * inner.width(),
-                                    inner.bottom() - ((p[1] - ymin) / dy) as f32 * inner.height(),
-                                )
-                            })
-                            .collect()
-                    };
+                    let mut series = Vec::new();
                     if rep.a.xy_points.len() >= 2 {
-                        painter.add(egui::Shape::line(
-                            map(&rep.a.xy_points),
-                            Stroke::new(2.0_f32, Color32::from_rgb(14, 165, 233)),
-                        ));
+                        series.push(MultiChartSeries {
+                            id: "compare_case_a",
+                            label: "Case A",
+                            color: Color32::from_rgb(14, 165, 233),
+                            points: &rep.a.xy_points,
+                            scatter_only: false,
+                        });
                     }
                     if rep.b.xy_points.len() >= 2 {
-                        painter.add(egui::Shape::line(
-                            map(&rep.b.xy_points),
-                            Stroke::new(2.0_f32, Color32::from_rgb(248, 113, 113)),
-                        ));
+                        series.push(MultiChartSeries {
+                            id: "compare_case_b",
+                            label: "Case B",
+                            color: Color32::from_rgb(248, 113, 113),
+                            points: &rep.b.xy_points,
+                            scatter_only: false,
+                        });
                     }
+                    let title = lang.t(
+                        "Case A vs Case B Profile Overlay",
+                        "مقایسه پروفیل کیس A و B",
+                    );
+                    ui.allocate_ui(Vec2::new(530.0, 195.0), |ui| {
+                        draw_multi_xy_canvas(ui, pal, &title, "x", "y", &series);
+                    });
                 }
             }
         });

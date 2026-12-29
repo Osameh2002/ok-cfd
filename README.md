@@ -3,21 +3,22 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/release-v1.0.0-0EA5E9?style=flat-square" alt="Release v1.0.0" />
+  <img src="https://img.shields.io/badge/release-v1.1.0-0EA5E9?style=flat-square" alt="Release v1.1.0" />
   <img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-22C55E?style=flat-square" alt="License MIT OR Apache-2.0" />
-  <img src="https://img.shields.io/badge/offline-100%25%20%7C%20~10%20MB%20ZIP-0284C7?style=flat-square" alt="Offline ~10 MB ZIP" />
+  <img src="https://img.shields.io/badge/offline-100%25%20%7C%20~11%20MB%20ZIP-0284C7?style=flat-square" alt="Offline ~11 MB ZIP" />
   <img src="https://img.shields.io/badge/Validation-Partial%20%28BFS%20OutOfTolerance%29-D97706?style=flat-square" alt="Validation Partial" />
 </p>
 
-# OK (`ok-cfd`) — `v1.0.0` (Student Edition)
+# OK (`ok-cfd`) — `v1.1.0` (Student Edition)
 
 Designed and engineered by **Osameh Karimi** (Mechanical Engineering Student, University of Zabol).
+[Repository](https://github.com/Osameh2002/ok-cfd) · [Releases (`v1.1.0`)](https://github.com/Osameh2002/ok-cfd/releases/tag/v1.1.0) · [Documentation](https://github.com/Osameh2002/ok-cfd/tree/master/docs) · [Issues](https://github.com/Osameh2002/ok-cfd/issues)
 
 ## Why I built this
 
-Most mechanical and aerospace students who want to learn CFD face an annoying choice: download multi-gigabyte commercial installers (often through unreliable internet or sanctions barriers), or spend weeks debugging toolchains before solving a single pipe flow. I wanted one small, honest, **~10 MB offline binary** licensed under **`MIT OR Apache-2.0`** that runs on an ordinary laptop, solves real coursework problems (*White, Incropera & DeWitt, Çengel, Anderson, Toro, Menter, Celik*), and never hides what failed to converge or fell outside experimental tolerance.
+Most mechanical and aerospace students who want to learn CFD face an annoying choice: download multi-gigabyte commercial installers (often through unreliable internet or sanctions barriers), or spend weeks debugging toolchains before solving a single pipe flow. I wanted one small, honest, **~11 MB offline binary** licensed under **`MIT OR Apache-2.0`** that runs on an ordinary laptop, solves real coursework problems (*White, Incropera & DeWitt, Çengel, Anderson, Toro, Menter, Celik*), and never hides what failed to converge or fell outside experimental tolerance.
 
-Everything is written clean-room in Rust from public textbooks and papers—no OpenFOAM (GPL-3.0) code, no ANSYS assets, zero copyleft crates (`COPYLEFT_HITS = 0`), and no `tokio` runtime (`TOKIO_HITS = 0`). The internal Cargo/CLI version stays **`0.1.0`** to keep the frozen Phase 0 contract test intact while `release_target` is **`v1.0.0`**.
+Everything is written clean-room in Rust from public textbooks and papers—no OpenFOAM (GPL-3.0) code, no ANSYS assets, zero copyleft crates (`COPYLEFT_HITS = 0`), and no `tokio` runtime (`TOKIO_HITS = 0`). The internal Cargo/CLI version stays **`0.1.0`** to keep the frozen Phase 0 contract test intact while `release_target` is **`v1.1.0`**.
 
 ---
 
@@ -49,12 +50,12 @@ All 10 `1280×720` showcase images live in `assets/showcase/` and can be regener
   - 1D, Quasi-1D & **2D Compressible Euler** (`Sod`, `De Laval` RK4+IRS, **Oblique Shock Wedge `θ-β-M`**, **3-Region Shock Reflection**, **Prandtl–Meyer Expansion Fan**, and **Supersonic Diamond Airfoil Shock-Expansion Polar** with `HLLC`/`Rusanov` + `MUSCL` + `SSP-RK2`).
   - **One-Click 3-Grid Celik (2008) / Roache `GCI` (`gci-auto`)** with Richardson extrapolation, asymptotic-range check, and offline `<svg>` convergence reports.
   - Applied Multiphysics: passive scalar / species transport (`Pe = 1, 20`, 2D channel plume), `Darcy-Forchheimer` porous media, `Taylor-Couette` `O-grid`, and `MRF` rotating frame (`force_imb = 0.59%`).
-- **Hardware-Calibrated `ComputeGovernor` (`Eco` / `Balanced` / `Performance`) & `ok-cfd bench`:**
-  - Replaces static cell thresholds with a cached micro-benchmark (`ok-cfd-workspace/hw_profile.json`), pre-solve RAM/VRAM checks, live `iter/s` + `cells/s` + `ETA` telemetry, `k-ω SST` CPU `f64 AMG` policy in `Auto`, and automatic runtime GPU-to-CPU fallback logged in `ConsoleDock`.
-  - Run `ok-cfd bench` to reproduce real `CPU-1t / CPU-Balanced / CPU-Max / GPU-PCG` timings on `25k`, `100k`, and `250k` matrices (see **[docs/BENCHMARKS.md](docs/BENCHMARKS.md)**).
-- **Fluent-Style Desktop UI (`eframe/egui` + `wgpu`):**
-  - Fixed `LEFT` `Setup / Solution / Results` outline tree in both `EN` and `FA`, single-pass `fa_bidi` Persian shaping, `CAD Dark` and `Engineering Light` themes (`>= 7:1` contrast), and 36 pure-Rust vector icons.
-  - True nodal-averaged **bilinear `Smooth` contour rendering** (zero blocky squares on `Cavity 16×16`), 4 scientific colormaps (`Turbo`, `Viridis`, `Plasma`, `Coolwarm`), manual `min/max` lock, labeled isolines, 3 velocity vector modes (`Scaled` floor/cap, `Uniform + Color`, `Log-Scaled`), live **NASA TMR Raw Data** overlay in `XY & Polar Plots`, and one-click Clean-Room **PNG export**.
+- **Hardware-Calibrated `ComputeGovernor`, Mixed-Precision `FP32-AMG / FP64-Outer`, `RCM` vs `Morton` & `ok-cfd bench`:**
+  - Replaces static cell thresholds with a cached micro-benchmark (`ok-cfd-workspace/hw_profile.json`), real physical VRAM detection (preserving ~1 GB OS margin), live `iter/s` + `cells/s` + `ETA` telemetry, `k-ω SST` CPU `f64 AMG` policy in `Auto`, and automatic runtime GPU-to-CPU fallback.
+  - Adds bandwidth-saving **`FP32` inner AMG V-cycle (`u32` indices) + `FP64` outer PCG** (zero inner heap allocations, exact `f64` residuals) and **`RCM` vs `Morton Z-order`** cell reordering plus binary zlib-compressed `.vtu`/snapshot I/O tuned for single-channel DDR4 laptops (see **[docs/BENCHMARKS.md](docs/BENCHMARKS.md)**).
+- **Unified Visual Identity & Fluent-Style Desktop UI (`eframe/egui` + `wgpu`):**
+  - Fixed `LEFT` `Setup / Solution / Results` outline tree in both `EN` and `FA`, single-pass `fa_bidi` Persian shaping, unified `DesignTokens` across `CAD Dark` and `Engineering Light` (`>= 7:1` contrast), and 38 pure-Rust vector icons with redesigned `OK CFD` emblem.
+  - True nodal-averaged **bilinear `Smooth` contour rendering**, 4 scientific colormaps (`Turbo`, `Viridis`, `Plasma`, `Coolwarm`), manual `min/max` lock, labeled isolines, 3 velocity vector modes (`Scaled` floor/cap, `Uniform + Color`, `Log-Scaled`), interactive hover & series-toggle charts with live **NASA TMR Raw Data** overlay, and lowercase-SI Clean-Room **PNG export**.
 - **Coursework Package & Local MCP:**
   - Tamper-evident `.okproj` v1 projects (`SHA256`), 6 pre-solved labs (`examples/lab_manual/`), 4 extended labs (`examples/extended_labs/` with upgraded FA/EN HTML handbooks), CSV/VTU/PVD/HTML/PNG exports, and a pure-Rust `stdio` MCP server exposing **7 sandboxed tools** (`ok-cfd mcp`).
 
@@ -77,7 +78,7 @@ Full raw tables and error norms live in **[docs/VALIDATION.md](docs/VALIDATION.m
 
 ## Start in 3 Steps
 
-1. **Extract** `ok-cfd-v1.0.0-windows-x64.zip` anywhere on disk (no installer, no admin rights, works offline with `FULL_PACKAGE_SHA256.txt` and zero `FILE_MISSING`).
+1. **Extract** `ok-cfd-v1.1.0-windows-x64.zip` anywhere on disk (no installer, no admin rights, works offline with `FULL_PACKAGE_SHA256.txt` and zero `FILE_MISSING`).
 2. **Double-click `ok-cfd.exe`** (or the `OK CFD` desktop shortcut). Switch between `EN` / `فارسی` and `Light` / `Dark` on the top right.
 3. **Click any Quick Start card** or open **`Labs`** for the 6 pre-solved coursework labs and printable FA/EN handbooks.
 
@@ -124,8 +125,8 @@ Full raw tables and error norms live in **[docs/VALIDATION.md](docs/VALIDATION.m
 
 ## خلاصهٔ فارسی (از زبان سازنده)
 
-این پروژه را به‌عنوان دانشجوی مهندسی مکانیک دانشگاه زابل از سرِ یک نیاز واقعی در دروس مکانیک سیالات، انتقال حرارت و آیرودینامیک ساختم: دانشجویان ایرانی در شرایط تحریم و اینترنت ناپایدار نباید برای یادگیری CFD مجبور به دانلود فایل‌های چند گیگابایتی تجاری یا نسخه‌های کرک‌شده باشند. **`OK CFD v1.0.0`** یک بستهٔ حدود **۱۰ مگابایتی**، کاملاً آفلاین، بدون نیاز به نصب، دوزبانه (فارسی/انگلیسی) و با مجوز آزاد **`MIT OR Apache-2.0`** است.
+این پروژه را به‌عنوان دانشجوی مهندسی مکانیک دانشگاه زابل از سرِ یک نیاز واقعی در دروس مکانیک سیالات، انتقال حرارت و آیرودینامیک ساختم: دانشجویان ایرانی در شرایط تحریم و اینترنت ناپایدار نباید برای یادگیری CFD مجبور به دانلود فایل‌های چند گیگابایتی تجاری یا نسخه‌های کرک‌شده باشند. **`OK CFD v1.1.0`** یک بستهٔ حدود **۱۱ مگابایتی**، کاملاً آفلاین، بدون نیاز به نصب، دوزبانه (فارسی/انگلیسی) و با مجوز آزاد **`MIT OR Apache-2.0`** است.
 
-در انتشار پرچم‌دار **`v1.0.0`** علاوه بر حلگرهای آرام، توربولانس `k-ω SST` دیواره‌حل‌شده (`y+ < 1` مقابل داده‌های خام `NASA TMR`)، هیت‌سینک پره‌دار `2D CHT` با بهینه‌سازی پارتو و مطالعهٔ تک‌کلیک `GCI`، چهار قابلیت کلیدی تازه اضافه شده است: زمان‌بند هوشمند سخت‌افزار (`ComputeGovernor` با ۳ پروفایل `Eco`/`Balanced`/`Performance` و بنچمارک واقعی `ok-cfd bench`)، دو بنچمارک جدید آیرودینامیک مافوق‌صوت (`بادبزن انبساطی پرانتل–مایر` و `ایرفویل الماسی شوک–انبساط`)، **مبدل حرارتی دولوله‌ای استاندارد *Incropera* (`LMTD` و `ε-NTU`)**، رندر `Smooth` واقعی با ۴ پالت علمی (`Turbo`, `Viridis`, `Plasma`, `Coolwarm`)، هم‌پوشانی زندهٔ دادهٔ خام `NASA TMR` و انکودر خالص Rust برای `PNG`.
+در نسخهٔ **`v1.1.0`** علاوه بر حلگرهای آرام، توربولانس `k-ω SST` دیواره‌حل‌شده (`y+ < 1` مقابل داده‌های خام `NASA TMR`)، هیت‌سینک پره‌دار `2D CHT` با بهینه‌سازی پارتو، مبدل حرارتی دولوله‌ای *Incropera* (`LMTD` و `ε-NTU`)، آیرودینامیک مافوق‌صوت `2D Euler` و مطالعهٔ تک‌کلیک `GCI`، **بازطراحی جامع هویت بصری (توکن‌های طراحی، ۳۸ آیکون برداری، نمودارهای تعاملی و ۱۰ تصویر SI تمیز)** در کنار **آپدیت سنگین سرعت و حافظه (`FP32-AMG / FP64-Outer`، بازمرتب‌سازی `RCM` و `Morton Z-order`، فشرده‌سازی باینری `VTU` و تشخیص واقعی VRAM)** اضافه شده است.
 
 **شفافیت علمی:** این ابزار برای آموزش و پروژه‌های دانشگاهی ساخته شده و محدودیت‌های آن (از جمله `OutOfTolerance` در منحنی `Cf/Cp` پلهٔ پس‌رو، `PENDING_PRIMARY_SOURCE` برای `Ghia 1982`، `BLOCKED` برای `OpenFOAM Tier 3` و مقایسهٔ صادقانهٔ سرعت `CPU AMG` در برابر `GPU Jacobi-PCG`) به‌صورت کامل در **[docs/VALIDATION.md](docs/VALIDATION.md)** و **[docs/BENCHMARKS.md](docs/BENCHMARKS.md)** مستند شده‌اند.

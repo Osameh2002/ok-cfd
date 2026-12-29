@@ -99,6 +99,7 @@ pub struct HardwareSnapshot {
     pub gpu_device_type: String,
     pub gpu_backend: String,
     pub shader_f64: bool,
+    pub total_vram_bytes: u64,
     pub safe_vram_budget_bytes: u64,
 }
 
@@ -126,6 +127,7 @@ impl HardwareSnapshot {
                     gpu_device_type: ctx.info.device_type,
                     gpu_backend: ctx.info.backend,
                     shader_f64: ctx.info.supports_shader_f64,
+                    total_vram_bytes: ctx.info.total_vram_bytes,
                     safe_vram_budget_bytes: ctx.info.safe_vram_budget_bytes,
                 },
                 Err(_) => Self {
@@ -136,6 +138,7 @@ impl HardwareSnapshot {
                     gpu_device_type: "Cpu".to_owned(),
                     gpu_backend: "CPU".to_owned(),
                     shader_f64: false,
+                    total_vram_bytes: 0,
                     safe_vram_budget_bytes: 0,
                 },
             }
@@ -150,6 +153,7 @@ impl HardwareSnapshot {
                 gpu_device_type: "Cpu".to_owned(),
                 gpu_backend: "CPU".to_owned(),
                 shader_f64: false,
+                total_vram_bytes: 0,
                 safe_vram_budget_bytes: 0,
             }
         }
@@ -256,37 +260,8 @@ impl CalibrationProfile {
         let cpu_micro_ms = t_start.elapsed().as_secs_f64() * 1000.0;
 
         // 2. GPU micro-benchmark when GPU adapter is available (timed excluding one-time driver init)
-        let mut gpu_mcells_per_s = 0.0_f64;
-        let mut gpu_overhead_ms = 0.0_f64;
-        let mut gpu_micro_ms = 0.0_f64;
-        let mut crossover_cells = usize::MAX;
-
-        #[cfg(feature = "gpu")]
-        if hw.gpu_available {
-            if let Ok(ctx) = crate::gpu::GpuContext::try_init() {
-                let t_gpu_micro = Instant::now();
-                if let Ok(gmat) = ctx.upload_csr(&csr, 0.8) {
-                    let xf = vec![1.0_f32; nc];
-                    let mut yf = vec![0.0_f32; nc];
-                    let gpu_reps = 10_usize;
-                    if let Ok(timing) = ctx.spmv_timed(&gmat, &xf, &mut yf, gpu_reps) {
-                        gpu_overhead_ms = (timing.upload_ms + timing.readback_ms).max(0.05);
-                        let k_s = (timing.kernel_ms / 1000.0).max(1e-6);
-                        gpu_mcells_per_s = (nc * gpu_reps) as f64 / (k_s * 1e6);
-                        let ratio = (cpu_mcells_per_s / gpu_mcells_per_s.max(1e-3)).clamp(0.1, 4.0);
-                        let base_xover = if hw.gpu_device_type.contains("Discrete") {
-                            ((42_000.0 * ratio) + gpu_overhead_ms * 8_000.0 + cpu_amg_ms * 1_500.0)
-                                as usize
-                        } else {
-                            ((95_000.0 * ratio) + gpu_overhead_ms * 12_000.0) as usize
-                        };
-                        crossover_cells = base_xover.clamp(16_000, 220_000);
-                    }
-                }
-                gpu_micro_ms = t_gpu_micro.elapsed().as_secs_f64() * 1000.0;
-            }
-        }
-        let _ = cpu_amg_ms;
+        let (gpu_mcells_per_s, gpu_overhead_ms, gpu_micro_ms, crossover_cells) =
+            calibrate_gpu_micro(&hw, &csr, nc, cpu_mcells_per_s, cpu_amg_ms);
 
         Self {
             schema_version: 1,
@@ -311,7 +286,7 @@ impl CalibrationProfile {
             self.crossover_cells.to_string()
         };
         format!(
-            "{{\n  \"schema_version\": {},\n  \"profile\": \"{}\",\n  \"cpu_name\": \"{}\",\n  \"logical_cores\": {},\n  \"gpu_available\": {},\n  \"gpu_name\": \"{}\",\n  \"gpu_device_type\": \"{}\",\n  \"gpu_backend\": \"{}\",\n  \"shader_f64\": {},\n  \"safe_vram_budget_bytes\": {},\n  \"cpu_mcells_per_s\": {:.4},\n  \"gpu_mcells_per_s\": {:.4},\n  \"gpu_overhead_ms\": {:.4},\n  \"crossover_cells\": {xover_str},\n  \"calibration_ms\": {:.2}\n}}\n",
+            "{{\n  \"schema_version\": {},\n  \"profile\": \"{}\",\n  \"cpu_name\": \"{}\",\n  \"logical_cores\": {},\n  \"gpu_available\": {},\n  \"gpu_name\": \"{}\",\n  \"gpu_device_type\": \"{}\",\n  \"gpu_backend\": \"{}\",\n  \"shader_f64\": {},\n  \"total_vram_bytes\": {},\n  \"safe_vram_budget_bytes\": {},\n  \"cpu_mcells_per_s\": {:.4},\n  \"gpu_mcells_per_s\": {:.4},\n  \"gpu_overhead_ms\": {:.4},\n  \"crossover_cells\": {xover_str},\n  \"calibration_ms\": {:.2}\n}}\n",
             self.schema_version,
             self.profile.as_str(),
             esc(&self.hw.cpu_name),
@@ -321,6 +296,7 @@ impl CalibrationProfile {
             esc(&self.hw.gpu_device_type),
             esc(&self.hw.gpu_backend),
             self.hw.shader_f64,
+            self.hw.total_vram_bytes,
             self.hw.safe_vram_budget_bytes,
             self.cpu_mcells_per_s,
             self.gpu_mcells_per_s,
@@ -751,4 +727,59 @@ pub fn build_laplacian_2d(nx: usize, ny: usize) -> (LduMatrix, Vec<usize>, Vec<u
         }
     }
     (mat, owners, neighbors)
+}
+
+#[cfg(feature = "gpu")]
+fn calibrate_gpu_micro(
+    hw: &HardwareSnapshot,
+    csr: &CsrMatrix,
+    nc: usize,
+    cpu_mcells_per_s: f64,
+    cpu_amg_ms: f64,
+) -> (f64, f64, f64, usize) {
+    if !hw.gpu_available {
+        return (0.0, 0.0, 0.0, usize::MAX);
+    }
+    let Ok(ctx) = crate::gpu::GpuContext::try_init() else {
+        return (0.0, 0.0, 0.0, usize::MAX);
+    };
+    let t_gpu_micro = Instant::now();
+    let mut gpu_mcells_per_s = 0.0_f64;
+    let mut gpu_overhead_ms = 0.0_f64;
+    let mut crossover_cells = usize::MAX;
+    if let Ok(gmat) = ctx.upload_csr(csr, 0.8) {
+        let xf = vec![1.0_f32; nc];
+        let mut yf = vec![0.0_f32; nc];
+        let gpu_reps = 10_usize;
+        if let Ok(timing) = ctx.spmv_timed(&gmat, &xf, &mut yf, gpu_reps) {
+            gpu_overhead_ms = (timing.upload_ms + timing.readback_ms).max(0.05);
+            let k_s = (timing.kernel_ms / 1000.0).max(1e-6);
+            gpu_mcells_per_s = (nc * gpu_reps) as f64 / (k_s * 1e6);
+            let ratio = (cpu_mcells_per_s / gpu_mcells_per_s.max(1e-3)).clamp(0.1, 4.0);
+            let base_xover = if hw.gpu_device_type.contains("Discrete") {
+                ((42_000.0 * ratio) + gpu_overhead_ms * 8_000.0 + cpu_amg_ms * 1_500.0) as usize
+            } else {
+                ((95_000.0 * ratio) + gpu_overhead_ms * 12_000.0) as usize
+            };
+            crossover_cells = base_xover.clamp(16_000, 220_000);
+        }
+    }
+    let gpu_micro_ms = t_gpu_micro.elapsed().as_secs_f64() * 1000.0;
+    (
+        gpu_mcells_per_s,
+        gpu_overhead_ms,
+        gpu_micro_ms,
+        crossover_cells,
+    )
+}
+
+#[cfg(not(feature = "gpu"))]
+fn calibrate_gpu_micro(
+    _hw: &HardwareSnapshot,
+    _csr: &CsrMatrix,
+    _nc: usize,
+    _cpu_mcells_per_s: f64,
+    _cpu_amg_ms: f64,
+) -> (f64, f64, f64, usize) {
+    (0.0, 0.0, 0.0, usize::MAX)
 }

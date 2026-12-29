@@ -78,14 +78,15 @@ const THEME_LIGHT: Theme = Theme {
 
 fn init_frame(title: &str, subtitle: &str, th: &Theme) -> RasterCanvas {
     let mut c = RasterCanvas::new(W, H, th.bg);
-    c.fill_rect(28, 18, W as i32 - 56, 62, th.panel);
-    c.stroke_rect(28, 18, W as i32 - 56, 62, 1, th.border);
-    c.draw_text(44, 28, title, 2, th.text);
-    c.draw_text(44, 54, subtitle, 2, th.sub);
+    c.fill_rect(28, 16, W as i32 - 56, 64, th.panel);
+    c.fill_rect(28, 16, 5, 64, [14, 165, 233, 255]);
+    c.stroke_rect(28, 16, W as i32 - 56, 64, 1, th.border);
+    c.draw_text(46, 26, title, 2, th.text);
+    c.draw_text(46, 52, subtitle, 2, th.sub);
     c.draw_text(
         44,
         H as i32 - 26,
-        "OK CFD v1.0.0 (Student Edition)  |  Clean-Room Rust  |  MIT OR Apache-2.0",
+        "OK CFD v1.1.0 (Student Edition)  |  Clean-Room Rust  |  MIT OR Apache-2.0",
         2,
         th.sub,
     );
@@ -434,9 +435,9 @@ fn render_01_poiseuille(out_dir: &Path) -> Result<(), String> {
         .map(|(&u, &v)| (u * u + v * v).sqrt())
         .collect();
     let mut c = init_frame(
-        "01. 2D POISEUILLE CHANNEL FLOW — SMOOTH BILINEAR CONTOUR + STREAMLINES",
+        "01. 2D Poiseuille Channel Flow - Smooth Bilinear Contour & Streamlines",
         &format!(
-            "CAD DARK THEME | 40x20 MESH | SIMPLE+AMG | ITERS={} | MASS IMB={:.2e} | EXACT U_MAX=1.500",
+            "CAD Dark | 40x20 mesh | SIMPLE+AMG | iters={} | mass imb={:.2e} | exact u_max=1.500 m/s",
             rep.iterations, rep.mass_imbalance
         ),
         &THEME_DARK,
@@ -457,7 +458,7 @@ fn render_01_poiseuille(out_dir: &Path) -> Result<(), String> {
         0.0,
         0.1,
         PngColormap::Turbo,
-        "|U| [M/S]",
+        "|u| [m/s]",
         &THEME_DARK,
     );
     let seeds: Vec<(f64, f64)> = (1..=9).map(|k| (0.05, 0.1 * k as f64 / 10.0)).collect();
@@ -531,15 +532,15 @@ fn render_02_cavity(out_dir: &Path) -> Result<(), String> {
         .collect();
     let u_max = umag.iter().copied().fold(1e-9, f64::max);
     let mut c = init_frame(
-        "02. LID-DRIVEN CAVITY (RE=100, 16x16) — TRUE SMOOTH BILINEAR + SCALED VECTORS",
+        "02. Lid-Driven Cavity (Re = 100, 16x16) - Smooth Contours & Vectors",
         &format!(
-            "ENGINEERING LIGHT THEME | ZERO BLOCKY CELLS ON 16x16 | PATCHES: WALL_LEFT/RIGHT/BOTTOM/TOP (MOVING LID) | ITERS={}",
+            "Engineering Light | Bilinear nodal contours | U_lid = 1.0 m/s | iters={}",
             rep.iterations
         ),
         &THEME_LIGHT,
     );
     let pbox = PlotBox {
-        x: 320,
+        x: 340,
         y: 112,
         w: 540,
         h: 540,
@@ -554,10 +555,10 @@ fn render_02_cavity(out_dir: &Path) -> Result<(), String> {
         0.0,
         1.0,
         PngColormap::Viridis,
-        "|U| [M/S]",
+        "|u| [m/s]",
         &THEME_LIGHT,
     );
-    // Draw clean scaled velocity vectors with 24% minimum floor so corner eddies stay clearly readable!
+    // Draw clean scaled velocity vectors with 28% minimum floor so corner eddies stay clearly readable!
     for j in 0..n {
         for i in 0..n {
             let cid = j * n + i;
@@ -589,11 +590,14 @@ fn render_02_cavity(out_dir: &Path) -> Result<(), String> {
             );
         }
     }
-    c.draw_text(44, 140, "WALL_TOP (MOVING LID)", 2, THEME_LIGHT.text);
-    c.draw_text(44, 170, "WALL_LEFT  (NO-SLIP)", 2, THEME_LIGHT.sub);
-    c.draw_text(44, 198, "WALL_RIGHT (NO-SLIP)", 2, THEME_LIGHT.sub);
-    c.draw_text(44, 226, "WALL_BOTTOM(NO-SLIP)", 2, THEME_LIGHT.sub);
-    c.draw_text(44, 268, "ZERO INLET/OUTLET!", 2, [22, 130, 74, 255]);
+    // Crisp boundary condition summary card (zero clipped or debug strings)
+    c.fill_rect(42, 130, 268, 152, THEME_LIGHT.panel);
+    c.stroke_rect(42, 130, 268, 152, 1, THEME_LIGHT.border);
+    c.draw_text(56, 146, "Boundary Conditions", 2, THEME_LIGHT.text);
+    c.draw_text(56, 178, "Top lid: U = 1.0 m/s", 2, [11, 99, 206, 255]);
+    c.draw_text(56, 206, "Left wall: no-slip", 2, THEME_LIGHT.sub);
+    c.draw_text(56, 232, "Right wall: no-slip", 2, THEME_LIGHT.sub);
+    c.draw_text(56, 258, "Bottom wall: no-slip", 2, THEME_LIGHT.sub);
     c.save_png(&out_dir.join("02_cavity_re100_smooth_vectors.png"))
         .map_err(|e| e.to_string())
 }
@@ -669,15 +673,15 @@ fn render_03_de_vahl_davis(out_dir: &Path) -> Result<(), String> {
         .and_then(|tf| SimpleSolver::patch_heat_flux(&mesh, "inlet", k, 1.0, tf))
         .map_or(0.0, |q| q / k);
     let mut c = init_frame(
-        "03. DE VAHL DAVIS NATURAL CONVECTION (RA=1E5, PR=0.71) — TEMPERATURE + ISOTHERMS + STREAMLINES",
+        "03. De Vahl Davis Natural Convection (Ra = 1e5, Pr = 0.71)",
         &format!(
-            "COOLWARM DIVERGING PALETTE | 36x36 STRETCHED | NU_HOT={nu_hot:.3} (REF 4.519) | ITERS={}",
+            "Coolwarm palette | 36x36 stretched | Nu_hot = {nu_hot:.3} (ref 4.519) | iters={}",
             rep.iterations
         ),
         &THEME_DARK,
     );
     let pbox = PlotBox {
-        x: 320,
+        x: 340,
         y: 112,
         w: 540,
         h: 540,
@@ -692,7 +696,7 @@ fn render_03_de_vahl_davis(out_dir: &Path) -> Result<(), String> {
         0.0,
         1.0,
         PngColormap::Coolwarm,
-        "T [-]",
+        "T* [-]",
         &THEME_DARK,
     );
     draw_isolines_raster(
@@ -733,9 +737,12 @@ fn render_03_de_vahl_davis(out_dir: &Path) -> Result<(), String> {
         140,
         [255, 255, 255, 165],
     );
-    c.draw_text(44, 330, "WALL_HOT (T=1)", 2, [244, 114, 114, 255]);
-    c.draw_text(44, 366, "WALL_COLD(T=0)", 2, [147, 197, 253, 255]);
-    c.draw_text(44, 402, "RIGHT BOUNDARY", 2, THEME_DARK.sub);
+    c.fill_rect(42, 260, 268, 146, THEME_DARK.panel);
+    c.stroke_rect(42, 260, 268, 146, 1, THEME_DARK.border);
+    c.draw_text(56, 276, "Thermal Boundaries", 2, THEME_DARK.text);
+    c.draw_text(56, 308, "Left: T_hot = 1.0", 2, [248, 113, 113, 255]);
+    c.draw_text(56, 336, "Right: T_cold = 0.0", 2, [147, 197, 253, 255]);
+    c.draw_text(56, 364, "Top/Bot: adiabatic", 2, THEME_DARK.sub);
     c.save_png(&out_dir.join("03_de_vahl_davis_ra1e5_temp.png"))
         .map_err(|e| e.to_string())
 }
@@ -801,9 +808,9 @@ fn render_04_bfs_sst(out_dir: &Path) -> Result<(), String> {
     .map_err(|e| e.to_string())?;
     let xr = SstSolver::bfs_reattachment_x(&mesh, &sol).unwrap_or(0.0);
     let mut c = init_frame(
-        "04. BACKWARD-FACING STEP (ER=1.125, RE_H=36000) — K-OMEGA SST SHEAR LAYER & RECIRCULATION",
+        "04. Backward-Facing Step (ER = 1.125, Re_H = 36,000) - k-omega SST",
         &format!(
-            "ISOTHERMAL (RE-SCALED MU) | XR/H={xr:.2} (DRIVER & SEEGMILLER 6.28, HONEST OUT-OF-TOLERANCE ON COARSE) | ITERS={}",
+            "Isothermal (Re-scaled mu) | x_r/H = {xr:.2} (Driver & Seegmiller 6.28) | iters={}",
             rep.iterations
         ),
         &THEME_DARK,
@@ -824,7 +831,7 @@ fn render_04_bfs_sst(out_dir: &Path) -> Result<(), String> {
         0.0,
         9.0,
         PngColormap::Turbo,
-        "U [M/S]",
+        "u [m/s]",
         &THEME_DARK,
     );
     let mut seeds: Vec<(f64, f64)> = (1..=10)
@@ -925,9 +932,9 @@ fn render_05_naca2412(out_dir: &Path) -> Result<(), String> {
         .map(|(&u, &v)| (u * u + v * v).sqrt())
         .collect();
     let mut c = init_frame(
-        "05. NACA 2412 AIRFOIL ON BODY-FITTED C-GRID (RE=500,000, AOA=4 DEG, K-OMEGA SST)",
+        "05. NACA 2412 Airfoil on Body-Fitted C-Grid (Re = 500k, AoA = 4 deg)",
         &format!(
-            "ZOOMED NEAR-AIRFOIL VELOCITY MAGNITUDE | CELLS={} | CONV={} | ITERS={}",
+            "k-omega SST velocity magnitude | cells={} | conv={} | iters={}",
             mesh.n_cells, rep.converged, rep.iterations
         ),
         &THEME_DARK,
@@ -948,7 +955,7 @@ fn render_05_naca2412(out_dir: &Path) -> Result<(), String> {
         -0.65,
         0.65,
         PngColormap::Plasma,
-        "|U|/U_INF",
+        "|u|/U_inf",
         &THEME_DARK,
     );
     c.stroke_rect(pbox.x, pbox.y, pbox.w, pbox.h, 2, THEME_DARK.border);
@@ -981,12 +988,8 @@ fn draw_xy_axes(
             [th.border[0], th.border[1], th.border[2], 90],
         );
         let yv = y0 + f * (y1 - y0);
-        let y_lbl = if (y1 - y0).abs() < 0.05 {
-            format!("{yv:.4}")
-        } else {
-            format!("{yv:.2}")
-        };
-        c.draw_text(pbox.x - 84, gy as i32 - 7, &y_lbl, 2, th.sub);
+        let y_lbl = fmt_axis_tick(yv, (y1 - y0).abs());
+        c.draw_text(pbox.x - 78, gy as i32 - 7, &y_lbl, 2, th.sub);
         let gx = pbox.x as f64 + f * pbox.w as f64;
         c.draw_line(
             gx,
@@ -997,22 +1000,32 @@ fn draw_xy_axes(
             [th.border[0], th.border[1], th.border[2], 90],
         );
         let xv = x0 + f * (x1 - x0);
-        let x_lbl = if (x1 - x0).abs() < 0.1 {
-            format!("{xv:.3}")
-        } else {
-            format!("{xv:.2}")
-        };
-        c.draw_text(gx as i32 - 26, pbox.y + pbox.h + 10, &x_lbl, 2, th.sub);
+        let x_lbl = fmt_axis_tick(xv, (x1 - x0).abs());
+        c.draw_text(gx as i32 - 22, pbox.y + pbox.h + 10, &x_lbl, 2, th.sub);
     }
     c.stroke_rect(pbox.x, pbox.y, pbox.w, pbox.h, 2, th.border);
     c.draw_text(
-        pbox.x + pbox.w / 2 - 60,
+        pbox.x + pbox.w / 2 - (xlabel.len() as i32 * 6),
         pbox.y + pbox.h + 32,
         xlabel,
         2,
         th.text,
     );
     c.draw_text(pbox.x + 12, pbox.y + 10, ylabel, 2, th.text);
+}
+
+fn fmt_axis_tick(v: f64, span: f64) -> String {
+    if v.abs() < 1e-9 * span.max(1.0) {
+        "0".to_owned()
+    } else if span < 0.05 {
+        format!("{v:.4}")
+    } else if span < 0.5 {
+        format!("{v:.3}")
+    } else if span < 10.0 {
+        format!("{v:.2}")
+    } else {
+        format!("{v:.1}")
+    }
 }
 
 fn render_06_delaval(out_dir: &Path) -> Result<(), String> {
@@ -1031,9 +1044,9 @@ fn render_06_delaval(out_dir: &Path) -> Result<(), String> {
         _ => 0.0,
     };
     let mut c = init_frame(
-        "06. QUASI-1D DE LAVAL NOZZLE WITH NORMAL SHOCK (N=200, HLLC + MUSCL + JAMESON RK4/IRS)",
+        "06. Quasi-1D De Laval Nozzle Normal Shock (N = 200, HLLC + MUSCL)",
         &format!(
-            "CONV={} | STEPS={} | P02/P01 ERR={p0_err_pct:.3}% | CYAN/RED: FVM SIMULATED  AMBER: EXACT ANALYTICAL",
+            "Jameson RK4 + IRS | conv={} | steps={} | p02/p01 err={p0_err_pct:.3}%",
             res.converged, res.steps
         ),
         &THEME_DARK,
@@ -1057,8 +1070,8 @@ fn render_06_delaval(out_dir: &Path) -> Result<(), String> {
         3.0,
         0.0,
         2.5,
-        "X [M]",
-        "MACH NUMBER M(X)",
+        "x [m]",
+        "Mach Number M(x) [-]",
         &THEME_DARK,
     );
     draw_xy_axes(
@@ -1067,9 +1080,9 @@ fn render_06_delaval(out_dir: &Path) -> Result<(), String> {
         0.0,
         3.0,
         0.0,
-        1.05,
-        "X [M]",
-        "PRESSURE RATIO P / P0",
+        1.0,
+        "x [m]",
+        "Static Pressure Ratio p / p0 [-]",
         &THEME_DARK,
     );
 
@@ -1082,24 +1095,24 @@ fn render_06_delaval(out_dir: &Path) -> Result<(), String> {
         let (sx1, sy1) = left_box.map(w[1].x, w[1].mach, 0.0, 3.0, 0.0, 2.5);
         c.draw_line(sx0, sy0, sx1, sy1, 2.4, [56, 189, 248, 255]);
 
-        let (px0, py0) = right_box.map(w[0].x, w[0].exact_p / p0, 0.0, 3.0, 0.0, 1.05);
-        let (px1, py1) = right_box.map(w[1].x, w[1].exact_p / p0, 0.0, 3.0, 0.0, 1.05);
+        let (px0, py0) = right_box.map(w[0].x, w[0].exact_p / p0, 0.0, 3.0, 0.0, 1.0);
+        let (px1, py1) = right_box.map(w[1].x, w[1].exact_p / p0, 0.0, 3.0, 0.0, 1.0);
         c.draw_line(px0, py0, px1, py1, 3.0, [250, 204, 21, 255]);
-        let (qx0, qy0) = right_box.map(w[0].x, w[0].p / p0, 0.0, 3.0, 0.0, 1.05);
-        let (qx1, qy1) = right_box.map(w[1].x, w[1].p / p0, 0.0, 3.0, 0.0, 1.05);
+        let (qx0, qy0) = right_box.map(w[0].x, w[0].p / p0, 0.0, 3.0, 0.0, 1.0);
+        let (qx1, qy1) = right_box.map(w[1].x, w[1].p / p0, 0.0, 3.0, 0.0, 1.0);
         c.draw_line(qx0, qy0, qx1, qy1, 2.4, [244, 63, 94, 255]);
     }
     c.draw_text(
         left_box.x + 210,
         left_box.y + 38,
-        "AMBER: EXACT | CYAN: FVM",
+        "Amber: Exact | Cyan: FVM",
         2,
         THEME_DARK.text,
     );
     c.draw_text(
         right_box.x + 210,
         right_box.y + 38,
-        "AMBER: EXACT | RED: FVM",
+        "Amber: Exact | Red: FVM",
         2,
         THEME_DARK.text,
     );
@@ -1161,7 +1174,7 @@ fn render_euler2d_field_png(
             c.draw_text(
                 (0.5 * (ax + bx)) as i32 - 80,
                 (0.5 * (ay + by)) as i32 - 30,
-                &format!("EXACT BETA={:.2} DEG", b.exact),
+                &format!("Exact beta = {:.2} deg", b.exact),
                 2,
                 [255, 255, 255, 255],
             );
@@ -1175,7 +1188,7 @@ fn render_euler2d_field_png(
         pbox.h - 60,
         vmin,
         vmax,
-        "MACH M",
+        "Mach M [-]",
         cmap,
         THEME_DARK.text,
         THEME_DARK.border,
@@ -1188,9 +1201,9 @@ fn render_07_08_euler2d(out_dir: &Path) -> Result<(), String> {
     let b = w_res.beta_deg.unwrap();
     render_euler2d_field_png(
         &w_res,
-        "07. 2D COMPRESSIBLE EULER — SUPERSONIC OBLIQUE SHOCK WEDGE (M=2.0, THETA=10 DEG)",
+        "07. 2D Euler Supersonic Oblique Shock Wedge (M = 2.0, theta = 10 deg)",
         &format!(
-            "HLLC + MUSCL | BETA={:.2} DEG (EXACT {:.2}, {:.2}%) | M2={:.4} ({:.2}%) | WHITE: THETA-BETA-M",
+            "HLLC+MUSCL | beta={:.2} deg (exact {:.2}, {:.2}%) | M2={:.4} ({:.2}%) | White: theta-beta-M",
             b.sim, b.exact, b.err_pct, w_res.mach_down.sim, w_res.mach_down.err_pct
         ),
         PngColormap::Turbo,
@@ -1203,10 +1216,15 @@ fn render_07_08_euler2d(out_dir: &Path) -> Result<(), String> {
     let xi = r_res.x_imp.unwrap();
     render_euler2d_field_png(
         &r_res,
-        "08. 2D COMPRESSIBLE EULER — 3-REGION REGULAR SHOCK REFLECTION (M=2.9, THETA=10.94 DEG)",
+        "08. 2D Euler 3-Region Regular Shock Reflection (M = 2.9, theta = 10.94 deg)",
         &format!(
-            "HLLC + MUSCL | X_IMP={:.3} (EXACT {:.3}, ERR {:.2}%) | M3={:.4} (ERR {:.2}%) | P3/P1={:.3} (ERR {:.2}%)",
-            xi.sim, xi.exact, xi.err_pct, r_res.mach_down.sim, r_res.mach_down.err_pct, r_res.p_ratio.sim, r_res.p_ratio.err_pct
+            "HLLC+MUSCL | x_imp={:.3} m (err {:.2}%) | M3={:.4} ({:.2}%) | p3/p1={:.3} ({:.2}%)",
+            xi.sim,
+            xi.err_pct,
+            r_res.mach_down.sim,
+            r_res.mach_down.err_pct,
+            r_res.p_ratio.sim,
+            r_res.p_ratio.err_pct
         ),
         PngColormap::Plasma,
         false,
@@ -1227,9 +1245,9 @@ fn render_09_heatsink_pareto(out_dir: &Path) -> Result<(), String> {
     let hs = &rep.representative_result;
 
     let mut c = init_frame(
-        "09. FINNED HEAT SINK 2D CHT + PARETO FRONT (ALUMINUM 6061 VS PURE COPPER, PER 1 M DEPTH)",
+        "09. Finned Heat Sink 2D CHT & Pareto Front (Al 6061 vs Copper, per 1 m depth)",
         &format!(
-            "MONOLITHIC HARMONIC-MEAN CHT | E_IMB={:.2e} | FLUX JUMP={:.2e} | {} DESIGNS, {} PARETO OPTIMAL",
+            "Harmonic-mean CHT | e_imb={:.2e} | flux jump={:.2e} | {} designs, {} Pareto optimal",
             hs.energy_imbalance,
             hs.flux_jump_rel,
             rep.points.len(),
@@ -1238,7 +1256,7 @@ fn render_09_heatsink_pareto(out_dir: &Path) -> Result<(), String> {
         &THEME_DARK,
     );
 
-    // Left panel: 2D solid+fluid temperature contour map
+    // Left panel: 2D solid+fluid temperature contour map with crisp solid-fin separation
     let lbox = PlotBox {
         x: 46,
         y: 135,
@@ -1276,19 +1294,33 @@ fn render_09_heatsink_pareto(out_dir: &Path) -> Result<(), String> {
             ly,
         );
         let col = PngColormap::Turbo.sample(((cell.temp_k - tmin) * inv).clamp(0.0, 1.0));
-        c.fill_rect(
-            x0p.floor() as i32,
-            y0p.floor() as i32,
-            (x1p - x0p).ceil().max(1.0) as i32,
-            (y1p - y0p).ceil().max(1.0) as i32,
-            col,
-        );
+        let rx = x0p.floor() as i32;
+        let ry = y0p.floor() as i32;
+        let rw = (x1p - x0p).ceil().max(1.0) as i32;
+        let rh = (y1p - y0p).ceil().max(1.0) as i32;
+        c.fill_rect(rx, ry, rw, rh, col);
+        if cell.is_solid {
+            // Subtle metallic hatch dots distinguishing solid fins & base from fluid domain
+            if (rx + ry) % 8 < 2 {
+                c.fill_rect(rx + rw / 2, ry + rh / 2, 2, 2, [245, 248, 255, 130]);
+            }
+        }
     }
+    // Crisp white solid-fluid interface border along top of base plate
+    let (_, y_base_px) = lbox.map(0.0, hs.params.t_base, 0.0, lx, 0.0, ly);
+    c.draw_line(
+        lbox.x as f64,
+        y_base_px,
+        (lbox.x + lbox.w) as f64,
+        y_base_px,
+        1.8,
+        [248, 250, 252, 220],
+    );
     c.stroke_rect(lbox.x, lbox.y, lbox.w, lbox.h, 2, THEME_DARK.border);
     c.draw_text(
         lbox.x + 8,
         lbox.y - 24,
-        "2D CHT TEMPERATURE MAP T(X,Y) [K]",
+        "2D CHT Temperature T(x,y) [K] (hatched = solid)",
         2,
         THEME_DARK.text,
     );
@@ -1338,8 +1370,8 @@ fn render_09_heatsink_pareto(out_dir: &Path) -> Result<(), String> {
         wmax_mw,
         rmin,
         rmax,
-        "W_PUMP [MW/M]",
-        "PARETO: R_TH [K/W] (BLUE=AL, AMBER=CU)",
+        "W_pump [mW/m]",
+        "R_th [K/W] (Blue=Al, Amber=Cu)",
         &THEME_DARK,
     );
     // Pareto frontier polyline
@@ -1431,9 +1463,9 @@ fn render_10_tmr_uplus(out_dir: &Path) -> Result<(), String> {
     }
 
     let mut c = init_frame(
-        "10. NASA TMR 2DZP FLAT PLATE (RE_UNIT=5E6, Y+_1 < 1) — VISCOUS SUBLAYER TO LOG-LAW U+(LOG10 Y+)",
+        "10. NASA TMR 2DZP Flat Plate (Re/L = 5e6, y+_1 < 1) - u+(log10 y+)",
         &format!(
-            "WALL-RESOLVED K-OMEGA SST (Y+_1={y1_plus:.2}) | CYAN: OK-CFD SST | RED DOTS: NASA TMR RAW DATA (N={})",
+            "Wall-resolved k-omega SST (y+_1 = {y1_plus:.2}) | Cyan: OK-CFD SST | Red: NASA TMR Raw (n={})",
             tmr_pts.len()
         ),
         &THEME_DARK,
@@ -1451,8 +1483,8 @@ fn render_10_tmr_uplus(out_dir: &Path) -> Result<(), String> {
         3.6,
         0.0,
         30.0,
-        "LOG10(Y+)",
-        "U+ = U / U_TAU  (SUBLAYER U+=Y+  &  LOG-LAW 2.44 LN(Y+)+5.0)",
+        "log10(y+)",
+        "u+ = u / u_tau  (sublayer u+ = y+, log-law 2.44 ln(y+) + 5.0)",
         &THEME_DARK,
     );
     // Plot analytical viscous sublayer (u+ = y+, y+ <= 11) and log-law (y+ >= 15) in muted gray
@@ -1495,21 +1527,21 @@ fn render_10_tmr_uplus(out_dir: &Path) -> Result<(), String> {
     c.draw_text(
         pbox.x + 28,
         pbox.y + 44,
-        "CYAN LINE: OK-CFD WALL-RESOLVED SST (Y+ < 1)",
+        "Cyan line: OK-CFD wall-resolved SST (y+ < 1)",
         2,
         [56, 189, 248, 255],
     );
     c.draw_text(
         pbox.x + 28,
         pbox.y + 68,
-        "RED DOTS:  NASA TMR RAW DATA (2DZP SSTV)",
+        "Red dots:  NASA TMR raw data (2DZP SST-V)",
         2,
         [239, 68, 68, 255],
     );
     c.draw_text(
         pbox.x + 28,
         pbox.y + 92,
-        "GRAY LINE: ANALYTICAL SUBLAYER & LOG-LAW",
+        "Gray line: analytical sublayer & log-law",
         2,
         THEME_DARK.sub,
     );

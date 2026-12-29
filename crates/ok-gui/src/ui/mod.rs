@@ -157,6 +157,7 @@ impl ToolDrawers {
 }
 
 pub use about_modal::{about_raw_fa_labels, draw_about_modal};
+pub use charts::{compute_nice_ticks, draw_multi_xy_canvas, format_nice_tick, MultiChartSeries};
 pub use compare_panel::compare_raw_fa_labels;
 pub use console_dock::{
     console_dock_raw_fa_labels, draw_console_dock, ConsoleDockTab, ConsoleEntry, ConsoleLevel,
@@ -180,7 +181,7 @@ pub use status_bar::{status_bar_raw_fa_labels, StatusBarInput};
 pub use task_page::{draw_task_page, task_page_raw_fa_labels, TaskPageAction, TaskPageState};
 pub use theme::{
     apply_theme, contrast_ratio, icon_label_button, paint_status_glyph, relative_luminance,
-    IconKind, Palette, StatusGlyph, ThemeMode,
+    DesignTokens, IconKind, Palette, StatusGlyph, ThemeMode,
 };
 pub use view3d::{
     draw_view3d_canvas, extract_slice_samples, view3d_raw_fa_labels, OrbitCamera, SliceAxis,

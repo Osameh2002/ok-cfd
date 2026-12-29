@@ -157,11 +157,14 @@ pub enum IconKind {
     Pipe,
     Cht,
     CheckOk,
+    // Phase 28 unified visual identity additions
+    Cube3d,
+    Benchmark,
 }
 
 impl IconKind {
-    /// Complete list of all 36 Clean-Room vector icons.
-    pub const ALL: [Self; 36] = [
+    /// Complete list of all 38 Clean-Room vector icons.
+    pub const ALL: [Self; 38] = [
         Self::OkLogo,
         Self::Open,
         Self::Save,
@@ -198,6 +201,8 @@ impl IconKind {
         Self::Pipe,
         Self::Cht,
         Self::CheckOk,
+        Self::Cube3d,
+        Self::Benchmark,
     ];
 
     /// Semantic color family for this icon.
@@ -215,7 +220,8 @@ impl IconKind {
             | Self::ChevronDown
             | Self::Console
             | Self::CutLine
-            | Self::Pipe => IconFamily::EngineeringBlue,
+            | Self::Pipe
+            | Self::Cube3d => IconFamily::EngineeringBlue,
 
             Self::Physics
             | Self::Boundary
@@ -227,7 +233,9 @@ impl IconKind {
 
             Self::Thermal | Self::Materials | Self::Cht | Self::Sun => IconFamily::ThermalAmber,
 
-            Self::Compressible | Self::Sweep | Self::AiSpark | Self::Moon => IconFamily::AeroPurple,
+            Self::Compressible | Self::Sweep | Self::AiSpark | Self::Moon | Self::Benchmark => {
+                IconFamily::AeroPurple
+            }
 
             Self::Play | Self::CheckOk | Self::Results => IconFamily::ReadyEmerald,
 
@@ -240,33 +248,36 @@ impl IconKind {
     }
 }
 
-/// Draw the redesigned modern layered `OK CFD` vector emblem (zero external assets).
+/// Draw the redesigned `OK CFD` geometric aerospace/CFD brand emblem (zero external assets).
+/// Scales cleanly at 16px (ribbon), 26px (welcome), and 56px (about modal) in both themes.
 pub fn paint_ok_brand_logo(painter: &Painter, rect: Rect, mode: ThemeMode) {
     let s = rect.width().min(rect.height()).max(12.0);
     let sq = Rect::from_center_size(rect.center(), Vec2::splat(s));
-    let cr = CornerRadius::same((s * 0.24).round().clamp(3.0, 14.0) as u8);
+    let cr = CornerRadius::same((s * 0.25).round().clamp(3.0, 14.0) as u8);
 
-    // Layered deep-blue -> vibrant-royal -> cyan top sheen
+    // Layered deep-slate-navy -> royal-cobalt gradient simulation + crisp cyan rim
     let base_col = match mode {
-        ThemeMode::CadDark => Color32::from_rgb(0x0B, 0x3D, 0x91),
-        ThemeMode::EngineeringLight => Color32::from_rgb(0x0B, 0x52, 0xB8),
+        ThemeMode::CadDark => Color32::from_rgb(0x0A, 0x2A, 0x6B),
+        ThemeMode::EngineeringLight => Color32::from_rgb(0x0B, 0x44, 0xA6),
     };
-    let mid_col = Color32::from_rgb(0x0E, 0x6E, 0xD8);
-    let sheen_col = Color32::from_rgba_unmultiplied(0x22, 0xD3, 0xEE, 72);
+    let upper_col = Color32::from_rgb(0x10, 0x61, 0xC9);
+    let sheen_col = Color32::from_rgba_unmultiplied(0x38, 0xBD, 0xF8, 62);
+    let rim_col = Color32::from_rgba_unmultiplied(0x67, 0xE8, 0xF9, 195);
+
     painter.rect_filled(sq, cr, base_col);
-    let inner = sq.shrink(s * 0.08);
+    let inner = sq.shrink(s * 0.06);
     painter.rect_filled(
         Rect::from_min_max(
             inner.min,
-            Pos2::new(inner.right(), sq.center().y + s * 0.10),
+            Pos2::new(inner.right(), sq.center().y + s * 0.06),
         ),
         cr,
-        mid_col,
+        upper_col,
     );
     painter.rect_filled(
         Rect::from_min_max(
-            Pos2::new(sq.left() + s * 0.10, sq.top() + s * 0.07),
-            Pos2::new(sq.right() - s * 0.10, sq.top() + s * 0.30),
+            Pos2::new(sq.left() + s * 0.09, sq.top() + s * 0.06),
+            Pos2::new(sq.right() - s * 0.09, sq.top() + s * 0.26),
         ),
         cr,
         sheen_col,
@@ -274,50 +285,61 @@ pub fn paint_ok_brand_logo(painter: &Painter, rect: Rect, mode: ThemeMode) {
     painter.rect_stroke(
         sq,
         cr,
-        Stroke::new(
-            (s * 0.045).max(0.8),
-            Color32::from_rgba_unmultiplied(0x67, 0xE8, 0xF9, 175),
-        ),
+        Stroke::new((s * 0.042).clamp(0.9, 2.0), rim_col),
         egui::StrokeKind::Inside,
     );
 
     let c = sq.center();
-    let sw = (s * 0.105).clamp(1.2, 3.6);
-    // Vortex-ring 'O'
-    let o_ctr = Pos2::new(c.x - s * 0.17, c.y + s * 0.01);
-    painter.circle_stroke(o_ctr, s * 0.19, Stroke::new(sw, Color32::WHITE));
+    // Subtle laminar S-streamline arc sweeping across the lower third of the badge
+    let wave_col = Color32::from_rgba_unmultiplied(0x22, 0xD3, 0xEE, 115);
+    let wave_pts = vec![
+        Pos2::new(sq.left() + s * 0.14, c.y + s * 0.30),
+        Pos2::new(c.x - s * 0.10, c.y + s * 0.22),
+        Pos2::new(c.x + s * 0.10, c.y + s * 0.33),
+        Pos2::new(sq.right() - s * 0.14, c.y + s * 0.24),
+    ];
+    painter.add(egui::Shape::line(
+        wave_pts,
+        Stroke::new((s * 0.055).clamp(0.9, 2.2), wave_col),
+    ));
+
+    let sw = (s * 0.098).clamp(1.25, 3.5);
+    // Vortex-ring 'O' centered slightly above the streamline wave
+    let o_ctr = Pos2::new(c.x - s * 0.18, c.y - s * 0.03);
+    painter.circle_stroke(o_ctr, s * 0.18, Stroke::new(sw, Color32::WHITE));
     painter.circle_stroke(
         o_ctr,
-        s * 0.105,
-        Stroke::new(sw * 0.55, Color32::from_rgb(0x67, 0xE8, 0xF9)),
+        s * 0.095,
+        Stroke::new((sw * 0.52).max(0.8), Color32::from_rgb(0x67, 0xE8, 0xF9)),
     );
 
-    // Aerodynamic chevron 'K'
-    let kx = c.x + s * 0.08;
-    let cyan = Color32::from_rgb(0x22, 0xD3, 0xEE);
+    // Precision supersonic chevron 'K'
+    let kx = c.x + s * 0.07;
+    let ky = c.y - s * 0.03;
+    let cyan = Color32::from_rgb(0x38, 0xED, 0xF8);
     painter.line_segment(
-        [Pos2::new(kx, c.y - s * 0.22), Pos2::new(kx, c.y + s * 0.22)],
+        [Pos2::new(kx, ky - s * 0.20), Pos2::new(kx, ky + s * 0.20)],
         Stroke::new(sw, Color32::WHITE),
     );
     painter.line_segment(
         [
-            Pos2::new(kx + s * 0.01, c.y),
-            Pos2::new(kx + s * 0.21, c.y - s * 0.21),
+            Pos2::new(kx + s * 0.01, ky),
+            Pos2::new(kx + s * 0.20, ky - s * 0.19),
         ],
-        Stroke::new(sw * 0.95, cyan),
+        Stroke::new(sw * 0.92, cyan),
     );
     painter.line_segment(
         [
-            Pos2::new(kx + s * 0.01, c.y),
-            Pos2::new(kx + s * 0.21, c.y + s * 0.21),
+            Pos2::new(kx + s * 0.01, ky),
+            Pos2::new(kx + s * 0.20, ky + s * 0.19),
         ],
-        Stroke::new(sw * 0.95, cyan),
+        Stroke::new(sw * 0.92, cyan),
     );
 
-    // Tiny emerald convergence beacon
+    // Emerald readiness beacon
     painter.circle_filled(
-        Pos2::new(sq.right() - s * 0.17, sq.top() + s * 0.17),
-        (s * 0.07).max(1.4),
+        Pos2::new(sq.right() - s * 0.16, sq.top() + s * 0.16),
+        (s * 0.068).clamp(1.3, 3.6),
         Color32::from_rgb(0x34, 0xD3, 0x99),
     );
 }
@@ -400,12 +422,13 @@ fn draw_layered_glyph(
     secondary: Color32,
     mode: ThemeMode,
 ) {
-    let c = rect.center();
     let s = rect.width().min(rect.height()).max(8.0);
-    let r = s * 0.43;
-    let sw = (s * 0.095).clamp(1.1, 2.2);
+    let sq = Rect::from_center_size(rect.center(), Vec2::splat(s));
+    let c = sq.center();
+    let r = s * 0.42;
+    let sw = (s * 0.088).clamp(1.2, 2.1);
     let stroke = Stroke::new(sw, primary);
-    let stroke2 = Stroke::new((sw * 0.85).max(0.9), secondary);
+    let stroke2 = Stroke::new((sw * 0.85).max(0.95), secondary);
     let soft_fill = Color32::from_rgba_unmultiplied(
         primary.r(),
         primary.g(),
@@ -1092,6 +1115,70 @@ fn draw_layered_glyph(
                 ],
                 Stroke::new(sw * 1.2, primary),
             );
+        }
+        IconKind::Cube3d => {
+            // Isometric 3D wireframe cube with subtle top face fill
+            let top = vec![
+                Pos2::new(c.x, c.y - r * 0.88),
+                Pos2::new(c.x + r * 0.78, c.y - r * 0.42),
+                Pos2::new(c.x, c.y + r * 0.02),
+                Pos2::new(c.x - r * 0.78, c.y - r * 0.42),
+            ];
+            painter.add(egui::Shape::convex_polygon(top, soft_fill, Stroke::NONE));
+            let hex = vec![
+                Pos2::new(c.x, c.y - r * 0.88),
+                Pos2::new(c.x + r * 0.78, c.y - r * 0.42),
+                Pos2::new(c.x + r * 0.78, c.y + r * 0.46),
+                Pos2::new(c.x, c.y + r * 0.90),
+                Pos2::new(c.x - r * 0.78, c.y + r * 0.46),
+                Pos2::new(c.x - r * 0.78, c.y - r * 0.42),
+            ];
+            painter.add(egui::Shape::closed_line(hex, stroke));
+            painter.line_segment(
+                [
+                    Pos2::new(c.x, c.y + r * 0.02),
+                    Pos2::new(c.x, c.y + r * 0.90),
+                ],
+                stroke2,
+            );
+            painter.line_segment(
+                [
+                    Pos2::new(c.x - r * 0.78, c.y - r * 0.42),
+                    Pos2::new(c.x, c.y + r * 0.02),
+                ],
+                stroke2,
+            );
+            painter.line_segment(
+                [
+                    Pos2::new(c.x + r * 0.78, c.y - r * 0.42),
+                    Pos2::new(c.x, c.y + r * 0.02),
+                ],
+                stroke2,
+            );
+        }
+        IconKind::Benchmark => {
+            // Precision speedometer / throughput bar chart glyph
+            let base_y = c.y + r * 0.72;
+            painter.line_segment(
+                [
+                    Pos2::new(c.x - r * 0.82, base_y),
+                    Pos2::new(c.x + r * 0.84, base_y),
+                ],
+                stroke,
+            );
+            let bars = [
+                (-0.56_f32, 0.36_f32, secondary),
+                (-0.14_f32, 0.62_f32, primary),
+                (0.28_f32, 0.88_f32, accent_alt),
+            ];
+            for (bx, bh, col) in bars {
+                let rect_b = Rect::from_min_max(
+                    Pos2::new(c.x + r * bx, base_y - r * bh * 1.45),
+                    Pos2::new(c.x + r * (bx + 0.28), base_y),
+                );
+                painter.rect_filled(rect_b, 1.5, col);
+            }
+            painter.circle_filled(Pos2::new(c.x + r * 0.42, c.y - r * 0.72), sw, amber);
         }
     }
 }

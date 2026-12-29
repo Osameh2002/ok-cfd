@@ -355,22 +355,29 @@ pub fn draw_outline_tree(
     patch_names: &[String],
     selected_patch: Option<&str>,
 ) -> OutlineTreeEvent {
+    let tok = pal.tokens();
     let mut evt = OutlineTreeEvent::None;
 
-    ui.horizontal(|ui| {
-        let ic_r = ui
-            .allocate_exact_size(Vec2::splat(16.0), egui::Sense::hover())
-            .0;
-        paint_icon_themed(ui.painter(), ic_r, IconKind::Geometry, pal, true);
-        ui.label(
-            RichText::new(lang.t("Outline Tree", "مرورگر مدل"))
-                .strong()
-                .size(12.8)
-                .color(pal.text_primary),
-        );
-    });
-    ui.add_space(2.0);
-    ui.separator();
+    egui::Frame::new()
+        .fill(tok.panel_header_bg)
+        .stroke(Stroke::new(tok.stroke_hairline, tok.divider))
+        .corner_radius(CornerRadius::same(tok.radius_sm))
+        .inner_margin(Margin::symmetric(6, 4))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                let ic_r = ui
+                    .allocate_exact_size(Vec2::splat(16.0), egui::Sense::hover())
+                    .0;
+                paint_icon_themed(ui.painter(), ic_r, IconKind::Geometry, pal, true);
+                ui.label(
+                    RichText::new(lang.t("Outline Tree", "مرورگر مدل"))
+                        .strong()
+                        .size(tok.font_section)
+                        .color(pal.text_primary),
+                );
+            });
+        });
+    ui.add_space(tok.space_xs);
 
     for branch in OutlineBranch::ALL {
         let b_idx = branch.idx();

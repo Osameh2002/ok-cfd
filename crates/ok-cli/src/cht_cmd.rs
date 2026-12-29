@@ -14,7 +14,7 @@ use ok_solver::{
 };
 use serde_json::json;
 
-const RELEASE_LABEL: &str = "v1.0.0";
+const RELEASE_LABEL: &str = "v1.1.0";
 
 fn render_cht_svg(res: &ChtResult) -> String {
     let w = 640.0_f64;

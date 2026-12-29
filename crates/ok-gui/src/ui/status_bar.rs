@@ -92,10 +92,11 @@ pub fn take_status_about_click(ctx: &egui::Context) -> bool {
 
 /// Draw the fixed bottom Status Bar spanning the full window width.
 pub fn draw_status_bar(ctx: &egui::Context, lang: Lang, pal: &Palette, inp: &StatusBarInput<'_>) {
+    let tok = pal.tokens();
     let frame = egui::Frame::new()
         .fill(pal.status_bar_bg)
-        .stroke(Stroke::new(1.0_f32, pal.border))
-        .inner_margin(Margin::symmetric(8, 3));
+        .stroke(Stroke::new(tok.stroke_normal, pal.border))
+        .inner_margin(Margin::symmetric(10, 4));
 
     egui::TopBottomPanel::bottom("ok_status_bar")
         .frame(frame)

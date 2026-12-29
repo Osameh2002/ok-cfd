@@ -767,9 +767,11 @@ fn main() -> ExitCode {
             println!("license: {OK_LICENSE} (Clean-Room)");
             println!("schema_version: {SCHEMA_VERSION}");
             println!(
-                "phase: 27 / v1.0.0 (Student Edition Flagship: ComputeGovernor + ok-cfd bench, 2D Euler Prandtl-Meyer & Diamond Airfoil Shock-Expansion, Incropera Double-Pipe Heat Exchanger LMTD/e-NTU, True Smooth Contours + 4 Colormaps + Live NASA TMR Overlay + Clean-Room PNG & 10 Showcase Renders; builds on Phase 26 v1.0.0-rc9, Phase 25 v1.0.0-rc8, Phase 24 v1.0.0-rc7, Phase 23 v1.0.0-rc6, Phase 22 v1.0.0-rc5, Phase 21 v1.0.0-rc4, Phase 20 v1.0.0-rc3, Phase 19 v1.0.0-rc2, Phase 18 v1.0.0-rc1, Phase 17 v0.9.10-beta, Phase 16 v0.9.9-beta, Phase 15 v0.9.8-beta, Phase 14 v0.9.7-beta, Phase 13 v0.9.6-beta, Phase 12 v0.9.5-beta, Phase 11 v1.0.0-rc1, Phase 10 v0.9.4-rc1, Phase 9 v0.9.3-rc1, Phase 8 v0.9.2, Phase 7 v0.9.1)"
+                "phase: 28 / v1.1.0 (Visual Identity, Interactive Charts & Single-Channel Perf: Unified DesignTokens/URLs/38 Icons, Lowercase SI Showcase PNGs, FP32-AMG/FP64-Outer PCG, RCM vs Morton Reordering, Zlib Binary VTU & Real VRAM Detection; builds on Phase 27 v1.0.0, Phase 26 v1.0.0-rc9, Phase 25 v1.0.0-rc8, Phase 24 v1.0.0-rc7, Phase 23 v1.0.0-rc6, Phase 22 v1.0.0-rc5, Phase 21 v1.0.0-rc4, Phase 20 v1.0.0-rc3, Phase 19 v1.0.0-rc2, Phase 18 v1.0.0-rc1, Phase 7 v0.9.1)"
             );
-            println!("release_target: v1.0.0 (internal crate version 0.1.0 kept for frozen Phase 0 contract)");
+            println!("release_target: v1.1.0 (internal crate version 0.1.0 kept for frozen Phase 0 contract)");
+            println!("repository: {}", ok_core::REPO_URL);
+            println!("releases: {}", ok_core::LATEST_RELEASE_URL);
             println!("modules:");
             println!("  ok-core   : implemented (schema, sha256, gci 2D/3D)");
             println!(

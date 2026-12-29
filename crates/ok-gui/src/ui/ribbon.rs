@@ -248,19 +248,20 @@ pub struct RibbonState<'a> {
 /// Render the clean, uncluttered single-row Quick Access Header.
 pub fn draw_ribbon(ctx: &egui::Context, state: &mut RibbonState<'_>) -> RibbonAction {
     let pal = Palette::for_mode(state.theme);
+    let tok = pal.tokens();
     let l = state.lang;
     let mut action = RibbonAction::None;
 
     let frame = egui::Frame::new()
         .fill(pal.ribbon_bg)
         .inner_margin(Margin::symmetric(10, 6))
-        .stroke(Stroke::new(1.0_f32, pal.border));
+        .stroke(Stroke::new(tok.stroke_normal, pal.border));
 
     egui::TopBottomPanel::top("ok_cad_ribbon")
         .frame(frame)
         .show(ctx, |ui| {
             ui.horizontal(|ui| {
-                // Brand emblem + crisp release badge
+                // Cluster 1: Brand identity + release pill
                 let logo_rect = ui
                     .allocate_exact_size(Vec2::splat(26.0), egui::Sense::hover())
                     .0;
@@ -268,25 +269,26 @@ pub fn draw_ribbon(ctx: &egui::Context, state: &mut RibbonState<'_>) -> RibbonAc
                 ui.label(
                     RichText::new("OK CFD")
                         .strong()
-                        .size(14.5)
+                        .size(tok.font_title)
                         .color(pal.text_primary),
                 );
                 egui::Frame::new()
                     .fill(pal.accent_soft)
-                    .corner_radius(CornerRadius::same(4))
+                    .stroke(Stroke::new(tok.stroke_hairline, pal.accent))
+                    .corner_radius(CornerRadius::same(tok.radius_sm))
                     .inner_margin(Margin::symmetric(6, 2))
                     .show(ui, |ui| {
                         ui.label(
                             RichText::new(state.release_label)
                                 .monospace()
-                                .small()
+                                .size(tok.font_caption)
                                 .color(pal.accent_text),
                         );
                     });
 
                 ribbon_sep(ui, &pal, 22.0);
 
-                // Essential Quick-Access tools only (drawers live cleanly inside Outline Tree)
+                // Cluster 2: Project Actions (Open, Save, Labs, Quick Start)
                 if icon_label_button(
                     ui,
                     IconKind::Open,
@@ -335,6 +337,24 @@ pub fn draw_ribbon(ctx: &egui::Context, state: &mut RibbonState<'_>) -> RibbonAc
                 {
                     action = RibbonAction::ToggleLabsDrawer;
                 }
+
+                ribbon_sep(ui, &pal, 22.0);
+
+                // Cluster 3: Active Workflow Step pill & View Controls
+                egui::Frame::new()
+                    .fill(tok.panel_header_bg)
+                    .stroke(Stroke::new(tok.stroke_hairline, tok.divider))
+                    .corner_radius(CornerRadius::same(tok.radius_sm))
+                    .inner_margin(Margin::symmetric(7, 2))
+                    .show(ui, |ui| {
+                        ui.label(
+                            RichText::new(state.active_tab.label(l))
+                                .size(tok.font_caption)
+                                .strong()
+                                .color(pal.accent_text),
+                        );
+                    });
+
                 if icon_label_button(
                     ui,
                     IconKind::FitView,
@@ -352,13 +372,27 @@ pub fn draw_ribbon(ctx: &egui::Context, state: &mut RibbonState<'_>) -> RibbonAc
                 {
                     action = RibbonAction::FitView;
                 }
+                if icon_label_button(
+                    ui,
+                    IconKind::Cube3d,
+                    "3D",
+                    false,
+                    state.has_snapshot,
+                    &pal,
+                    None,
+                )
+                .on_hover_text(l.t("Toggle 3D Orbit & Slice View", "تغییر نمای سه‌بعدی و برش"))
+                .clicked()
+                {
+                    action = RibbonAction::ToggleView3d;
+                }
 
                 if state.running {
                     ribbon_sep(ui, &pal, 20.0);
                     ui.label(
                         RichText::new(state.live_iter_label)
                             .monospace()
-                            .small()
+                            .size(tok.font_mono)
                             .color(pal.warning),
                     );
                 }

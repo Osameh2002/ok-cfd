@@ -8,11 +8,17 @@ pub mod amg;
 pub mod governor;
 #[cfg(feature = "gpu")]
 pub mod gpu;
+pub mod reorder;
 
-pub use amg::{AmgConfig, AmgWorkspace, CsrMatrix, PARALLEL_THRESHOLD};
+pub use amg::{AmgConfig, AmgMixedWorkspace, AmgWorkspace, CsrMatrix, PARALLEL_THRESHOLD};
 pub use governor::{
     build_laplacian_2d, run_in_thread_pool, CalibrationProfile, ComputeGovernor, GovernorDecision,
     HardwareSnapshot, MemoryEstimate, PowerProfile, RuntimeTelemetry, SolverWorkloadKind,
+};
+pub use reorder::{
+    compute_morton_permutation, compute_rcm_permutation, detect_host_dedicated_vram_bytes,
+    matrix_bandwidth, permute_ldu, process_peak_rss_bytes, unpermute_solution, CellPermutation,
+    ReorderStrategy,
 };
 
 /// Requested linear-solver execution backend (`--backend auto|cpu|gpu`).
@@ -219,6 +225,8 @@ pub enum Preconditioner {
     SymmetricGaussSeidel,
     /// Aggregation-based Algebraic Multigrid (V-cycle, SPD for PCG pressure Poisson).
     Amg,
+    /// Mixed-precision `FP32` inner AMG V-cycle (`u32` indices) + strict `FP64` outer PCG.
+    AmgMixed,
 }
 
 /// Alias matching Phase 5 API terminology.
@@ -275,6 +283,8 @@ pub struct LinearSolverWorkspace {
 
     /// Optional prebuilt Aggregation AMG hierarchy for zero-allocation PCG V-cycles.
     amg: Option<AmgWorkspace>,
+    /// Optional compact mixed-precision `FP32+u32` AMG hierarchy (outer PCG remains `f64`).
+    amg_mixed: Option<AmgMixedWorkspace>,
 }
 
 impl LinearSolverWorkspace {
@@ -340,12 +350,23 @@ impl LinearSolverWorkspace {
             u_col,
             u_face,
             amg: None,
+            amg_mixed: None,
         }
     }
 
     /// Build or rebuild the internal [`AmgWorkspace`] hierarchy for `mat`.
     pub fn build_amg(&mut self, mat: &LduMatrix, owners: &[usize], neighbors: &[usize]) {
         self.amg = Some(AmgWorkspace::build(
+            mat,
+            owners,
+            neighbors,
+            AmgConfig::default(),
+        ));
+    }
+
+    /// Build or rebuild the compact mixed-precision [`AmgMixedWorkspace`] (`FP32+u32` V-cycle).
+    pub fn build_amg_mixed(&mut self, mat: &LduMatrix, owners: &[usize], neighbors: &[usize]) {
+        self.amg_mixed = Some(AmgMixedWorkspace::build(
             mat,
             owners,
             neighbors,
@@ -368,6 +389,12 @@ impl LinearSolverWorkspace {
     #[must_use]
     pub fn amg(&self) -> Option<&AmgWorkspace> {
         self.amg.as_ref()
+    }
+
+    /// Access the current mixed-precision `FP32+u32` AMG diagnostics (`None` if not built).
+    #[must_use]
+    pub fn amg_mixed(&self) -> Option<&AmgMixedWorkspace> {
+        self.amg_mixed.as_ref()
     }
 
     fn prepare_inv_diag(&mut self, mat: &LduMatrix) -> bool {
@@ -428,6 +455,8 @@ impl LinearSolverWorkspace {
         // so pass a helper directly on fields without aliasing `self`.
         if matches!(precond, Preconditioner::Amg) && self.amg.is_none() {
             self.build_amg(mat, owners, neighbors);
+        } else if matches!(precond, Preconditioner::AmgMixed) && self.amg_mixed.is_none() {
+            self.build_amg_mixed(mat, owners, neighbors);
         }
 
         apply_precond_split(
@@ -441,6 +470,7 @@ impl LinearSolverWorkspace {
             &self.u_col,
             &self.u_face,
             self.amg.as_mut(),
+            self.amg_mixed.as_mut(),
             &self.r,
             &mut self.z,
         );
@@ -501,6 +531,7 @@ impl LinearSolverWorkspace {
                 &self.u_col,
                 &self.u_face,
                 self.amg.as_mut(),
+                self.amg_mixed.as_mut(),
                 &self.r,
                 &mut self.z,
             );
@@ -614,6 +645,7 @@ impl LinearSolverWorkspace {
                 &self.u_col,
                 &self.u_face,
                 self.amg.as_mut(),
+                self.amg_mixed.as_mut(),
                 &self.p,
                 &mut self.p_hat,
             );
@@ -655,6 +687,7 @@ impl LinearSolverWorkspace {
                 &self.u_col,
                 &self.u_face,
                 self.amg.as_mut(),
+                self.amg_mixed.as_mut(),
                 &self.s,
                 &mut self.s_hat,
             );
@@ -726,6 +759,7 @@ fn apply_precond_split(
     u_col: &[usize],
     u_face: &[usize],
     amg: Option<&mut AmgWorkspace>,
+    amg_mixed: Option<&mut AmgMixedWorkspace>,
     src: &[f64],
     dst: &mut [f64],
 ) {
@@ -737,6 +771,15 @@ fn apply_precond_split(
         }
         Preconditioner::Amg => {
             if let Some(ws) = amg {
+                ws.apply(src, dst);
+            } else {
+                for ((di, &si), &inv) in dst.iter_mut().zip(src.iter()).zip(inv_diag.iter()) {
+                    *di = si * inv;
+                }
+            }
+        }
+        Preconditioner::AmgMixed => {
+            if let Some(ws) = amg_mixed {
                 ws.apply(src, dst);
             } else {
                 for ((di, &si), &inv) in dst.iter_mut().zip(src.iter()).zip(inv_diag.iter()) {

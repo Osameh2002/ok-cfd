@@ -17,7 +17,7 @@ use ok_solver::{
     SstSolver,
 };
 
-const RELEASE_LABEL: &str = "v1.0.0";
+const RELEASE_LABEL: &str = "v1.1.0";
 
 #[derive(Debug, Clone)]
 struct AirfoilPolarRow {

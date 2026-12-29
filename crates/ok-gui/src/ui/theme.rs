@@ -52,6 +52,30 @@ impl ThemeMode {
     }
 }
 
+/// Unified Design System tokens shared across ribbons, trees, task pages, charts, and modals.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DesignTokens {
+    pub radius_sm: u8,
+    pub radius_md: u8,
+    pub radius_lg: u8,
+    pub stroke_hairline: f32,
+    pub stroke_normal: f32,
+    pub stroke_emphasis: f32,
+    pub space_xs: f32,
+    pub space_sm: f32,
+    pub space_md: f32,
+    pub space_lg: f32,
+    pub font_title: f32,
+    pub font_section: f32,
+    pub font_body: f32,
+    pub font_mono: f32,
+    pub font_caption: f32,
+    pub surface_elevated: Color32,
+    pub panel_header_bg: Color32,
+    pub shadow_soft: Color32,
+    pub divider: Color32,
+}
+
 /// Complete semantic palette for one engineering theme.
 #[derive(Debug, Clone, Copy)]
 pub struct Palette {
@@ -92,39 +116,88 @@ pub struct Palette {
 }
 
 impl Palette {
+    /// Unified structural & typography tokens harmonized with this theme's contrast hierarchy.
+    #[must_use]
+    pub const fn tokens(&self) -> DesignTokens {
+        match self.mode {
+            ThemeMode::CadDark => DesignTokens {
+                radius_sm: 3,
+                radius_md: 6,
+                radius_lg: 10,
+                stroke_hairline: 0.85,
+                stroke_normal: 1.05,
+                stroke_emphasis: 1.5,
+                space_xs: 3.0,
+                space_sm: 6.0,
+                space_md: 10.0,
+                space_lg: 14.0,
+                font_title: 15.0,
+                font_section: 12.4,
+                font_body: 11.8,
+                font_mono: 10.5,
+                font_caption: 10.0,
+                surface_elevated: Color32::from_rgb(0x2D, 0x34, 0x41),
+                panel_header_bg: Color32::from_rgb(0x24, 0x2B, 0x36),
+                shadow_soft: Color32::from_rgba_premultiplied(0x06, 0x08, 0x0D, 0x90),
+                divider: Color32::from_rgb(0x36, 0x3F, 0x4E),
+            },
+            ThemeMode::EngineeringLight => DesignTokens {
+                radius_sm: 3,
+                radius_md: 6,
+                radius_lg: 10,
+                stroke_hairline: 0.85,
+                stroke_normal: 1.05,
+                stroke_emphasis: 1.5,
+                space_xs: 3.0,
+                space_sm: 6.0,
+                space_md: 10.0,
+                space_lg: 14.0,
+                font_title: 15.0,
+                font_section: 12.4,
+                font_body: 11.8,
+                font_mono: 10.5,
+                font_caption: 10.0,
+                surface_elevated: Color32::from_rgb(0xFF, 0xFF, 0xFF),
+                panel_header_bg: Color32::from_rgb(0xE1, 0xE7, 0xF0),
+                shadow_soft: Color32::from_rgba_premultiplied(0x14, 0x1C, 0x27, 0x22),
+                divider: Color32::from_rgb(0xCB, 0xD5, 0xE1),
+            },
+        }
+    }
+
     #[must_use]
     pub fn for_mode(mode: ThemeMode) -> Self {
         match mode {
             ThemeMode::CadDark => Self {
                 mode,
-                canvas_bg: Color32::from_rgb(0x1F, 0x23, 0x29), // #1F2329
-                panel_bg: Color32::from_rgb(0x2A, 0x2E, 0x35),  // #2A2E35
-                ribbon_bg: Color32::from_rgb(0x24, 0x28, 0x2F), // #24282F
-                card_bg: Color32::from_rgb(0x22, 0x26, 0x2C),   // #22262C
-                status_bar_bg: Color32::from_rgb(0x1A, 0x1E, 0x24),
-                border: Color32::from_rgb(0x3E, 0x44, 0x4E), // #3E444E
-                text_primary: Color32::from_rgb(0xE6, 0xEA, 0xF0), // #E6EAF0
-                text_secondary: Color32::from_rgb(0xA9, 0xB3, 0xC2),
-                accent: Color32::from_rgb(0x3B, 0x82, 0xF6), // #3B82F6
-                accent_cyan: Color32::from_rgb(0x22, 0xD3, 0xEE), // #22D3EE
+                canvas_bg: Color32::from_rgb(0x17, 0x1B, 0x23), // Deep CAD viewport slate
+                panel_bg: Color32::from_rgb(0x22, 0x27, 0x31),  // Elevated sidebar surface
+                ribbon_bg: Color32::from_rgb(0x1D, 0x22, 0x2B), // Crisp header bar
+                card_bg: Color32::from_rgb(0x1B, 0x20, 0x28),   // Recessed control card
+                status_bar_bg: Color32::from_rgb(0x14, 0x18, 0x1F),
+                border: Color32::from_rgb(0x3B, 0x44, 0x54),
+                text_primary: Color32::from_rgb(0xED, 0xF2, 0xF8), // >= 11:1 contrast on panel/card/canvas
+                text_secondary: Color32::from_rgb(0xAE, 0xB9, 0xCA),
+                accent: Color32::from_rgb(0x3B, 0x82, 0xF6),
+                accent_cyan: Color32::from_rgb(0x22, 0xD3, 0xEE),
                 accent_soft: Color32::from_rgba_premultiplied(0x16, 0x32, 0x5A, 0xFF),
                 accent_text: Color32::from_rgb(0x93, 0xC5, 0xFD),
                 success: Color32::from_rgb(0x34, 0xD3, 0x99),
                 warning: Color32::from_rgb(0xFB, 0xBF, 0x24),
                 danger: Color32::from_rgb(0xF8, 0x71, 0x71),
-                muted: Color32::from_rgb(0x8B, 0x95, 0xA5),
-                plot_bg: Color32::from_rgb(0x18, 0x1C, 0x22),
-                plot_grid: Color32::from_rgb(0x32, 0x38, 0x42),
-                plot_axis: Color32::from_rgb(0x64, 0x6E, 0x7E),
+                muted: Color32::from_rgb(0x8E, 0x9A, 0xAC),
+                plot_bg: Color32::from_rgb(0x14, 0x18, 0x20),
+                plot_grid: Color32::from_rgb(0x2B, 0x33, 0x42),
+                plot_axis: Color32::from_rgb(0x6B, 0x77, 0x8B),
                 series_u: Color32::from_rgb(0x60, 0xA5, 0xFA),
                 series_v: Color32::from_rgb(0x4A, 0xDE, 0x80),
                 series_p: Color32::from_rgb(0xFB, 0xBF, 0x24),
                 series_mass: Color32::from_rgb(0xFB, 0x71, 0x85),
                 series_xy: Color32::from_rgb(0x22, 0xD3, 0xEE),
                 wireframe: Color32::from_rgba_unmultiplied(226, 232, 240, 118),
-                vector_arrow: Color32::from_rgba_unmultiplied(245, 248, 255, 215),
-                colorbar_text: Color32::from_rgb(0xE6, 0xEA, 0xF0),
-                tooltip_bg: Color32::from_rgba_unmultiplied(20, 24, 30, 235),
+                vector_arrow: Color32::from_rgba_unmultiplied(245, 248, 255, 220),
+                colorbar_text: Color32::from_rgb(0xED, 0xF2, 0xF8),
+                tooltip_bg: Color32::from_rgba_unmultiplied(16, 20, 28, 242),
                 badge_ok_bg: Color32::from_rgb(0x14, 0x6C, 0x43),
                 badge_verif_bg: Color32::from_rgb(0x0F, 0x5F, 0x96),
                 badge_warn_bg: Color32::from_rgb(0x8A, 0x5A, 0x12),
@@ -133,34 +206,34 @@ impl Palette {
             },
             ThemeMode::EngineeringLight => Self {
                 mode,
-                canvas_bg: Color32::from_rgb(0xF3, 0xF5, 0xF8), // #F3F5F8
-                panel_bg: Color32::from_rgb(0xE8, 0xEC, 0xF1),  // #E8ECF1
-                ribbon_bg: Color32::from_rgb(0xFF, 0xFF, 0xFF), // #FFFFFF
-                card_bg: Color32::from_rgb(0xF8, 0xFA, 0xFC),   // #F8FAFC
-                status_bar_bg: Color32::from_rgb(0xDC, 0xE2, 0xEA),
-                border: Color32::from_rgb(0xC5, 0xCC, 0xD6), // #C5CCD6
-                text_primary: Color32::from_rgb(0x1E, 0x24, 0x2C), // #1E242C
+                canvas_bg: Color32::from_rgb(0xF1, 0xF5, 0xF9), // Crisp blueprint paper
+                panel_bg: Color32::from_rgb(0xE8, 0xEE, 0xF5),  // Subtle cool-slate sidebar
+                ribbon_bg: Color32::from_rgb(0xFF, 0xFF, 0xFF), // Clean white header
+                card_bg: Color32::from_rgb(0xFA, 0xFC, 0xFE),   // Elevated white card
+                status_bar_bg: Color32::from_rgb(0xDD, 0xE5, 0xEE),
+                border: Color32::from_rgb(0xC2, 0xCC, 0xD8),
+                text_primary: Color32::from_rgb(0x14, 0x1C, 0x27), // >= 12:1 contrast on panel/card/canvas
                 text_secondary: Color32::from_rgb(0x47, 0x55, 0x69),
-                accent: Color32::from_rgb(0x0B, 0x63, 0xCE), // #0B63CE
+                accent: Color32::from_rgb(0x0B, 0x63, 0xCE),
                 accent_cyan: Color32::from_rgb(0x02, 0x84, 0xC7),
                 accent_soft: Color32::from_rgb(0xDB, 0xEA, 0xFE),
-                accent_text: Color32::from_rgb(0x0B, 0x4F, 0xA8),
+                accent_text: Color32::from_rgb(0x0A, 0x4A, 0x9E),
                 success: Color32::from_rgb(0x15, 0x80, 0x3D),
                 warning: Color32::from_rgb(0xB4, 0x53, 0x09),
                 danger: Color32::from_rgb(0xB9, 0x1C, 0x1C),
                 muted: Color32::from_rgb(0x64, 0x74, 0x8B),
                 plot_bg: Color32::from_rgb(0xFF, 0xFF, 0xFF),
-                plot_grid: Color32::from_rgb(0xDC, 0xE2, 0xEA),
+                plot_grid: Color32::from_rgb(0xE2, 0xE8, 0xF0),
                 plot_axis: Color32::from_rgb(0x64, 0x74, 0x8B),
                 series_u: Color32::from_rgb(0x0B, 0x63, 0xCE),
                 series_v: Color32::from_rgb(0x15, 0x80, 0x3D),
                 series_p: Color32::from_rgb(0xB4, 0x53, 0x09),
                 series_mass: Color32::from_rgb(0xBE, 0x12, 0x3C),
                 series_xy: Color32::from_rgb(0x03, 0x69, 0xA1),
-                wireframe: Color32::from_rgba_unmultiplied(30, 36, 44, 110),
-                vector_arrow: Color32::from_rgba_unmultiplied(15, 23, 42, 220),
-                colorbar_text: Color32::from_rgb(0x1E, 0x24, 0x2C),
-                tooltip_bg: Color32::from_rgba_unmultiplied(255, 255, 255, 242),
+                wireframe: Color32::from_rgba_unmultiplied(20, 28, 39, 110),
+                vector_arrow: Color32::from_rgba_unmultiplied(15, 23, 42, 224),
+                colorbar_text: Color32::from_rgb(0x14, 0x1C, 0x27),
+                tooltip_bg: Color32::from_rgba_unmultiplied(255, 255, 255, 246),
                 badge_ok_bg: Color32::from_rgb(0x15, 0x80, 0x3D),
                 badge_verif_bg: Color32::from_rgb(0x0B, 0x63, 0xCE),
                 badge_warn_bg: Color32::from_rgb(0xB4, 0x53, 0x09),
@@ -210,9 +283,10 @@ pub fn apply_theme(ctx: &egui::Context, mode: ThemeMode) {
     visuals.panel_fill = pal.panel_bg;
     visuals.faint_bg_color = pal.card_bg;
     visuals.extreme_bg_color = pal.plot_bg;
-    visuals.window_stroke = Stroke::new(1.0_f32, pal.border);
-    visuals.window_corner_radius = CornerRadius::same(4);
-    visuals.menu_corner_radius = CornerRadius::same(3);
+    let tok = pal.tokens();
+    visuals.window_stroke = Stroke::new(tok.stroke_normal, pal.border);
+    visuals.window_corner_radius = CornerRadius::same(tok.radius_md);
+    visuals.menu_corner_radius = CornerRadius::same(tok.radius_sm);
 
     visuals.selection.bg_fill = pal.accent_soft;
     visuals.selection.stroke = Stroke::new(1.0_f32, pal.accent);
