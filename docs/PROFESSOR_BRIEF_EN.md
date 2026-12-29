@@ -1,15 +1,15 @@
-# OK CFD (`v1.1.0` — Student Edition): One-Page Academic Brief
+# OK CFD (`v1.2.0` — Student Edition): One-Page Academic Brief
 
 **Author:** Osameh Karimi — Mechanical Engineering Student, University of Zabol, Iran  
 **Architecture & License:** 100% Clean-Room Rust · `MIT OR Apache-2.0` (`COPYLEFT_HITS = 0`, `TOKIO_HITS = 0`) · Portable Offline Windows ZIP (~11 MB, zero installer, zero internet requirement)  
-**Repository & Release:** `https://github.com/Osameh2002/ok-cfd` · `https://github.com/Osameh2002/ok-cfd/releases/tag/v1.1.0` · Standard `CITATION.cff` included
+**Repository & Release:** `https://github.com/Osameh2002/ok-cfd` · `https://github.com/Osameh2002/ok-cfd/releases/tag/v1.2.0` · Standard `CITATION.cff` included
 
 ---
 
 ## 1. Motivation & Educational Role
 Mechanical and aerospace students—particularly in regions with restricted software licensing or unreliable internet—often face a barrier between theoretical fluid mechanics/heat transfer and practical numerical simulation. Commercial packages require multi-gigabyte installers and licenses, while complex open-source toolchains demand substantial Linux setup before solving a first pipe flow.
 
-**`OK CFD v1.1.0`** delivers a single self-contained, bilingual (English / Persian) desktop & CLI workbench built clean-room from public textbooks (*White, Incropera & DeWitt, Çengel, Anderson, Toro, Menter, Celik 2008*). It pairs a double-precision (`f64`) conservation core with mixed-precision `FP32-AMG / FP64-Outer` preconditioning, `RCM` vs `Morton` reordering, a hardware-calibrated `ComputeGovernor` (`Eco`/`Balanced`/`Performance`), automated 3-grid `GCI` studies, and strict scientific transparency: unconverged or out-of-tolerance results are flagged openly rather than hidden.
+**`OK CFD v1.2.0`** delivers a single self-contained, bilingual (English / Persian) desktop & CLI workbench built clean-room from public textbooks (*White, Incropera & DeWitt, Çengel, Anderson, Toro, Menter, Celik 2008*). It pairs a redesigned desktop interface and double-precision (`f64`) conservation core with mixed-precision `FP32-AMG / FP64-Outer` preconditioning, `RCM` vs `Morton` reordering, a hardware-calibrated `ComputeGovernor` (`Eco`/`Balanced`/`Performance`), automated 3-grid `GCI` studies, and strict scientific transparency: unconverged or out-of-tolerance results are flagged openly rather than hidden.
 
 ---
 

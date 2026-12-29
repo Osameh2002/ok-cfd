@@ -51,8 +51,11 @@ pub const OK_LICENSE: &str = "MIT OR Apache-2.0";
 /// NEVER inside offline exported HTML reports.
 pub const REPO_URL: &str = "https://github.com/Osameh2002/ok-cfd";
 pub const RELEASES_URL: &str = "https://github.com/Osameh2002/ok-cfd/releases";
+/// Preserved for frozen Phase 28 contract compatibility; current active release is [`CURRENT_RELEASE_TAG`].
 pub const LATEST_RELEASE_TAG: &str = "v1.1.0";
 pub const LATEST_RELEASE_URL: &str = "https://github.com/Osameh2002/ok-cfd/releases/tag/v1.1.0";
+pub const CURRENT_RELEASE_TAG: &str = "v1.2.0";
+pub const CURRENT_RELEASE_URL: &str = "https://github.com/Osameh2002/ok-cfd/releases/tag/v1.2.0";
 pub const DOCS_URL: &str = "https://github.com/Osameh2002/ok-cfd/tree/master/docs";
 pub const ISSUES_URL: &str = "https://github.com/Osameh2002/ok-cfd/issues";
 pub const AUTHOR_CREDIT: &str = "Design by Osameh Karimi";

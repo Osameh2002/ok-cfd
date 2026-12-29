@@ -250,20 +250,22 @@ pub fn draw_ribbon(ctx: &egui::Context, state: &mut RibbonState<'_>) -> RibbonAc
     let pal = Palette::for_mode(state.theme);
     let tok = pal.tokens();
     let l = state.lang;
-    let mut action = RibbonAction::None;
+    let mut action =
+        crate::ui::welcome::take_welcome_pending_ribbon_action(ctx).unwrap_or(RibbonAction::None);
 
     let frame = egui::Frame::new()
         .fill(pal.ribbon_bg)
-        .inner_margin(Margin::symmetric(10, 6))
+        .inner_margin(Margin::symmetric(12, 7))
         .stroke(Stroke::new(tok.stroke_normal, pal.border));
 
     egui::TopBottomPanel::top("ok_cad_ribbon")
         .frame(frame)
         .show(ctx, |ui| {
             ui.horizontal(|ui| {
-                // Cluster 1: Brand identity + release pill
+                ui.spacing_mut().item_spacing.x = 6.0;
+                // Zone 1 (Left): Pixel-faithful OK emblem + title + version pill + Project file & Undo/Redo
                 let logo_rect = ui
-                    .allocate_exact_size(Vec2::splat(26.0), egui::Sense::hover())
+                    .allocate_exact_size(Vec2::splat(28.0), egui::Sense::hover())
                     .0;
                 paint_ok_brand_logo(ui.painter(), logo_rect, pal.mode);
                 ui.label(
@@ -282,13 +284,13 @@ pub fn draw_ribbon(ctx: &egui::Context, state: &mut RibbonState<'_>) -> RibbonAc
                             RichText::new(state.release_label)
                                 .monospace()
                                 .size(tok.font_caption)
+                                .strong()
                                 .color(pal.accent_text),
                         );
                     });
 
                 ribbon_sep(ui, &pal, 22.0);
 
-                // Cluster 2: Project Actions (Open, Save, Labs, Quick Start)
                 if icon_label_button(
                     ui,
                     IconKind::Open,
@@ -320,6 +322,37 @@ pub fn draw_ribbon(ctx: &egui::Context, state: &mut RibbonState<'_>) -> RibbonAc
                 {
                     action = RibbonAction::SaveCase;
                 }
+                if ui
+                    .small_button("↶")
+                    .on_hover_text(l.t("Undo (Ctrl+Z)", "بازگشت (Ctrl+Z)"))
+                    .clicked()
+                {
+                    action = RibbonAction::Undo;
+                }
+                if ui
+                    .small_button("↷")
+                    .on_hover_text(l.t("Redo (Ctrl+Y)", "تکرار (Ctrl+Y)"))
+                    .clicked()
+                {
+                    action = RibbonAction::Redo;
+                }
+
+                ribbon_sep(ui, &pal, 22.0);
+
+                // Zone 2 (Center): Landing / Labs / Active Step / 2D-3D View
+                if icon_label_button(
+                    ui,
+                    IconKind::CheckOk,
+                    &l.t("Quick Start", "شروع سریع"),
+                    false,
+                    true,
+                    &pal,
+                    None,
+                )
+                .clicked()
+                {
+                    action = RibbonAction::ToggleWelcome;
+                }
                 if icon_label_button(
                     ui,
                     IconKind::Book,
@@ -330,22 +363,19 @@ pub fn draw_ribbon(ctx: &egui::Context, state: &mut RibbonState<'_>) -> RibbonAc
                     None,
                 )
                 .on_hover_text(l.t(
-                    "6 Solved Offline Coursework Labs",
-                    "6 آزمایشگاه حل‌شده آفلاین",
+                    "10 Solved Offline Coursework Labs",
+                    "۱۰ آزمایشگاه حل‌شده آفلاین",
                 ))
                 .clicked()
                 {
                     action = RibbonAction::ToggleLabsDrawer;
                 }
 
-                ribbon_sep(ui, &pal, 22.0);
-
-                // Cluster 3: Active Workflow Step pill & View Controls
                 egui::Frame::new()
                     .fill(tok.panel_header_bg)
                     .stroke(Stroke::new(tok.stroke_hairline, tok.divider))
                     .corner_radius(CornerRadius::same(tok.radius_sm))
-                    .inner_margin(Margin::symmetric(7, 2))
+                    .inner_margin(Margin::symmetric(8, 2))
                     .show(ui, |ui| {
                         ui.label(
                             RichText::new(state.active_tab.label(l))
@@ -358,7 +388,7 @@ pub fn draw_ribbon(ctx: &egui::Context, state: &mut RibbonState<'_>) -> RibbonAc
                 if icon_label_button(
                     ui,
                     IconKind::FitView,
-                    &l.t("Fit View", "نمای کامل (F)"),
+                    &l.t("Fit", "نمای کامل (F)"),
                     false,
                     state.has_snapshot,
                     &pal,
@@ -397,8 +427,16 @@ pub fn draw_ribbon(ctx: &egui::Context, state: &mut RibbonState<'_>) -> RibbonAc
                     );
                 }
 
-                // Right-pinned controls (fixed position in both EN & FA — no mirroring)
+                // Zone 3 (Right-pinned): AI, Theme, Language, About (fixed position in EN & FA)
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 5.0;
+                    if ui
+                        .small_button("About")
+                        .on_hover_text(l.t("About OK CFD", "درباره OK CFD"))
+                        .clicked()
+                    {
+                        action = RibbonAction::ToggleAboutModal;
+                    }
                     let lang_lbl = match l {
                         Lang::En => fa_bidi::shape_rtl("فارسی"),
                         Lang::Fa => "EN".to_owned(),
@@ -433,41 +471,6 @@ pub fn draw_ribbon(ctx: &egui::Context, state: &mut RibbonState<'_>) -> RibbonAc
                     .clicked()
                     {
                         action = RibbonAction::ToggleAiHub;
-                    }
-
-                    if ui
-                        .small_button("About")
-                        .on_hover_text(l.t("About OK CFD", "درباره OK CFD"))
-                        .clicked()
-                    {
-                        action = RibbonAction::ToggleAboutModal;
-                    }
-                    if ui
-                        .small_button("↷")
-                        .on_hover_text(l.t("Redo (Ctrl+Y)", "تکرار (Ctrl+Y)"))
-                        .clicked()
-                    {
-                        action = RibbonAction::Redo;
-                    }
-                    if ui
-                        .small_button("↶")
-                        .on_hover_text(l.t("Undo (Ctrl+Z)", "بازگشت (Ctrl+Z)"))
-                        .clicked()
-                    {
-                        action = RibbonAction::Undo;
-                    }
-                    if icon_label_button(
-                        ui,
-                        IconKind::CheckOk,
-                        &l.t("Quick Start", "شروع سریع"),
-                        false,
-                        true,
-                        &pal,
-                        None,
-                    )
-                    .clicked()
-                    {
-                        action = RibbonAction::ToggleWelcome;
                     }
                 });
             });

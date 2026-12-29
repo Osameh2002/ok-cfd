@@ -3,7 +3,7 @@
 //! the interactive desktop modal — never inside offline exported HTML reports.
 
 use egui::{CornerRadius, Margin, RichText, Stroke, Vec2};
-use ok_core::{AUTHOR_CREDIT, DOCS_URL, ISSUES_URL, OK_LICENSE, RELEASES_URL, REPO_URL};
+use ok_core::{AUTHOR_CREDIT, CURRENT_RELEASE_URL, DOCS_URL, ISSUES_URL, OK_LICENSE, REPO_URL};
 
 use crate::i18n::Lang;
 use crate::ui::icons::paint_ok_brand_logo;
@@ -87,7 +87,7 @@ pub fn draw_about_modal(
                     ui.horizontal_wrapped(|ui| {
                         ui.hyperlink_to(lang.t("GitHub Repo", "مخزن GitHub"), REPO_URL);
                         ui.label(RichText::new("·").color(pal.border));
-                        ui.hyperlink_to(lang.t("Releases", "انتشارها"), RELEASES_URL);
+                        ui.hyperlink_to(lang.t("Releases", "انتشارها"), CURRENT_RELEASE_URL);
                         ui.label(RichText::new("·").color(pal.border));
                         ui.hyperlink_to(lang.t("Docs", "مستندات"), DOCS_URL);
                         ui.label(RichText::new("·").color(pal.border));

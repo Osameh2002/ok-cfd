@@ -34,17 +34,17 @@ use ok_solver::{
 const W: usize = 1280;
 const H: usize = 720;
 
-const DARK_BG: [u8; 4] = [18, 22, 30, 255];
-const DARK_PANEL: [u8; 4] = [26, 32, 44, 255];
-const DARK_TEXT: [u8; 4] = [238, 244, 252, 255];
-const DARK_SUB: [u8; 4] = [160, 174, 196, 255];
-const DARK_BORDER: [u8; 4] = [74, 88, 112, 255];
+const DARK_BG: [u8; 4] = [15, 20, 30, 255];
+const DARK_PANEL: [u8; 4] = [22, 28, 40, 255];
+const DARK_TEXT: [u8; 4] = [240, 244, 250, 255];
+const DARK_SUB: [u8; 4] = [158, 173, 198, 255];
+const DARK_BORDER: [u8; 4] = [50, 62, 84, 255];
 
-const LIGHT_BG: [u8; 4] = [245, 247, 251, 255];
+const LIGHT_BG: [u8; 4] = [243, 246, 250, 255];
 const LIGHT_PANEL: [u8; 4] = [255, 255, 255, 255];
-const LIGHT_TEXT: [u8; 4] = [18, 24, 38, 255];
-const LIGHT_SUB: [u8; 4] = [78, 92, 116, 255];
-const LIGHT_BORDER: [u8; 4] = [160, 174, 196, 255];
+const LIGHT_TEXT: [u8; 4] = [17, 24, 39, 255];
+const LIGHT_SUB: [u8; 4] = [74, 88, 114, 255];
+const LIGHT_BORDER: [u8; 4] = [196, 208, 224, 255];
 
 struct Theme {
     bg: [u8; 4],
@@ -79,14 +79,15 @@ const THEME_LIGHT: Theme = Theme {
 fn init_frame(title: &str, subtitle: &str, th: &Theme) -> RasterCanvas {
     let mut c = RasterCanvas::new(W, H, th.bg);
     c.fill_rect(28, 16, W as i32 - 56, 64, th.panel);
-    c.fill_rect(28, 16, 5, 64, [14, 165, 233, 255]);
+    c.fill_rect(28, 16, 5, 64, [56, 189, 248, 255]);
+    c.fill_rect(28, 16, 5, 22, [245, 158, 11, 255]);
     c.stroke_rect(28, 16, W as i32 - 56, 64, 1, th.border);
     c.draw_text(46, 26, title, 2, th.text);
     c.draw_text(46, 52, subtitle, 2, th.sub);
     c.draw_text(
         44,
         H as i32 - 26,
-        "OK CFD v1.1.0 (Student Edition)  |  Clean-Room Rust  |  MIT OR Apache-2.0",
+        "OK CFD v1.2.0 (Student Edition)  |  Clean-Room Rust  |  MIT OR Apache-2.0",
         2,
         th.sub,
     );

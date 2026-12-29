@@ -442,29 +442,35 @@ pub fn draw_outline_tree(
             for &node in branch.nodes() {
                 let selected = state.selected == node;
                 let st = node.status_from_model_tree(model_nodes);
-                let nh = 22.0_f32;
+                let nh = 24.0_f32;
                 let (nrect, nresp) = ui
                     .allocate_exact_size(Vec2::new(ui.available_width(), nh), egui::Sense::click());
                 if ui.is_rect_visible(nrect) {
                     let nbg = if selected {
-                        pal.accent_soft
+                        Color32::from_rgba_unmultiplied(
+                            pal.accent.r(),
+                            pal.accent.g(),
+                            pal.accent.b(),
+                            if pal.mode.is_dark() { 44 } else { 28 },
+                        )
                     } else if nresp.hovered() {
                         Color32::from_rgba_unmultiplied(
                             pal.accent.r(),
                             pal.accent.g(),
                             pal.accent.b(),
-                            if pal.mode.is_dark() { 38 } else { 24 },
+                            if pal.mode.is_dark() { 26 } else { 18 },
                         )
                     } else {
                         Color32::TRANSPARENT
                     };
-                    ui.painter().rect_filled(nrect, CornerRadius::same(3), nbg);
+                    ui.painter()
+                        .rect_filled(nrect, CornerRadius::same(tok.radius_sm), nbg);
                     if selected {
                         let bar = Rect::from_min_max(
                             Pos2::new(nrect.left() + 2.0, nrect.top() + 3.0),
                             Pos2::new(nrect.left() + 5.0, nrect.bottom() - 3.0),
                         );
-                        ui.painter().rect_filled(bar, 1.5, pal.accent);
+                        ui.painter().rect_filled(bar, 1.5, pal.accent_cyan);
                     }
                     paint_status_glyph(
                         ui.painter(),

@@ -157,7 +157,10 @@ impl ToolDrawers {
 }
 
 pub use about_modal::{about_raw_fa_labels, draw_about_modal};
-pub use charts::{compute_nice_ticks, draw_multi_xy_canvas, format_nice_tick, MultiChartSeries};
+pub use charts::{
+    compute_nice_ticks, draw_convergence_canvas, draw_multi_xy_canvas, draw_xy_plot_canvas,
+    format_nice_tick, MultiChartSeries,
+};
 pub use compare_panel::compare_raw_fa_labels;
 pub use console_dock::{
     console_dock_raw_fa_labels, draw_console_dock, ConsoleDockTab, ConsoleEntry, ConsoleLevel,
@@ -176,8 +179,8 @@ pub use outline_tree::{
     branch_status, draw_outline_tree, outline_raw_fa_labels, OutlineBranch, OutlineNodeKind,
     OutlineTreeEvent, OutlineTreeState, TaskPageKind,
 };
-pub use ribbon::{ribbon_raw_fa_labels, RibbonAction, RibbonTab};
-pub use status_bar::{status_bar_raw_fa_labels, StatusBarInput};
+pub use ribbon::{draw_ribbon, ribbon_raw_fa_labels, RibbonAction, RibbonState, RibbonTab};
+pub use status_bar::{draw_status_bar, status_bar_raw_fa_labels, StatusBarInput};
 pub use task_page::{draw_task_page, task_page_raw_fa_labels, TaskPageAction, TaskPageState};
 pub use theme::{
     apply_theme, contrast_ratio, icon_label_button, paint_status_glyph, relative_luminance,
@@ -188,7 +191,8 @@ pub use view3d::{
     SliceSample, View3dState,
 };
 pub use viewport_panel::{
-    format_stale_contour_banner, update_cursor_probe, ViewportAction, ViewportState,
+    draw_interactive_viewport, format_stale_contour_banner, update_cursor_probe, ViewportAction,
+    ViewportState,
 };
 pub use welcome::{
     draw_welcome_overlay, welcome_raw_fa_labels, WelcomeCard, WelcomePreset, WELCOME_CARDS,

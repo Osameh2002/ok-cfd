@@ -65,7 +65,7 @@ pub use crate::ui::viewport_panel::format_stale_contour_banner;
 mod app_actions;
 
 /// Official release label displayed in UI chrome and exported offline HTML reports.
-pub const RELEASE_LABEL: &str = "v1.1.0";
+pub const RELEASE_LABEL: &str = "v1.2.0";
 
 #[derive(Debug, Clone)]
 enum StatusState {

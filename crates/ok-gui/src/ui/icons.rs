@@ -248,100 +248,161 @@ impl IconKind {
     }
 }
 
-/// Draw the redesigned `OK CFD` geometric aerospace/CFD brand emblem (zero external assets).
-/// Scales cleanly at 16px (ribbon), 26px (welcome), and 56px (about modal) in both themes.
+/// Draw the pixel-faithful vector twin of `assets/ok-cfd-icon.svg` / `ok-cfd-icon.ico`:
+/// deep slate-navy squircle (`#0B1220 -> #132342`), subtle cyan rim & glow, open cyan-to-blue
+/// vortex `"O"` ring + inner swirl, warm amber-to-red upper `"K"` arm, cool cyan lower `"K"` arm,
+/// and crisp rounded white-slate `"K"` stem. Scales sharply from `16px` to `72px`.
 pub fn paint_ok_brand_logo(painter: &Painter, rect: Rect, mode: ThemeMode) {
     let s = rect.width().min(rect.height()).max(12.0);
     let sq = Rect::from_center_size(rect.center(), Vec2::splat(s));
-    let cr = CornerRadius::same((s * 0.25).round().clamp(3.0, 14.0) as u8);
-
-    // Layered deep-slate-navy -> royal-cobalt gradient simulation + crisp cyan rim
-    let base_col = match mode {
-        ThemeMode::CadDark => Color32::from_rgb(0x0A, 0x2A, 0x6B),
-        ThemeMode::EngineeringLight => Color32::from_rgb(0x0B, 0x44, 0xA6),
+    let map = |vx: f32, vy: f32| -> Pos2 {
+        Pos2::new(sq.left() + (vx / 512.0) * s, sq.top() + (vy / 512.0) * s)
     };
-    let upper_col = Color32::from_rgb(0x10, 0x61, 0xC9);
-    let sheen_col = Color32::from_rgba_unmultiplied(0x38, 0xBD, 0xF8, 62);
-    let rim_col = Color32::from_rgba_unmultiplied(0x67, 0xE8, 0xF9, 195);
+    let lerp_col = |a: [u8; 3], b: [u8; 3], t: f32| -> Color32 {
+        let u = t.clamp(0.0, 1.0);
+        Color32::from_rgb(
+            (f32::from(a[0]) + (f32::from(b[0]) - f32::from(a[0])) * u).round() as u8,
+            (f32::from(a[1]) + (f32::from(b[1]) - f32::from(a[1])) * u).round() as u8,
+            (f32::from(a[2]) + (f32::from(b[2]) - f32::from(a[2])) * u).round() as u8,
+        )
+    };
 
-    painter.rect_filled(sq, cr, base_col);
-    let inner = sq.shrink(s * 0.06);
-    painter.rect_filled(
-        Rect::from_min_max(
-            inner.min,
-            Pos2::new(inner.right(), sq.center().y + s * 0.06),
-        ),
-        cr,
-        upper_col,
-    );
-    painter.rect_filled(
-        Rect::from_min_max(
-            Pos2::new(sq.left() + s * 0.09, sq.top() + s * 0.06),
-            Pos2::new(sq.right() - s * 0.09, sq.top() + s * 0.26),
-        ),
-        cr,
-        sheen_col,
+    // 1. Rounded dark navy-charcoal tile (#0B1220 -> #132342) + subtle top-left cyan glow + rim
+    let tile = Rect::from_min_max(map(16.0, 16.0), map(496.0, 496.0));
+    let cr = CornerRadius::same(((112.0 / 512.0) * s).round().clamp(3.0, 20.0) as u8);
+    let base_navy = match mode {
+        ThemeMode::CadDark => Color32::from_rgb(0x0B, 0x12, 0x20),
+        ThemeMode::EngineeringLight => Color32::from_rgb(0x0D, 0x17, 0x2B),
+    };
+    painter.rect_filled(tile, cr, base_navy);
+    // Subtle lower-right royal-navy depth wash & upper-left cyan radial glow
+    painter.circle_filled(
+        map(174.0, 154.0),
+        s * 0.34,
+        Color32::from_rgba_unmultiplied(0x22, 0xD3, 0xEE, 24),
     );
     painter.rect_stroke(
-        sq,
+        tile,
         cr,
-        Stroke::new((s * 0.042).clamp(0.9, 2.0), rim_col),
+        Stroke::new(
+            ((6.0 / 512.0) * s).clamp(0.9, 2.2),
+            Color32::from_rgba_unmultiplied(0x22, 0xD3, 0xEE, 68),
+        ),
         egui::StrokeKind::Inside,
     );
 
-    let c = sq.center();
-    // Subtle laminar S-streamline arc sweeping across the lower third of the badge
-    let wave_col = Color32::from_rgba_unmultiplied(0x22, 0xD3, 0xEE, 115);
-    let wave_pts = vec![
-        Pos2::new(sq.left() + s * 0.14, c.y + s * 0.30),
-        Pos2::new(c.x - s * 0.10, c.y + s * 0.22),
-        Pos2::new(c.x + s * 0.10, c.y + s * 0.33),
-        Pos2::new(sq.right() - s * 0.14, c.y + s * 0.24),
-    ];
-    painter.add(egui::Shape::line(
-        wave_pts,
-        Stroke::new((s * 0.055).clamp(0.9, 2.2), wave_col),
-    ));
+    // 2. Left "O": open vortex ring (center 160, 256, r = 86, stroke = 44) leaving dynamic right gap
+    let o_ctr = map(162.0, 256.0);
+    let o_rad = (86.0 / 512.0) * s;
+    let o_sw = ((44.0 / 512.0) * s).clamp(1.6, 8.0);
+    let n_arc = 28_usize;
+    let a_start = 13.0_f32.to_radians(); // just below horizontal gap (screen y-down)
+    let a_end = 347.0_f32.to_radians();
+    for i in 0..n_arc {
+        let t0 = i as f32 / n_arc as f32;
+        let t1 = (i + 1) as f32 / n_arc as f32;
+        let ang0 = a_start + (a_end - a_start) * t0;
+        let ang1 = a_start + (a_end - a_start) * t1;
+        let p0 = Pos2::new(o_ctr.x + o_rad * ang0.cos(), o_ctr.y + o_rad * ang0.sin());
+        let p1 = Pos2::new(o_ctr.x + o_rad * ang1.cos(), o_ctr.y + o_rad * ang1.sin());
+        // Gradient #22D3EE (top-left) -> #3B82F6 (bottom-right)
+        let gx = ((p0.x - sq.left()) / s + (p0.y - sq.top()) / s) * 0.55;
+        let col = lerp_col([0x22, 0xD3, 0xEE], [0x3B, 0x82, 0xF6], gx);
+        painter.line_segment([p0, p1], Stroke::new(o_sw, col));
+    }
 
-    let sw = (s * 0.098).clamp(1.25, 3.5);
-    // Vortex-ring 'O' centered slightly above the streamline wave
-    let o_ctr = Pos2::new(c.x - s * 0.18, c.y - s * 0.03);
-    painter.circle_stroke(o_ctr, s * 0.18, Stroke::new(sw, Color32::WHITE));
-    painter.circle_stroke(
-        o_ctr,
-        s * 0.095,
-        Stroke::new((sw * 0.52).max(0.8), Color32::from_rgb(0x67, 0xE8, 0xF9)),
-    );
+    // Inner faint vortex swirl arc (visible cleanly at >= 20px)
+    if s >= 20.0 {
+        let sw_in = ((9.5 / 512.0) * s).clamp(0.8, 2.2);
+        let r_in = (50.0 / 512.0) * s;
+        let swirl_col = Color32::from_rgba_unmultiplied(0x67, 0xE8, 0xF9, 96);
+        let pts_in: Vec<Pos2> = (0..=18)
+            .map(|i| {
+                let a = (118.0 + 250.0 * (i as f32 / 18.0)).to_radians();
+                Pos2::new(o_ctr.x + r_in * a.cos(), o_ctr.y + r_in * a.sin())
+            })
+            .collect();
+        painter.add(egui::Shape::line(pts_in, Stroke::new(sw_in, swirl_col)));
+    }
 
-    // Precision supersonic chevron 'K'
-    let kx = c.x + s * 0.07;
-    let ky = c.y - s * 0.03;
-    let cyan = Color32::from_rgb(0x38, 0xED, 0xF8);
-    painter.line_segment(
-        [Pos2::new(kx, ky - s * 0.20), Pos2::new(kx, ky + s * 0.20)],
-        Stroke::new(sw, Color32::WHITE),
-    );
-    painter.line_segment(
-        [
-            Pos2::new(kx + s * 0.01, ky),
-            Pos2::new(kx + s * 0.20, ky - s * 0.19),
-        ],
-        Stroke::new(sw * 0.92, cyan),
-    );
-    painter.line_segment(
-        [
-            Pos2::new(kx + s * 0.01, ky),
-            Pos2::new(kx + s * 0.20, ky + s * 0.19),
-        ],
-        Stroke::new(sw * 0.92, cyan),
-    );
+    // Helper to evaluate cubic Bezier in 512x512 icon space
+    let cubic = |p0: (f32, f32), p1: (f32, f32), p2: (f32, f32), p3: (f32, f32), t: f32| -> Pos2 {
+        let mt = 1.0 - t;
+        let x = mt.powi(3) * p0.0
+            + 3.0 * mt.powi(2) * t * p1.0
+            + 3.0 * mt * t.powi(2) * p2.0
+            + t.powi(3) * p3.0;
+        let y = mt.powi(3) * p0.1
+            + 3.0 * mt.powi(2) * t * p1.1
+            + 3.0 * mt * t.powi(2) * p2.1
+            + t.powi(3) * p3.1;
+        map(x, y)
+    };
 
-    // Emerald readiness beacon
+    // 3. Right "K": warm amber-to-coral upper streamline arm (drawn behind vertical stem)
+    let arm_sw = ((42.0 / 512.0) * s).clamp(1.5, 7.6);
+    let n_arm = 10_usize;
+    for i in 0..n_arm {
+        let t0 = i as f32 / n_arm as f32;
+        let t1 = (i + 1) as f32 / n_arm as f32;
+        let p0 = cubic(
+            (320.0, 250.0),
+            (350.0, 242.0),
+            (378.0, 212.0),
+            (424.0, 166.0),
+            t0,
+        );
+        let p1 = cubic(
+            (320.0, 250.0),
+            (350.0, 242.0),
+            (378.0, 212.0),
+            (424.0, 166.0),
+            t1,
+        );
+        let col = lerp_col([0xF5, 0x9E, 0x0B], [0xEF, 0x44, 0x44], 0.5 * (t0 + t1));
+        painter.line_segment([p0, p1], Stroke::new(arm_sw, col));
+    }
     painter.circle_filled(
-        Pos2::new(sq.right() - s * 0.16, sq.top() + s * 0.16),
-        (s * 0.068).clamp(1.3, 3.6),
-        Color32::from_rgb(0x34, 0xD3, 0x99),
+        map(424.0, 166.0),
+        arm_sw * 0.49,
+        Color32::from_rgb(0xEF, 0x44, 0x44),
     );
+
+    // 4. Right "K": cool cyan lower streamline arm
+    for i in 0..n_arm {
+        let t0 = i as f32 / n_arm as f32;
+        let t1 = (i + 1) as f32 / n_arm as f32;
+        let p0 = cubic(
+            (320.0, 262.0),
+            (350.0, 270.0),
+            (378.0, 300.0),
+            (424.0, 346.0),
+            t0,
+        );
+        let p1 = cubic(
+            (320.0, 262.0),
+            (350.0, 270.0),
+            (378.0, 300.0),
+            (424.0, 346.0),
+            t1,
+        );
+        let col = lerp_col([0x22, 0xD3, 0xEE], [0x06, 0xB6, 0xD4], 0.5 * (t0 + t1));
+        painter.line_segment([p0, p1], Stroke::new(arm_sw, col));
+    }
+    painter.circle_filled(
+        map(424.0, 346.0),
+        arm_sw * 0.49,
+        Color32::from_rgb(0x06, 0xB6, 0xD4),
+    );
+
+    // 5. Right "K": crisp white-slate vertical stem with smooth rounded endcaps on top
+    let stem_sw = ((44.0 / 512.0) * s).clamp(1.6, 8.0);
+    let stem_col = Color32::from_rgb(0xE6, 0xED, 0xF6);
+    let st_top = map(314.0, 164.0);
+    let st_bot = map(314.0, 348.0);
+    painter.line_segment([st_top, st_bot], Stroke::new(stem_sw, stem_col));
+    painter.circle_filled(st_top, stem_sw * 0.49, stem_col);
+    painter.circle_filled(st_bot, stem_sw * 0.49, stem_col);
 }
 
 /// Paint a vibrant semantic multi-color icon inside `rect`, optionally framed in a soft

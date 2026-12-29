@@ -15,7 +15,7 @@ use ok_solver::{
 };
 use serde_json::json;
 
-const RELEASE_LABEL: &str = "v1.1.0";
+const RELEASE_LABEL: &str = "v1.2.0";
 
 fn render_pareto_svg(points: &[ParetoDesignPoint], pareto_idx: &[usize]) -> String {
     let w = 660.0_f64;

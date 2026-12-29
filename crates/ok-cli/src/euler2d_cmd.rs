@@ -13,7 +13,7 @@ use ok_solver::{
 };
 use serde_json::json;
 
-const RELEASE_LABEL: &str = "v1.1.0";
+const RELEASE_LABEL: &str = "v1.2.0";
 
 /// Viridis-inspired clean scientific colormap `[r, g, b]` for `t in [0, 1]`.
 fn color_ramp(t: f64) -> (u8, u8, u8) {

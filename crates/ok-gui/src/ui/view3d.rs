@@ -508,29 +508,33 @@ pub fn draw_view3d_canvas(
         }
     }
 
-    // Rotating corner XYZ axis triad
-    let triad_c = Pos2::new(rect.left() + 42.0, rect.bottom() - 42.0);
+    // Rotating corner XYZ axis triad inside a sleek glassmorphic badge
+    let triad_c = Pos2::new(rect.left() + 44.0, rect.bottom() - 44.0);
+    painter.circle_filled(triad_c, 34.0, pal.tooltip_bg);
+    painter.circle_stroke(triad_c, 34.0, Stroke::new(0.85_f32, pal.border));
     let (_, right, up, _) = st.camera.basis();
     for (dir, col, name) in [
-        ([1.0_f64, 0.0, 0.0], Color32::from_rgb(239, 68, 68), "X"),
-        ([0.0, 1.0, 0.0], Color32::from_rgb(34, 197, 94), "Y"),
+        ([1.0_f64, 0.0, 0.0], Color32::from_rgb(248, 113, 113), "X"),
+        ([0.0, 1.0, 0.0], Color32::from_rgb(52, 211, 153), "Y"),
         ([0.0, 0.0, 1.0], Color32::from_rgb(56, 189, 248), "Z"),
     ] {
-        let sx = (dir[0] * right[0] + dir[1] * right[1] + dir[2] * right[2]) as f32 * 26.0;
-        let sy = -(dir[0] * up[0] + dir[1] * up[1] + dir[2] * up[2]) as f32 * 26.0;
+        let sx = (dir[0] * right[0] + dir[1] * right[1] + dir[2] * right[2]) as f32 * 22.0;
+        let sy = -(dir[0] * up[0] + dir[1] * up[1] + dir[2] * up[2]) as f32 * 22.0;
         let tip = Pos2::new(triad_c.x + sx, triad_c.y + sy);
         painter.line_segment([triad_c, tip], Stroke::new(2.0_f32, col));
+        painter.circle_filled(tip, 2.2, col);
         painter.text(
             tip + Vec2::new(sx.signum() * 5.0, sy.signum() * 5.0),
             egui::Align2::CENTER_CENTER,
             name,
-            egui::FontId::monospace(10.0),
+            egui::FontId::monospace(9.5),
             col,
         );
     }
+    painter.circle_filled(triad_c, 2.4, pal.text_primary);
 
     let hud = format!(
-        "yaw={:.0}° pitch={:.0}° dist={:.2} | slice={}@{:.2} ({} pts)",
+        "yaw={:.0}°  pitch={:.0}°  dist={:.2}  |  slice {} @ {:.2} ({} pts)",
         st.camera.yaw_rad.to_degrees(),
         st.camera.pitch_rad.to_degrees(),
         st.camera.distance,
@@ -538,11 +542,23 @@ pub fn draw_view3d_canvas(
         st.slice_pos,
         samples.len()
     );
+    let hud_w = (hud.len() as f32 * 6.0 + 16.0).min(rect.width() - 20.0);
+    let hud_r = Rect::from_min_size(
+        Pos2::new(rect.left() + 8.0, rect.top() + 8.0),
+        Vec2::new(hud_w, 20.0),
+    );
+    painter.rect_filled(hud_r, CornerRadius::same(5), pal.tooltip_bg);
+    painter.rect_stroke(
+        hud_r,
+        CornerRadius::same(5),
+        Stroke::new(0.8_f32, pal.border),
+        egui::StrokeKind::Inside,
+    );
     painter.text(
-        Pos2::new(rect.left() + 10.0, rect.top() + 12.0),
+        Pos2::new(hud_r.left() + 8.0, hud_r.center().y),
         egui::Align2::LEFT_CENTER,
         hud,
-        egui::FontId::monospace(10.5),
+        egui::FontId::monospace(10.0),
         pal.text_secondary,
     );
 }

@@ -205,33 +205,45 @@ pub fn draw_task_page(ui: &mut egui::Ui, st: &mut TaskPageState<'_>) -> TaskPage
     let pal = st.pal;
     let mut act = TaskPageAction::None;
 
+    let tok = pal.tokens();
     egui::Frame::new()
         .fill(pal.card_bg)
-        .stroke(Stroke::new(1.0_f32, pal.border))
-        .corner_radius(CornerRadius::same(5))
-        .inner_margin(Margin::same(8))
+        .stroke(Stroke::new(tok.stroke_normal, pal.border))
+        .corner_radius(CornerRadius::same(tok.radius_lg))
+        .inner_margin(Margin::same(10))
         .show(ui, |ui| {
-            // Task Page Header
+            // Task Page Header with soft icon badge
             ui.horizontal(|ui| {
-                let ic_r = ui
-                    .allocate_exact_size(Vec2::splat(18.0), egui::Sense::hover())
-                    .0;
-                paint_icon_themed(ui.painter(), ic_r, st.active_node.icon(), pal, true);
+                let (badge_r, _) = ui.allocate_exact_size(Vec2::splat(26.0), egui::Sense::hover());
+                ui.painter().rect_filled(
+                    badge_r,
+                    CornerRadius::same(tok.radius_md),
+                    pal.accent_soft,
+                );
+                paint_icon_themed(
+                    ui.painter(),
+                    badge_r.shrink(4.0),
+                    st.active_node.icon(),
+                    pal,
+                    true,
+                );
+                ui.add_space(4.0);
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
                     ui.label(
                         RichText::new(l.t("Task Page", "صفحه وظیفه"))
-                            .small()
+                            .size(tok.font_caption)
                             .color(pal.text_secondary),
                     );
                     ui.label(
                         RichText::new(l.t(st.active_node.raw_en(), st.active_node.raw_fa()))
                             .strong()
-                            .size(12.6)
+                            .size(tok.font_section)
                             .color(pal.text_primary),
                     );
                 });
             });
+            ui.add_space(2.0);
             ui.separator();
 
             if let Some(err) = st.workbench_error {

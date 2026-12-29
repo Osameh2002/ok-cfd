@@ -90,22 +90,31 @@ pub fn take_status_about_click(ctx: &egui::Context) -> bool {
     clicked
 }
 
-/// Draw the fixed bottom Status Bar spanning the full window width.
+/// Draw the fixed bottom Status Bar spanning the full window width (slim, single-row, non-colliding).
 pub fn draw_status_bar(ctx: &egui::Context, lang: Lang, pal: &Palette, inp: &StatusBarInput<'_>) {
     let tok = pal.tokens();
     let frame = egui::Frame::new()
         .fill(pal.status_bar_bg)
-        .stroke(Stroke::new(tok.stroke_normal, pal.border))
+        .stroke(Stroke::new(tok.stroke_hairline, pal.border))
         .inner_margin(Margin::symmetric(10, 4));
 
     egui::TopBottomPanel::bottom("ok_status_bar")
+        .exact_height(27.0)
         .frame(frame)
         .show(ctx, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                // Status + real progress bar while solving
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                // Status dot + label + real progress bar while solving
+                let dot_col = if inp.running {
+                    pal.warning
+                } else {
+                    pal.success
+                };
+                let (dot_r, _) = ui.allocate_exact_size(Vec2::splat(8.0), egui::Sense::hover());
+                ui.painter().circle_filled(dot_r.center(), 3.2, dot_col);
                 ui.label(
                     RichText::new(inp.status_text)
-                        .small()
+                        .size(tok.font_caption)
                         .strong()
                         .color(if inp.running {
                             pal.warning
@@ -116,15 +125,15 @@ pub fn draw_status_bar(ctx: &egui::Context, lang: Lang, pal: &Palette, inp: &Sta
                 if inp.running {
                     let frac = inp.progress_frac.clamp(0.0, 1.0);
                     let bar = egui::ProgressBar::new(frac)
-                        .desired_width(110.0)
-                        .desired_height(12.0)
+                        .desired_width(96.0)
+                        .desired_height(11.0)
                         .show_percentage();
                     ui.add(bar);
                 }
 
                 status_sep(ui, pal);
 
-                // Live Probe readout (x, y, |u|, u, v, p, T)
+                // Live Probe readout (x, y, |u|, p, T)
                 let ic_rect = ui
                     .allocate_exact_size(Vec2::splat(13.0), egui::Sense::hover())
                     .0;
@@ -139,18 +148,18 @@ pub fn draw_status_bar(ctx: &egui::Context, lang: Lang, pal: &Palette, inp: &Sta
                                 lang.t("mesh preview", "پیش‌نمایش مش")
                             ))
                             .monospace()
-                            .small()
+                            .size(tok.font_caption)
                             .color(pal.text_secondary),
                         );
                     } else {
-                        let t_part = pr.t.map_or_else(String::new, |t| format!(" T={t:.2}K"));
+                        let t_part = pr.t.map_or_else(String::new, |t| format!(" T={t:.1}K"));
                         ui.label(
                             RichText::new(format!(
-                                "x={:.3} y={:.3} | |u|={:.3} p={:.2e} q={:.2e} ωz={:.2e}{t_part}",
-                                pr.cell_x, pr.cell_y, pr.u_mag, pr.p, pr.q_dyn, pr.omega_z
+                                "x={:.3} y={:.3} · |u|={:.3} p={:.2e}{t_part}",
+                                pr.cell_x, pr.cell_y, pr.u_mag, pr.p
                             ))
                             .monospace()
-                            .small()
+                            .size(tok.font_caption)
                             .color(pal.text_primary),
                         );
                     }
@@ -158,14 +167,14 @@ pub fn draw_status_bar(ctx: &egui::Context, lang: Lang, pal: &Palette, inp: &Sta
                     ui.label(
                         RichText::new(format!("x={wx:.3} y={wy:.3} m"))
                             .monospace()
-                            .small()
+                            .size(tok.font_caption)
                             .color(pal.text_secondary),
                     );
                 } else {
                     ui.label(
                         RichText::new("x=— y=— m")
                             .monospace()
-                            .small()
+                            .size(tok.font_caption)
                             .color(pal.text_secondary),
                     );
                 }
@@ -177,7 +186,7 @@ pub fn draw_status_bar(ctx: &egui::Context, lang: Lang, pal: &Palette, inp: &Sta
                     ui.label(
                         RichText::new(format_cell_count_label(lang, c))
                             .monospace()
-                            .small()
+                            .size(tok.font_caption)
                             .color(pal.text_secondary),
                     );
                     status_sep(ui, pal);
@@ -185,20 +194,19 @@ pub fn draw_status_bar(ctx: &egui::Context, lang: Lang, pal: &Palette, inp: &Sta
                 ui.label(
                     RichText::new(inp.backend_label)
                         .monospace()
-                        .small()
+                        .size(tok.font_caption)
                         .color(pal.accent_text),
                 );
 
-                // Pinned right: SI units + V/V badges + clickable Osameh Karimi credit
+                // Pinned right: V/V compact pills + clickable Osameh Karimi credit
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let credit_lbl = match lang {
-                        Lang::En => "Design by Osameh Karimi",
-                        Lang::Fa => "Design by Osameh Karimi",
-                    };
+                    ui.spacing_mut().item_spacing.x = 5.0;
                     if ui
                         .add(
                             egui::Button::new(
-                                RichText::new(credit_lbl).small().color(pal.accent_text),
+                                RichText::new("Design by Osameh Karimi")
+                                    .size(tok.font_caption)
+                                    .color(pal.accent_text),
                             )
                             .frame(false),
                         )
@@ -219,12 +227,11 @@ pub fn draw_status_bar(ctx: &egui::Context, lang: Lang, pal: &Palette, inp: &Sta
                     status_badge(
                         ui,
                         &lang.t(
-                            &format!("Validation: {}", inp.validation),
-                            &format!("اعتبارسنجی تجربی: {valid_fa_val}"),
+                            &format!("Val: {}", inp.validation),
+                            &format!("اعتبارسنجی: {valid_fa_val}"),
                         ),
                         valid_bg,
                     );
-                    ui.add_space(4.0);
                     let verif_bg = if inp.verification == "Verified" {
                         pal.badge_verif_bg
                     } else {
@@ -234,18 +241,10 @@ pub fn draw_status_bar(ctx: &egui::Context, lang: Lang, pal: &Palette, inp: &Sta
                     status_badge(
                         ui,
                         &lang.t(
-                            &format!("Verified: {}", inp.verification),
-                            &format!("تأیید عددی: {verif_fa_val}"),
+                            &format!("Ver: {}", inp.verification),
+                            &format!("تأیید: {verif_fa_val}"),
                         ),
                         verif_bg,
-                    );
-                    ui.add_space(2.0);
-                    status_sep(ui, pal);
-                    ui.label(
-                        RichText::new("SI: m, s, kg, Pa, K")
-                            .monospace()
-                            .small()
-                            .color(pal.text_secondary),
                     );
                 });
             });
@@ -253,7 +252,7 @@ pub fn draw_status_bar(ctx: &egui::Context, lang: Lang, pal: &Palette, inp: &Sta
 }
 
 fn status_sep(ui: &mut egui::Ui, pal: &Palette) {
-    ui.label(RichText::new("|").small().color(pal.border));
+    ui.label(RichText::new("·").small().color(pal.border));
 }
 
 fn vv_status_raw_fa(raw: &str) -> &str {
@@ -270,9 +269,9 @@ fn vv_status_raw_fa(raw: &str) -> &str {
 fn status_badge(ui: &mut egui::Ui, text: &str, bg: Color32) {
     egui::Frame::new()
         .fill(bg)
-        .corner_radius(CornerRadius::same(3))
-        .inner_margin(Margin::symmetric(7, 2))
+        .corner_radius(CornerRadius::same(4))
+        .inner_margin(Margin::symmetric(6, 1))
         .show(ui, |ui| {
-            ui.label(RichText::new(text).small().color(Color32::WHITE));
+            ui.label(RichText::new(text).size(10.0).color(Color32::WHITE));
         });
 }

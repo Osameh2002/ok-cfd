@@ -10,9 +10,10 @@ use ok_solver::SolveProgress;
 
 use crate::fa_bidi;
 use crate::i18n::Lang;
-use crate::ui::charts::{draw_charts_panel, BottomChartTab};
+use crate::ui::charts::{draw_convergence_canvas, draw_xy_plot_canvas};
 use crate::ui::icons::{paint_icon_themed, IconKind};
 use crate::ui::theme::Palette;
+use crate::vv_overlay::TmrOverlayKind;
 
 /// Hard cap on retained console lines so long sessions never grow memory unboundedly.
 pub const MAX_CONSOLE_LINES: usize = 400;
@@ -159,7 +160,8 @@ pub fn console_dock_raw_fa_labels() -> Vec<&'static str> {
     vec!["همگرایی", "نمودارهای XY", "کنسول", "پاک کردن", "کپی"]
 }
 
-/// Draw the 3-tab bottom dock (`Residuals` | `XY & Polar Plots` | `Console`).
+/// Draw the single unified bottom dock (`Convergence` | `XY & V&V Plots` | `Console`) —
+/// strictly ONE tab strip with inline contextual controls so plots get maximum vertical height.
 #[allow(clippy::too_many_arguments)]
 pub fn draw_console_dock(
     ctx: &egui::Context,
@@ -172,95 +174,114 @@ pub fn draw_console_dock(
     selected_xy_id: &mut String,
     console: &mut ConsoleLog,
 ) {
-    ui.horizontal_wrapped(|ui| {
-        for (tab, icon, en, fa) in [
-            (
-                ConsoleDockTab::Residuals,
-                IconKind::Results,
-                "Residuals",
-                "همگرایی",
-            ),
-            (
-                ConsoleDockTab::XyPolar,
-                IconKind::Sweep,
-                "XY & Polar Plots",
-                "نمودارهای XY",
-            ),
-            (
-                ConsoleDockTab::Console,
-                IconKind::Console,
-                "Console",
-                "کنسول",
-            ),
-        ] {
-            let is_sel = *active_tab == tab;
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 3.0;
-                let ic_r = ui
-                    .allocate_exact_size(Vec2::splat(14.0), egui::Sense::hover())
-                    .0;
-                paint_icon_themed(ui.painter(), ic_r, icon, pal, is_sel);
-                let lbl = if tab == ConsoleDockTab::Console {
-                    format!("{} ({})", lang.t(en, fa), console.len())
-                } else {
-                    lang.t(en, fa)
-                };
-                if ui.selectable_label(is_sel, lbl).clicked() {
-                    *active_tab = tab;
+    let tok = pal.tokens();
+    // Single clean framed tab bar (ZERO redundant second tab row below it!)
+    egui::Frame::new()
+        .fill(tok.panel_header_bg)
+        .stroke(Stroke::new(tok.stroke_hairline, tok.divider))
+        .corner_radius(CornerRadius::same(tok.radius_md))
+        .inner_margin(Margin::symmetric(8, 4))
+        .show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                for (tab, icon, en, fa) in [
+                    (
+                        ConsoleDockTab::Residuals,
+                        IconKind::Results,
+                        "Convergence",
+                        "همگرایی",
+                    ),
+                    (
+                        ConsoleDockTab::XyPolar,
+                        IconKind::Sweep,
+                        "XY & V&V Plots",
+                        "نمودارهای XY",
+                    ),
+                    (
+                        ConsoleDockTab::Console,
+                        IconKind::Console,
+                        "Console",
+                        "کنسول",
+                    ),
+                ] {
+                    let is_sel = *active_tab == tab;
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        let ic_r = ui
+                            .allocate_exact_size(Vec2::splat(14.0), egui::Sense::hover())
+                            .0;
+                        paint_icon_themed(ui.painter(), ic_r, icon, pal, is_sel);
+                        let lbl = if tab == ConsoleDockTab::Console {
+                            format!("{} ({})", lang.t(en, fa), console.len())
+                        } else {
+                            lang.t(en, fa)
+                        };
+                        if ui
+                            .selectable_label(
+                                is_sel,
+                                RichText::new(lbl).size(tok.font_body).color(if is_sel {
+                                    pal.accent_text
+                                } else {
+                                    pal.text_primary
+                                }),
+                            )
+                            .clicked()
+                        {
+                            *active_tab = tab;
+                        }
+                    });
                 }
-            });
-        }
 
-        if *active_tab == ConsoleDockTab::XyPolar {
-            for c in xy_curves {
-                if ui.selectable_label(*selected_xy_id == c.id, c.id).clicked() {
-                    *selected_xy_id = c.id.to_owned();
-                }
-            }
-        } else if *active_tab == ConsoleDockTab::Console {
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.small_button(lang.t("Clear", "پاک کردن")).clicked() {
-                    console.clear();
-                }
-                if ui.small_button(lang.t("Copy", "کپی")).clicked() {
-                    ctx.copy_text(console.format_plain());
+                // Inline contextual controls inside the SAME unified tab bar
+                if *active_tab == ConsoleDockTab::XyPolar {
+                    ui.separator();
+                    for c in xy_curves {
+                        if ui.selectable_label(*selected_xy_id == c.id, c.id).clicked() {
+                            *selected_xy_id = c.id.to_owned();
+                        }
+                    }
+                    let ov_id = egui::Id::new("ok_tmr_overlay_kind");
+                    let mut ov_kind =
+                        ctx.data(|d| d.get_temp::<TmrOverlayKind>(ov_id).unwrap_or_default());
+                    egui::ComboBox::from_id_salt("tmr_overlay_cb")
+                        .selected_text(lang.t(ov_kind.label_en(), ov_kind.label_fa()))
+                        .width(156.0)
+                        .show_ui(ui, |ui| {
+                            for k in TmrOverlayKind::ALL {
+                                ui.selectable_value(
+                                    &mut ov_kind,
+                                    k,
+                                    lang.t(k.label_en(), k.label_fa()),
+                                );
+                            }
+                        });
+                    ctx.data_mut(|d| d.insert_temp(ov_id, ov_kind));
+                } else if *active_tab == ConsoleDockTab::Console {
+                    ui.separator();
+                    if ui.small_button(lang.t("Copy", "کپی")).clicked() {
+                        ctx.copy_text(console.format_plain());
+                    }
+                    if ui.small_button(lang.t("Clear", "پاک کردن")).clicked() {
+                        console.clear();
+                    }
                 }
             });
-        }
-    });
+        });
+
+    ui.add_space(4.0);
 
     match *active_tab {
-        ConsoleDockTab::Residuals => {
-            let mut chart_tab = BottomChartTab::Convergence;
-            draw_charts_panel(
-                ui,
-                lang,
-                pal,
-                &mut chart_tab,
-                history,
-                xy_curves,
-                selected_xy_id,
-            );
-        }
+        ConsoleDockTab::Residuals => draw_convergence_canvas(ui, pal, history),
         ConsoleDockTab::XyPolar => {
-            let mut chart_tab = BottomChartTab::XyPlots;
-            draw_charts_panel(
-                ui,
-                lang,
-                pal,
-                &mut chart_tab,
-                history,
-                xy_curves,
-                selected_xy_id,
-            );
+            draw_xy_plot_canvas(ui, lang, pal, xy_curves, selected_xy_id.as_str());
         }
         ConsoleDockTab::Console => {
-            let avail_h = ui.available_height().max(110.0);
+            let avail_h = ui.available_height().max(115.0);
             egui::Frame::new()
                 .fill(pal.plot_bg)
-                .stroke(Stroke::new(1.0_f32, pal.border))
-                .corner_radius(CornerRadius::same(4))
-                .inner_margin(Margin::symmetric(8, 6))
+                .stroke(Stroke::new(tok.stroke_normal, pal.border))
+                .corner_radius(CornerRadius::same(tok.radius_md))
+                .inner_margin(Margin::symmetric(10, 7))
                 .show(ui, |ui| {
                     egui::ScrollArea::vertical()
                         .id_salt("ok_console_scroll")
@@ -272,7 +293,7 @@ pub fn draw_console_dock(
                                     RichText::new(
                                         lang.t("No log entries yet.", "هنوز پیامی ثبت نشده است."),
                                     )
-                                    .small()
+                                    .size(tok.font_caption)
                                     .color(pal.text_secondary),
                                 );
                             }
@@ -294,20 +315,20 @@ pub fn draw_console_dock(
                                     ui.label(
                                         RichText::new(format!("[{}]", entry.timestamp))
                                             .monospace()
-                                            .small()
+                                            .size(tok.font_caption)
                                             .color(pal.text_secondary),
                                     );
                                     ui.label(
                                         RichText::new(format!("[{}]", entry.level.tag()))
                                             .monospace()
-                                            .small()
+                                            .size(tok.font_caption)
                                             .strong()
                                             .color(tag_col),
                                     );
                                     ui.label(
                                         RichText::new(msg_txt)
                                             .monospace()
-                                            .small()
+                                            .size(tok.font_caption)
                                             .color(pal.text_primary),
                                     );
                                 });

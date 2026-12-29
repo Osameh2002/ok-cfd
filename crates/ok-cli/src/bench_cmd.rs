@@ -100,7 +100,7 @@ pub fn run_bench_command(out_md: &Path, include_250k: bool) -> ExitCode {
     let total_vram_mb = hw.total_vram_bytes as f64 / (1024.0 * 1024.0);
     let safe_vram_mb = hw.safe_vram_budget_bytes as f64 / (1024.0 * 1024.0);
 
-    println!("=== OK-CFD Hardware, Mixed-Precision AMG & Reordering Benchmark (v1.1.0) ===");
+    println!("=== OK-CFD Hardware, Mixed-Precision AMG & Reordering Benchmark (v1.2.0) ===");
     println!(
         "CPU            : {} ({} logical cores)",
         hw.cpu_name, hw.logical_cores
@@ -422,7 +422,7 @@ pub fn run_bench_command(out_md: &Path, include_250k: bool) -> ExitCode {
 
     // Write clean UTF-8 docs/BENCHMARKS.md (zero mojibake!)
     let mut md = String::new();
-    md.push_str("# OK CFD (`v1.1.0`) Hardware, Mixed-Precision AMG & Reordering Benchmarks\n\n");
+    md.push_str("# OK CFD (`v1.2.0`) Hardware, Mixed-Precision AMG & Reordering Benchmarks\n\n");
     md.push_str(
         "Generated directly by `ok-cfd bench` on the local build machine (zero synthetic numbers). \
          Compares `CPU-1t`, `CPU-Balanced`, `CPU-Max` (`f64` Aggregation AMG-PCG), \

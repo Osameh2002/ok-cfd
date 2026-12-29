@@ -149,7 +149,8 @@ pub fn draw_charts_panel(
     }
 }
 
-fn draw_convergence_canvas(ui: &mut egui::Ui, pal: &Palette, history: &[SolveProgress]) {
+/// Draw the live `log10` residual convergence plot with interactive series pill toggles and hover readout.
+pub fn draw_convergence_canvas(ui: &mut egui::Ui, pal: &Palette, history: &[SolveProgress]) {
     let tok = pal.tokens();
     type ResidualSeries = (&'static str, Color32, fn(&SolveProgress) -> f64);
     let series: [ResidualSeries; 4] = [
@@ -159,23 +160,33 @@ fn draw_convergence_canvas(ui: &mut egui::Ui, pal: &Palette, history: &[SolvePro
         ("mass", pal.series_mass, |s| s.mass_imbalance),
     ];
 
-    // Interactive legend pills allowing users to toggle individual residual curves
+    // Interactive pill chips allowing users to toggle individual residual curves
     ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing.x = 6.0;
+        ui.spacing_mut().item_spacing.x = 5.0;
         for (name, color, _) in series {
             let vis = series_visible(ui.ctx(), name);
             let txt_col = if vis { color } else { pal.muted };
             let prefix = if vis { "● " } else { "○ " };
-            if ui
-                .selectable_label(
-                    vis,
-                    egui::RichText::new(format!("{prefix}{name}"))
-                        .monospace()
-                        .size(tok.font_caption)
-                        .color(txt_col),
-                )
-                .clicked()
-            {
+            let fill = if vis {
+                pal.card_bg
+            } else {
+                Color32::TRANSPARENT
+            };
+            let stroke_col = if vis {
+                Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 120)
+            } else {
+                pal.border
+            };
+            let btn = egui::Button::new(
+                egui::RichText::new(format!("{prefix}{name}"))
+                    .monospace()
+                    .size(tok.font_caption)
+                    .color(txt_col),
+            )
+            .fill(fill)
+            .stroke(Stroke::new(0.9_f32, stroke_col))
+            .corner_radius(CornerRadius::same(10));
+            if ui.add(btn).clicked() {
                 toggle_series_visible(ui.ctx(), name);
             }
         }
@@ -332,21 +343,31 @@ pub fn draw_multi_xy_canvas(
     let tok = pal.tokens();
     if series.len() > 1 {
         ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
+            ui.spacing_mut().item_spacing.x = 5.0;
             for s in series {
                 let vis = series_visible(ui.ctx(), s.id);
                 let col = if vis { s.color } else { pal.muted };
                 let mark = if vis { "● " } else { "○ " };
-                if ui
-                    .selectable_label(
-                        vis,
-                        egui::RichText::new(format!("{mark}{}", s.label))
-                            .monospace()
-                            .size(tok.font_caption)
-                            .color(col),
-                    )
-                    .clicked()
-                {
+                let fill = if vis {
+                    pal.card_bg
+                } else {
+                    Color32::TRANSPARENT
+                };
+                let stroke_col = if vis {
+                    Color32::from_rgba_unmultiplied(s.color.r(), s.color.g(), s.color.b(), 120)
+                } else {
+                    pal.border
+                };
+                let btn = egui::Button::new(
+                    egui::RichText::new(format!("{mark}{}", s.label))
+                        .monospace()
+                        .size(tok.font_caption)
+                        .color(col),
+                )
+                .fill(fill)
+                .stroke(Stroke::new(0.9_f32, stroke_col))
+                .corner_radius(CornerRadius::same(10));
+                if ui.add(btn).clicked() {
                     toggle_series_visible(ui.ctx(), s.id);
                 }
             }
@@ -540,7 +561,8 @@ pub fn draw_multi_xy_canvas(
     );
 }
 
-fn draw_xy_plot_canvas(
+/// Draw the single-source analytical `XY / Cut-Line / Cp / Cf / U+` plot with live NASA TMR overlay.
+pub fn draw_xy_plot_canvas(
     ui: &mut egui::Ui,
     lang: Lang,
     pal: &Palette,

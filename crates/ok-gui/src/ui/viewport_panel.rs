@@ -195,227 +195,269 @@ pub fn draw_interactive_viewport(
     cur_iter: usize,
     max_iters: usize,
 ) -> ViewportAction {
+    let tok = pal.tokens();
     let mut action = ViewportAction::None;
 
-    // Compact viewport overlay toolbar (field switch, toggles, Fit/Reset, zoom readout)
-    ui.horizontal_wrapped(|ui| {
-        ui.label(
-            RichText::new(lang.t("CAD/CFD Viewport (wgpu)", "بوم CAD/CFD (wgpu)"))
-                .small()
-                .strong()
-                .color(pal.text_primary),
-        );
-        if ui
-            .selectable_label(vp.field_kind == FieldKind::VelocityMag, "|u|")
-            .clicked()
-        {
-            vp.field_kind = FieldKind::VelocityMag;
-            vp.contour_dirty = true;
-        }
-        if ui
-            .selectable_label(vp.field_kind == FieldKind::Pressure, "p")
-            .clicked()
-        {
-            vp.field_kind = FieldKind::Pressure;
-            vp.contour_dirty = true;
-        }
-        let has_t = snapshot.and_then(|s| s.t.as_ref()).is_some();
-        if ui
-            .add_enabled(
-                has_t,
-                egui::SelectableLabel::new(vp.field_kind == FieldKind::Temperature, "T"),
-            )
-            .clicked()
-        {
-            vp.field_kind = FieldKind::Temperature;
-            vp.contour_dirty = true;
-        }
-        if ui
-            .selectable_label(vp.field_kind == FieldKind::VorticityZ, "ω_z")
-            .on_hover_text(lang.t("Vorticity ω_z [1/s]", "چرخندگی ω_z [1/s]"))
-            .clicked()
-        {
-            vp.field_kind = FieldKind::VorticityZ;
-            vp.contour_dirty = true;
-        }
-        if ui
-            .selectable_label(vp.field_kind == FieldKind::DynamicPressure, "q")
-            .on_hover_text(lang.t("Dynamic Pressure q [Pa]", "فشار دینامیکی q [Pa]"))
-            .clicked()
-        {
-            vp.field_kind = FieldKind::DynamicPressure;
-            vp.contour_dirty = true;
-        }
-        ui.checkbox(&mut vp.show_vectors, lang.t("Vectors", "بردارهای سرعت"));
-        if ui
-            .checkbox(
-                &mut vp.show_streamlines,
-                lang.t("Streamlines", "خطوط جریان"),
-            )
-            .changed()
-            && vp.show_streamlines
-        {
-            vp.streamlines_dirty = true;
-        }
-        ui.checkbox(&mut vp.show_wireframe, lang.t("Mesh", "شبکه مش"));
-        let band_lbl = match vp.contour_style {
-            ContourStyle::Smooth => lang.t("Smooth", "پیوسته"),
-            ContourStyle::Bands(n) => format!("{n} {}", lang.t("Bands", "باند")),
-        };
-        egui::ComboBox::from_id_salt("contour_style_cb")
-            .selected_text(band_lbl)
-            .width(84.0)
-            .show_ui(ui, |ui| {
-                for (st, lbl) in [
-                    (ContourStyle::Smooth, lang.t("Smooth", "پیوسته")),
-                    (ContourStyle::Bands(8), "8 Bands".to_owned()),
-                    (ContourStyle::Bands(12), "12 Bands".to_owned()),
-                    (ContourStyle::Bands(16), "16 Bands".to_owned()),
-                ] {
-                    if ui
-                        .selectable_value(&mut vp.contour_style, st, lbl)
-                        .changed()
-                    {
-                        vp.smooth_contour = st.is_smooth();
-                        vp.contour_dirty = true;
-                    }
+    // Record the exact central workspace bounds so the full-canvas Landing Page covers it seamlessly
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new("ok_central_canvas_rect"), ui.max_rect()));
+
+    // Structured 2-row framed viewport toolbar (eliminates `Mesh Preview` vs `100%` overlap!)
+    egui::Frame::new()
+        .fill(tok.panel_header_bg)
+        .stroke(Stroke::new(tok.stroke_hairline, tok.divider))
+        .corner_radius(CornerRadius::same(tok.radius_md))
+        .inner_margin(Margin::symmetric(8, 5))
+        .show(ui, |ui| {
+            // Row 1 (single non-wrapping horizontal row): Left = Field selector & PNG export | Right = Reset + Zoom% + Mesh Preview badge
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 5.0;
+                ui.label(
+                    RichText::new(lang.t("Field:", "میدان:"))
+                        .size(tok.font_caption)
+                        .strong()
+                        .color(pal.text_secondary),
+                );
+                if ui
+                    .selectable_label(vp.field_kind == FieldKind::VelocityMag, "|u|")
+                    .clicked()
+                {
+                    vp.field_kind = FieldKind::VelocityMag;
+                    vp.contour_dirty = true;
                 }
-            });
-        ui.toggle_value(&mut vp.cut_line_open, lang.t("Cut-Line", "برش خطی"));
-        egui::ComboBox::from_id_salt("colormap_cb")
-            .selected_text(lang.t(vp.colormap.label_en(), vp.colormap.label_fa()))
-            .width(86.0)
-            .show_ui(ui, |ui| {
-                for cm in ColormapKind::ALL {
-                    if ui
-                        .selectable_value(
-                            &mut vp.colormap,
-                            cm,
-                            lang.t(cm.label_en(), cm.label_fa()),
-                        )
-                        .changed()
-                    {
-                        vp.contour_dirty = true;
-                    }
+                if ui
+                    .selectable_label(vp.field_kind == FieldKind::Pressure, "p")
+                    .clicked()
+                {
+                    vp.field_kind = FieldKind::Pressure;
+                    vp.contour_dirty = true;
                 }
-            });
-        if vp.show_vectors {
-            egui::ComboBox::from_id_salt("vec_mode_cb")
-                .selected_text(lang.t(vp.vector_mode.label_en(), vp.vector_mode.label_fa()))
-                .width(92.0)
-                .show_ui(ui, |ui| {
-                    for vm in VectorScaleMode::ALL {
-                        ui.selectable_value(
-                            &mut vp.vector_mode,
-                            vm,
-                            lang.t(vm.label_en(), vm.label_fa()),
+                let has_t = snapshot.and_then(|s| s.t.as_ref()).is_some();
+                if ui
+                    .add_enabled(
+                        has_t,
+                        egui::SelectableLabel::new(vp.field_kind == FieldKind::Temperature, "T"),
+                    )
+                    .clicked()
+                {
+                    vp.field_kind = FieldKind::Temperature;
+                    vp.contour_dirty = true;
+                }
+                if ui
+                    .selectable_label(vp.field_kind == FieldKind::VorticityZ, "ω_z")
+                    .on_hover_text(lang.t("Vorticity ω_z [1/s]", "چرخندگی ω_z [1/s]"))
+                    .clicked()
+                {
+                    vp.field_kind = FieldKind::VorticityZ;
+                    vp.contour_dirty = true;
+                }
+                if ui
+                    .selectable_label(vp.field_kind == FieldKind::DynamicPressure, "q")
+                    .on_hover_text(lang.t("Dynamic Pressure q [Pa]", "فشار دینامیکی q [Pa]"))
+                    .clicked()
+                {
+                    vp.field_kind = FieldKind::DynamicPressure;
+                    vp.contour_dirty = true;
+                }
+
+                ui.separator();
+
+                if ui
+                    .add_enabled(
+                        snapshot.is_some() && !vp.is_preview_only,
+                        egui::Button::new(
+                            RichText::new(lang.t("Save PNG", "ذخیره تصویر PNG"))
+                                .size(tok.font_caption),
+                        ),
+                    )
+                    .clicked()
+                {
+                    if let Some(snap) = snapshot {
+                        let bg = [pal.canvas_bg.r(), pal.canvas_bg.g(), pal.canvas_bg.b(), 255];
+                        let (img, _, _, _, _) = build_smooth_contour_image(
+                            snap,
+                            vp.field_kind,
+                            1280,
+                            720,
+                            bg,
+                            vp.contour_style,
+                            vp.colormap,
+                            vp.range_lock,
                         );
+                        let mut raw_rgba = Vec::with_capacity(img.pixels.len() * 4);
+                        for px in &img.pixels {
+                            raw_rgba.extend_from_slice(&px.to_array());
+                        }
+                        let out_p =
+                            std::path::PathBuf::from("ok-cfd-workspace/viewport_export.png");
+                        vp.png_export_status = match write_png_rgba(1280, 720, &raw_rgba, &out_p) {
+                            Ok(()) => format!("PNG: {}", out_p.display()),
+                            Err(e) => format!("PNG err: {e}"),
+                        };
+                    }
+                }
+                if !vp.png_export_status.is_empty() {
+                    ui.label(
+                        RichText::new(&vp.png_export_status)
+                            .size(tok.font_caption)
+                            .color(pal.accent_text),
+                    );
+                }
+
+                // Right-aligned status cluster inside non-wrapping row (guaranteed ZERO overlap!)
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    if icon_label_button(
+                        ui,
+                        IconKind::FitView,
+                        &lang.t("Reset View", "بازنشانی نما"),
+                        false,
+                        snapshot.is_some(),
+                        pal,
+                        None,
+                    )
+                    .clicked()
+                    {
+                        vp.needs_fit = true;
+                    }
+                    let zoom_resp = ui.label(
+                        RichText::new(format!("{:.0}%", vp.transform.zoom * 100.0))
+                            .monospace()
+                            .size(tok.font_mono)
+                            .color(pal.text_secondary),
+                    );
+                    ctx.data_mut(|d| {
+                        d.insert_temp(egui::Id::new("ok_vp_rect_zoom_pct"), zoom_resp.rect);
+                    });
+                    if vp.is_preview_only && snapshot.is_some() {
+                        let preview_resp = egui::Frame::new()
+                            .fill(pal.accent_soft)
+                            .stroke(Stroke::new(tok.stroke_hairline, pal.accent))
+                            .corner_radius(CornerRadius::same(tok.radius_sm))
+                            .inner_margin(Margin::symmetric(7, 2))
+                            .show(ui, |ui| {
+                                ui.label(
+                                    RichText::new(lang.t("Mesh Preview", "پیش‌نمایش مش"))
+                                        .size(tok.font_caption)
+                                        .strong()
+                                        .color(pal.accent_text),
+                                );
+                            })
+                            .response;
+                        ctx.data_mut(|d| {
+                            d.insert_temp(
+                                egui::Id::new("ok_vp_rect_mesh_preview"),
+                                preview_resp.rect,
+                            );
+                        });
                     }
                 });
-        }
-        ui.checkbox(&mut vp.show_isolines, lang.t("Isolines", "ایزوکانتور"));
-        if ui
-            .checkbox(&mut vp.range_lock.enabled, lang.t("Lock Range", "قفل بازه"))
-            .changed()
-        {
-            if vp.range_lock.enabled && vp.range_lock.max_val <= vp.range_lock.min_val {
-                vp.range_lock.min_val = vp.contour_vmin;
-                vp.range_lock.max_val = vp.contour_vmax;
-            }
-            vp.contour_dirty = true;
-        }
-        if vp.range_lock.enabled {
-            let mut ch = false;
-            ch |= ui
-                .add(
-                    egui::DragValue::new(&mut vp.range_lock.min_val)
-                        .prefix("min=")
-                        .speed(0.01),
-                )
-                .changed();
-            ch |= ui
-                .add(
-                    egui::DragValue::new(&mut vp.range_lock.max_val)
-                        .prefix("max=")
-                        .speed(0.01),
-                )
-                .changed();
-            if ch {
-                vp.contour_dirty = true;
-            }
-        }
-        if ui
-            .add_enabled(
-                snapshot.is_some() && !vp.is_preview_only,
-                egui::Button::new(lang.t("Save PNG", "ذخیره تصویر PNG")),
-            )
-            .clicked()
-        {
-            if let Some(snap) = snapshot {
-                let bg = [pal.canvas_bg.r(), pal.canvas_bg.g(), pal.canvas_bg.b(), 255];
-                let (img, _, _, _, _) = build_smooth_contour_image(
-                    snap,
-                    vp.field_kind,
-                    1280,
-                    720,
-                    bg,
-                    vp.contour_style,
-                    vp.colormap,
-                    vp.range_lock,
-                );
-                let mut raw_rgba = Vec::with_capacity(img.pixels.len() * 4);
-                for px in &img.pixels {
-                    raw_rgba.extend_from_slice(&px.to_array());
+            });
+
+            ui.add_space(3.0);
+
+            // Row 2 (strictly left-to-right wrapping display options — no right-to-left collision!)
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(6.0, 3.0);
+                ui.checkbox(&mut vp.show_vectors, lang.t("Vectors", "بردارهای سرعت"));
+                if vp.show_vectors {
+                    egui::ComboBox::from_id_salt("vec_mode_cb")
+                        .selected_text(lang.t(vp.vector_mode.label_en(), vp.vector_mode.label_fa()))
+                        .width(96.0)
+                        .show_ui(ui, |ui| {
+                            for vm in VectorScaleMode::ALL {
+                                ui.selectable_value(
+                                    &mut vp.vector_mode,
+                                    vm,
+                                    lang.t(vm.label_en(), vm.label_fa()),
+                                );
+                            }
+                        });
                 }
-                let out_p = std::path::PathBuf::from("ok-cfd-workspace/viewport_export.png");
-                vp.png_export_status = match write_png_rgba(1280, 720, &raw_rgba, &out_p) {
-                    Ok(()) => format!("PNG: {}", out_p.display()),
-                    Err(e) => format!("PNG err: {e}"),
+                if ui
+                    .checkbox(
+                        &mut vp.show_streamlines,
+                        lang.t("Streamlines", "خطوط جریان"),
+                    )
+                    .changed()
+                    && vp.show_streamlines
+                {
+                    vp.streamlines_dirty = true;
+                }
+                ui.checkbox(&mut vp.show_wireframe, lang.t("Mesh", "شبکه مش"));
+                let band_lbl = match vp.contour_style {
+                    ContourStyle::Smooth => lang.t("Smooth", "پیوسته"),
+                    ContourStyle::Bands(n) => format!("{n} {}", lang.t("Bands", "باند")),
                 };
-            }
-        }
-        if !vp.png_export_status.is_empty() {
-            ui.label(
-                RichText::new(&vp.png_export_status)
-                    .small()
-                    .color(pal.accent_text),
-            );
-        }
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if icon_label_button(
-                ui,
-                IconKind::FitView,
-                &lang.t("Reset View", "بازنشانی نما"),
-                false,
-                snapshot.is_some(),
-                pal,
-                None,
-            )
-            .clicked()
-            {
-                vp.needs_fit = true;
-            }
-            ui.label(
-                RichText::new(format!("{:.0}%", vp.transform.zoom * 100.0))
-                    .monospace()
-                    .small()
-                    .color(pal.text_secondary),
-            );
-            if vp.is_preview_only && snapshot.is_some() {
-                egui::Frame::new()
-                    .fill(pal.accent_soft)
-                    .corner_radius(CornerRadius::same(3))
-                    .inner_margin(Margin::symmetric(5, 1))
-                    .show(ui, |ui| {
-                        ui.label(
-                            RichText::new(lang.t("Mesh Preview", "پیش‌نمایش مش"))
-                                .small()
-                                .color(pal.accent_text),
-                        );
+                egui::ComboBox::from_id_salt("contour_style_cb")
+                    .selected_text(band_lbl)
+                    .width(82.0)
+                    .show_ui(ui, |ui| {
+                        for (st, lbl) in [
+                            (ContourStyle::Smooth, lang.t("Smooth", "پیوسته")),
+                            (ContourStyle::Bands(8), "8 Bands".to_owned()),
+                            (ContourStyle::Bands(12), "12 Bands".to_owned()),
+                            (ContourStyle::Bands(16), "16 Bands".to_owned()),
+                        ] {
+                            if ui
+                                .selectable_value(&mut vp.contour_style, st, lbl)
+                                .changed()
+                            {
+                                vp.smooth_contour = st.is_smooth();
+                                vp.contour_dirty = true;
+                            }
+                        }
                     });
-            }
+                egui::ComboBox::from_id_salt("colormap_cb")
+                    .selected_text(lang.t(vp.colormap.label_en(), vp.colormap.label_fa()))
+                    .width(86.0)
+                    .show_ui(ui, |ui| {
+                        for cm in ColormapKind::ALL {
+                            if ui
+                                .selectable_value(
+                                    &mut vp.colormap,
+                                    cm,
+                                    lang.t(cm.label_en(), cm.label_fa()),
+                                )
+                                .changed()
+                            {
+                                vp.contour_dirty = true;
+                            }
+                        }
+                    });
+                ui.checkbox(&mut vp.show_isolines, lang.t("Isolines", "ایزوکانتور"));
+                if ui
+                    .checkbox(&mut vp.range_lock.enabled, lang.t("Lock Range", "قفل بازه"))
+                    .changed()
+                {
+                    if vp.range_lock.enabled && vp.range_lock.max_val <= vp.range_lock.min_val {
+                        vp.range_lock.min_val = vp.contour_vmin;
+                        vp.range_lock.max_val = vp.contour_vmax;
+                    }
+                    vp.contour_dirty = true;
+                }
+                if vp.range_lock.enabled {
+                    let mut ch = false;
+                    ch |= ui
+                        .add(
+                            egui::DragValue::new(&mut vp.range_lock.min_val)
+                                .prefix("min=")
+                                .speed(0.01),
+                        )
+                        .changed();
+                    ch |= ui
+                        .add(
+                            egui::DragValue::new(&mut vp.range_lock.max_val)
+                                .prefix("max=")
+                                .speed(0.01),
+                        )
+                        .changed();
+                    if ch {
+                        vp.contour_dirty = true;
+                    }
+                }
+                ui.toggle_value(&mut vp.cut_line_open, lang.t("Cut-Line", "برش خطی"));
+            });
         });
-    });
 
     // Optional compact Cut-Line / Rake bar directly below viewport toolbar.
     if vp.cut_line_open {
@@ -513,10 +555,10 @@ pub fn draw_interactive_viewport(
         }
     }
 
-    // Reserve canvas area leaving space for bottom plot panel (show colorbar for quality maps too).
+    // Reserve canvas area leaving generous margin for floating Colorbar card on the right
     let show_quality_map = vp.field_kind.is_mesh_quality() && snapshot.is_some();
     let show_contour = snapshot.is_some() && (!vp.is_preview_only || show_quality_map);
-    let bar_reserve = if show_contour { 104.0 } else { 16.0 };
+    let bar_reserve = if show_contour { 122.0 } else { 16.0 };
     let avail = Vec2::new(
         ui.available_width(),
         (ui.available_height() * 0.65).max(220.0),
@@ -756,11 +798,11 @@ pub fn draw_interactive_viewport(
         }
     }
 
-    // Colorbar on right margin when displaying solved contour fields or mesh quality heatmap
+    // Floating Colorbar card on right margin with comfortable padding from right edge
     if show_contour {
         let bar_rect = Rect::from_min_size(
-            Pos2::new(outer_rect.right() - 94.0, outer_rect.top() + 26.0),
-            Vec2::new(16.0, (outer_rect.height() - 42.0).max(60.0)),
+            Pos2::new(outer_rect.right() - 108.0, outer_rect.top() + 34.0),
+            Vec2::new(14.0, (outer_rect.height() - 56.0).max(64.0)),
         );
         paint_colorbar_with_cmap(
             &outer_painter,

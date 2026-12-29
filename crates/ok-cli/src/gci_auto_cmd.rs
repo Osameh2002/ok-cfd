@@ -18,7 +18,7 @@ use ok_solver::{
     BoussinesqConfig, HeatSinkParams, SimpleConfig, SimpleSolver,
 };
 
-const RELEASE_LABEL: &str = "v1.1.0";
+const RELEASE_LABEL: &str = "v1.2.0";
 
 fn parse_grid_triplet(raw: &str) -> Result<[usize; 3], String> {
     let mut vals: Vec<usize> = raw

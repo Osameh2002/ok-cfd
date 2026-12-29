@@ -606,43 +606,19 @@ pub fn paint_boundary_patches(
     }
 }
 
-/// Draw a subtle CAD coordinate triad (`X`/`Y`) and physical scale ruler in the bottom-left corner.
+/// Draw a modern CAD coordinate triad (`X`/`Y` with arrowheads) and physical scale ruler
+/// inside a calm translucent bottom-left HUD pill.
 pub fn paint_cad_overlay(
     painter: &Painter,
     canvas_rect: Rect,
     transform: &ViewTransform,
     pal: &Palette,
 ) {
-    let origin = Pos2::new(canvas_rect.left() + 26.0, canvas_rect.bottom() - 26.0);
-    let axis_len = 28.0_f32;
-    let x_col = if pal.mode.is_dark() {
-        Color32::from_rgb(0xF8, 0x71, 0x71)
-    } else {
-        Color32::from_rgb(0xB9, 0x1C, 0x1C)
-    };
-    let y_col = pal.success;
-    let x_end = Pos2::new(origin.x + axis_len, origin.y);
-    let y_end = Pos2::new(origin.x, origin.y - axis_len);
-    painter.line_segment([origin, x_end], Stroke::new(1.8_f32, x_col));
-    painter.line_segment([origin, y_end], Stroke::new(1.8_f32, y_col));
-    painter.circle_filled(origin, 2.4, pal.text_primary);
-    painter.text(
-        x_end + Vec2::new(4.0, 0.0),
-        egui::Align2::LEFT_CENTER,
-        "X",
-        egui::FontId::monospace(10.0),
-        x_col,
-    );
-    painter.text(
-        y_end - Vec2::new(0.0, 4.0),
-        egui::Align2::CENTER_BOTTOM,
-        "Y",
-        egui::FontId::monospace(10.0),
-        y_col,
-    );
+    let origin = Pos2::new(canvas_rect.left() + 28.0, canvas_rect.bottom() - 22.0);
+    let axis_len = 26.0_f32;
 
     // Physical scale bar targeting ~70-120 px.
-    let target_px = 90.0_f64;
+    let target_px = 88.0_f64;
     let raw_m = target_px / transform.scale();
     let mag = 10.0_f64.powf(raw_m.log10().floor());
     let norm = raw_m / mag;
@@ -656,14 +632,72 @@ pub fn paint_cad_overlay(
         10.0 * mag
     };
     let bar_px = (nice_m * transform.scale()) as f32;
-    if bar_px.is_finite() && bar_px > 20.0 && bar_px < 180.0 {
-        let bx0 = origin.x + 56.0;
-        let by = origin.y;
+    let show_bar = bar_px.is_finite() && bar_px > 20.0 && bar_px < 170.0;
+
+    // Translucent HUD backing pill keeping axes & ruler crisp over dark or light contours
+    let hud_w = if show_bar { 64.0 + bar_px + 22.0 } else { 54.0 };
+    let hud_rect = Rect::from_min_size(
+        Pos2::new(origin.x - 16.0, origin.y - axis_len - 18.0),
+        Vec2::new(hud_w, axis_len + 28.0),
+    );
+    painter.rect_filled(hud_rect, egui::CornerRadius::same(6), pal.tooltip_bg);
+    painter.rect_stroke(
+        hud_rect,
+        egui::CornerRadius::same(6),
+        Stroke::new(0.8_f32, pal.border),
+        egui::StrokeKind::Inside,
+    );
+
+    let x_col = if pal.mode.is_dark() {
+        Color32::from_rgb(0xF8, 0x71, 0x71)
+    } else {
+        Color32::from_rgb(0xB9, 0x1C, 0x1C)
+    };
+    let y_col = pal.success;
+    let x_end = Pos2::new(origin.x + axis_len, origin.y);
+    let y_end = Pos2::new(origin.x, origin.y - axis_len);
+    painter.line_segment([origin, x_end], Stroke::new(1.8_f32, x_col));
+    painter.line_segment(
+        [x_end, Pos2::new(x_end.x - 4.5, x_end.y - 2.6)],
+        Stroke::new(1.5_f32, x_col),
+    );
+    painter.line_segment(
+        [x_end, Pos2::new(x_end.x - 4.5, x_end.y + 2.6)],
+        Stroke::new(1.5_f32, x_col),
+    );
+    painter.line_segment([origin, y_end], Stroke::new(1.8_f32, y_col));
+    painter.line_segment(
+        [y_end, Pos2::new(y_end.x - 2.6, y_end.y + 4.5)],
+        Stroke::new(1.5_f32, y_col),
+    );
+    painter.line_segment(
+        [y_end, Pos2::new(y_end.x + 2.6, y_end.y + 4.5)],
+        Stroke::new(1.5_f32, y_col),
+    );
+    painter.circle_filled(origin, 2.3, pal.text_primary);
+    painter.text(
+        x_end + Vec2::new(4.0, 0.0),
+        egui::Align2::LEFT_CENTER,
+        "X",
+        egui::FontId::monospace(9.5),
+        x_col,
+    );
+    painter.text(
+        y_end - Vec2::new(0.0, 4.0),
+        egui::Align2::CENTER_BOTTOM,
+        "Y",
+        egui::FontId::monospace(9.5),
+        y_col,
+    );
+
+    if show_bar {
+        let bx0 = origin.x + 52.0;
+        let by = origin.y - 3.0;
         let bx1 = bx0 + bar_px;
-        let bar_col = pal.text_secondary;
+        let bar_col = pal.text_primary;
         painter.line_segment(
             [Pos2::new(bx0, by), Pos2::new(bx1, by)],
-            Stroke::new(1.5_f32, bar_col),
+            Stroke::new(1.6_f32, bar_col),
         );
         painter.line_segment(
             [Pos2::new(bx0, by - 4.0), Pos2::new(bx0, by + 4.0)],
@@ -673,7 +707,9 @@ pub fn paint_cad_overlay(
             [Pos2::new(bx1, by - 4.0), Pos2::new(bx1, by + 4.0)],
             Stroke::new(1.5_f32, bar_col),
         );
-        let lbl = if (0.01..1000.0).contains(&nice_m) {
+        let lbl = if (1e-4..0.01).contains(&nice_m) {
+            format!("{:.1} mm", nice_m * 1000.0)
+        } else if (0.01..1000.0).contains(&nice_m) {
             format!("{nice_m:.2} m")
         } else {
             format!("{nice_m:.1e} m")
@@ -683,7 +719,7 @@ pub fn paint_cad_overlay(
             egui::Align2::CENTER_BOTTOM,
             lbl,
             egui::FontId::monospace(9.5),
-            bar_col,
+            pal.text_secondary,
         );
     }
 }
@@ -1013,8 +1049,8 @@ pub fn paint_colorbar_themed(
     paint_colorbar_themed_ex(painter, bar_rect, vmin, vmax, label, pal, false);
 }
 
-/// Same as [`paint_colorbar_themed`], choosing the sequential mesh-quality colormap when
-/// `is_quality_map` is `true` or an explicit [`crate::colormaps::ColormapKind`].
+/// Paint a clean floating scientific Colorbar card with smooth 64-step gradient, tick marks,
+/// rounded readable labels, and breathing margin away from the right edge of the viewport.
 #[allow(clippy::too_many_arguments)]
 pub fn paint_colorbar_with_cmap(
     painter: &Painter,
@@ -1026,7 +1062,20 @@ pub fn paint_colorbar_with_cmap(
     is_quality_map: bool,
     cmap: crate::colormaps::ColormapKind,
 ) {
-    let steps = 48;
+    // Sleek translucent card wrapping bar + tick labels
+    let card_rect = Rect::from_min_max(
+        Pos2::new(bar_rect.left() - 8.0, bar_rect.top() - 24.0),
+        Pos2::new(bar_rect.right() + 78.0, bar_rect.bottom() + 10.0),
+    );
+    painter.rect_filled(card_rect, egui::CornerRadius::same(6), pal.tooltip_bg);
+    painter.rect_stroke(
+        card_rect,
+        egui::CornerRadius::same(6),
+        Stroke::new(0.85_f32, pal.border),
+        egui::StrokeKind::Inside,
+    );
+
+    let steps = 64;
     let h = bar_rect.height() / steps as f32;
     for i in 0..steps {
         let t = 1.0 - (i as f64 / (steps - 1) as f64);
@@ -1037,47 +1086,55 @@ pub fn paint_colorbar_with_cmap(
         };
         let r = Rect::from_min_size(
             Pos2::new(bar_rect.left(), bar_rect.top() + i as f32 * h),
-            Vec2::new(bar_rect.width(), h + 0.5),
+            Vec2::new(bar_rect.width(), h + 0.6),
         );
         painter.rect_filled(r, 0.0, Color32::from_rgb(rgba[0], rgba[1], rgba[2]));
     }
     painter.rect_stroke(
         bar_rect,
-        0.0,
-        Stroke::new(1.0_f32, pal.border),
+        2.0,
+        Stroke::new(0.9_f32, pal.border),
         egui::StrokeKind::Outside,
     );
-    let tx = bar_rect.right() + 6.0;
-    let font = egui::FontId::monospace(10.5);
+
+    let font = egui::FontId::monospace(9.8);
     let color = pal.colorbar_text;
     painter.text(
-        Pos2::new(tx, bar_rect.top() - 16.0),
-        egui::Align2::LEFT_TOP,
+        Pos2::new(card_rect.center().x, card_rect.top() + 6.0),
+        egui::Align2::CENTER_TOP,
         label,
-        font.clone(),
-        color,
+        egui::FontId::proportional(10.5),
+        pal.accent_text,
     );
-    painter.text(
-        Pos2::new(tx, bar_rect.top()),
-        egui::Align2::LEFT_TOP,
-        format!("{vmax:.3e}"),
-        font.clone(),
-        color,
-    );
-    painter.text(
-        Pos2::new(tx, bar_rect.center().y),
-        egui::Align2::LEFT_CENTER,
-        format!("{:.3e}", 0.5 * (vmin + vmax)),
-        font.clone(),
-        color,
-    );
-    painter.text(
-        Pos2::new(tx, bar_rect.bottom()),
-        egui::Align2::LEFT_BOTTOM,
-        format!("{vmin:.3e}"),
-        font,
-        color,
-    );
+
+    let tx = bar_rect.right() + 8.0;
+    let n_ticks = 5_usize;
+    for k in 0..n_ticks {
+        let frac = k as f64 / (n_ticks - 1) as f64;
+        let y = bar_rect.bottom() - (frac as f32) * bar_rect.height();
+        let val = vmin + frac * (vmax - vmin);
+        painter.line_segment(
+            [
+                Pos2::new(bar_rect.right(), y),
+                Pos2::new(bar_rect.right() + 4.0, y),
+            ],
+            Stroke::new(0.9_f32, pal.plot_axis),
+        );
+        let align = if k == 0 {
+            egui::Align2::LEFT_BOTTOM
+        } else if k == n_ticks - 1 {
+            egui::Align2::LEFT_TOP
+        } else {
+            egui::Align2::LEFT_CENTER
+        };
+        painter.text(
+            Pos2::new(tx, y),
+            align,
+            crate::ui::charts::format_nice_tick(val),
+            font.clone(),
+            color,
+        );
+    }
 }
 
 /// Same as [`paint_colorbar_themed`], choosing the sequential mesh-quality colormap when
