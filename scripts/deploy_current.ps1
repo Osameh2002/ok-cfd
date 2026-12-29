@@ -67,6 +67,8 @@ function Sync-BundledAssets {
         @{ Rel = "examples\airfoil";           Patterns = @("*.json", "README.md") },
         @{ Rel = "examples\cht";               Patterns = @("*.json", "README.md") },
         @{ Rel = "examples\compressible";      Patterns = @("*.json", "README.md") },
+        @{ Rel = "examples\euler2d";           Patterns = @("*.json", "README.md") },
+        @{ Rel = "examples\heatsink";          Patterns = @("*.json", "README.md") },
         @{ Rel = "examples\multiphysics";      Patterns = @("*.json", "README.md") },
         @{ Rel = "examples\extended_labs";     Patterns = @("*.json", "*.html") },
         @{ Rel = "examples\scripts";           Patterns = @("*.okscript") },

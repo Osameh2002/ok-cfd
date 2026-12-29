@@ -1084,9 +1084,52 @@ pub fn solve_de_laval_nozzle(
 
     let cp = gas.cp();
     let max_steps = 40_000_usize;
-    let cfl = 0.45_f64;
+    let cfl_base = 0.6_f64;
+    let cfl_high = 2.2_f64;
     let mut steps = 0_usize;
     let mut converged = false;
+
+    // Jameson (1983) conservative tridiagonal Implicit Residual Smoothing (IRS):
+    // `(1 + 2*eps) R_bar_i - eps * (R_bar_{i-1} + R_bar_{i+1}) = R_i` (zero-flux endpoints).
+    // Preserves exact steady-state (`R == 0 <=> R_bar == 0`) and couples cleanly with
+    // Jameson 4-stage Runge-Kutta (`alpha = [1/4, 1/3, 1/2, 1]`, imaginary-axis limit 2*sqrt(2)).
+    let smooth_residual = |r: &[[f64; 3]], eps: f64, out: &mut [[f64; 3]]| {
+        let n = r.len();
+        if eps <= 1e-12 || n < 3 {
+            out.copy_from_slice(r);
+            return;
+        }
+        let mut c_prime = vec![0.0_f64; n];
+        let mut d_prime = vec![[0.0_f64; 3]; n];
+        let b0 = 1.0 + eps;
+        c_prime[0] = -eps / b0;
+        for k in 0..3 {
+            d_prime[0][k] = r[0][k] / b0;
+        }
+        for i in 1..(n - 1) {
+            let denom = (1.0 + 2.0 * eps) + eps * c_prime[i - 1];
+            c_prime[i] = -eps / denom;
+            for k in 0..3 {
+                d_prime[i][k] = (r[i][k] + eps * d_prime[i - 1][k]) / denom;
+            }
+        }
+        let denom_last = (1.0 + eps) + eps * c_prime[n - 2];
+        for k in 0..3 {
+            out[n - 1][k] = (r[n - 1][k] + eps * d_prime[n - 2][k]) / denom_last;
+        }
+        for i in (0..(n - 1)).rev() {
+            for k in 0..3 {
+                out[i][k] = d_prime[i][k] - c_prime[i] * out[i + 1][k];
+            }
+        }
+    };
+
+    let state_positive = |arr: &[[f64; 3]]| -> bool {
+        arr.iter().enumerate().all(|(i, &wv)| {
+            gas.cons_to_prim([wv[0] / ac[i], wv[1] / ac[i], wv[2] / ac[i]])
+                .is_ok()
+        })
+    };
 
     let rhs_nozzle = |arr: &[[f64; 3]]| -> Result<Vec<[f64; 3]>, CoreError> {
         let mut prim = Vec::with_capacity(n_cells);
@@ -1143,43 +1186,84 @@ pub fn solve_de_laval_nozzle(
     let mut t_sim = 0.0_f64;
     let rho_ref = p0_in / (gas.r_gas * t0_in);
     let mut dt_loc = vec![0.0_f64; n_cells];
-    let mut w1 = vec![[0.0; 3]; n_cells];
+    let mut w_stage = vec![[0.0; 3]; n_cells];
+    let mut r_smooth = vec![[0.0; 3]; n_cells];
+    let mut cfl_cap = cfl_high;
+    const RK4_ALPHA: [f64; 4] = [0.25, 1.0 / 3.0, 0.5, 1.0];
+
     for step in 1..=max_steps {
-        let mut dt_min = f64::INFINITY;
-        for (i, &wv) in w.iter().enumerate() {
-            let (rho, u, p) = gas.cons_to_prim([wv[0] / ac[i], wv[1] / ac[i], wv[2] / ac[i]])?;
-            let smax = u.abs() + gas.speed_of_sound(rho, p);
-            let dti = cfl * dx / smax.max(1e-6);
-            dt_loc[i] = dti;
-            dt_min = dt_min.min(dti);
-        }
+        let ramp = ((step.saturating_sub(50)) as f64 / 300.0).clamp(0.0, 1.0);
+        let mut cfl_try = (cfl_base + ramp * (cfl_cap - cfl_base)).max(cfl_base);
         let r0 = rhs_nozzle(&w)?;
+        // Measure true unsmoothed steady-state continuity residual.
         let mut max_drho = 0.0_f64;
         for i in 0..n_cells {
-            let dti = dt_loc[i];
-            w1[i] = [
-                w[i][0] + dti * r0[i][0],
-                w[i][1] + dti * r0[i][1],
-                w[i][2] + dti * r0[i][2],
-            ];
             max_drho = max_drho.max((r0[i][0] / ac[i]).abs() / rho_ref);
         }
-        if recon == ReconScheme::Muscl {
-            let r1 = rhs_nozzle(&w1)?;
-            for i in 0..n_cells {
-                let dti = dt_loc[i];
-                w[i] = [
-                    0.5 * (w[i][0] + w1[i][0] + dti * r1[i][0]),
-                    0.5 * (w[i][1] + w1[i][1] + dti * r1[i][1]),
-                    0.5 * (w[i][2] + w1[i][2] + dti * r1[i][2]),
-                ];
+
+        let mut dt_min = f64::INFINITY;
+        let mut accepted = false;
+        for attempt in 0..2 {
+            if attempt == 1 {
+                cfl_try = cfl_base;
+                cfl_cap = (0.75 * cfl_cap).max(cfl_base);
             }
-        } else {
-            w.copy_from_slice(&w1);
+            let eps = if cfl_try > 1.2 {
+                0.25 * ((cfl_try / 1.2).powi(2) - 1.0)
+            } else {
+                0.0
+            };
+            dt_min = f64::INFINITY;
+            for (i, &wv) in w.iter().enumerate() {
+                let (rho, u, p) =
+                    gas.cons_to_prim([wv[0] / ac[i], wv[1] / ac[i], wv[2] / ac[i]])?;
+                let smax = u.abs() + gas.speed_of_sound(rho, p);
+                let dti = cfl_try * dx / smax.max(1e-6);
+                dt_loc[i] = dti;
+                dt_min = dt_min.min(dti);
+            }
+            let mut stage_ok = true;
+            for (s_idx, &alpha) in RK4_ALPHA.iter().enumerate() {
+                let r_cur = if s_idx == 0 {
+                    r0.clone()
+                } else {
+                    match rhs_nozzle(&w_stage) {
+                        Ok(rv) => rv,
+                        Err(_) => {
+                            stage_ok = false;
+                            break;
+                        }
+                    }
+                };
+                smooth_residual(&r_cur, eps, &mut r_smooth);
+                for i in 0..n_cells {
+                    let adt = alpha * dt_loc[i];
+                    w_stage[i] = [
+                        w[i][0] + adt * r_smooth[i][0],
+                        w[i][1] + adt * r_smooth[i][1],
+                        w[i][2] + adt * r_smooth[i][2],
+                    ];
+                }
+                if !state_positive(&w_stage) {
+                    stage_ok = false;
+                    break;
+                }
+            }
+            if stage_ok {
+                w.copy_from_slice(&w_stage);
+                accepted = true;
+                break;
+            }
         }
+        if !accepted {
+            return Err(CoreError::Validation(
+                "De Laval nozzle step encountered non-positive state even at base CFL".to_owned(),
+            ));
+        }
+
         t_sim += dt_min;
         steps = step;
-        if step >= 1000 && step % 200 == 0 && max_drho < 1e-5 {
+        if step >= 300 && step % 100 == 0 && max_drho < 1e-5 {
             converged = true;
             break;
         }

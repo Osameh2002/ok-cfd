@@ -3,6 +3,7 @@
 
 pub mod compare;
 pub mod export;
+pub mod gci_report;
 pub mod okscript;
 pub mod profiles;
 pub mod project;
@@ -17,6 +18,10 @@ pub use export::{
     render_offline_html_report_with_xy, write_csv_with_profile, write_forces_csv,
     write_offline_html_report, write_offline_html_report_with_xy, HtmlReportData, ReportGciInfo,
     ReportLang, ResidualPoint,
+};
+pub use gci_report::{
+    build_gci_auto_report, render_gci_auto_html, render_gci_convergence_svg,
+    write_gci_auto_outputs, GciAutoPaths, GciAutoReport, GciGridLevel,
 };
 pub use okscript::{load_okscript_file, parse_okscript, ScriptCommandKind, ScriptStep};
 pub use profiles::{

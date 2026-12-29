@@ -9,6 +9,8 @@ pub mod aerodynamics;
 pub mod cavity;
 pub mod cht;
 pub mod compressible;
+pub mod euler2d;
+pub mod heatsink;
 pub mod multiphysics;
 pub mod transient;
 pub mod turbulence_sst;
@@ -29,6 +31,15 @@ pub use compressible::{
     run_nozzle_quiescent_patch_test, solve_de_laval_nozzle, solve_sod_shock_tube,
     CompressiblePreset, CompressibleResult, CompressibleSample, FieldErrorPair, FluxScheme,
     IdealGas, ReconScheme,
+};
+pub use euler2d::{
+    solve_euler2d, solve_oblique_shock_exact, solve_shock_reflection_exact, theta_beta_m_tan,
+    Euler2dCell, Euler2dConfig, Euler2dLimiter, Euler2dMetricPair, Euler2dPreset, Euler2dResult,
+    ObliqueShockExact, ShockReflectionExact,
+};
+pub use heatsink::{
+    extract_pareto_front, run_heatsink_pareto_sweep, solve_finned_heatsink_cht, BaseThermalBc,
+    HeatSinkCell, HeatSinkParams, HeatSinkParetoReport, HeatSinkResult, ParetoDesignPoint,
 };
 pub use multiphysics::{
     effective_species_gamma, exact_peclet_profile, exact_taylor_couette_vtheta,

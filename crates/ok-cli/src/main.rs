@@ -7,7 +7,10 @@ use std::time::Instant;
 mod airfoil_cmd;
 mod cht_cmd;
 mod compressible_cmd;
+mod euler2d_cmd;
+mod gci_auto_cmd;
 mod gci_cmd;
+mod heatsink_cmd;
 mod multiphysics_cmd;
 mod script_cmd;
 mod sweep_cmd;
@@ -164,6 +167,9 @@ enum Commands {
         /// Execute the turbulent flat-plate `k-omega SST` solver and compare `Cf_sim` against White/Schlichting and locked NASA TMR data (aligned at `Re_unit=5e6`).
         #[arg(long, default_value_t = false)]
         run_flatplate: bool,
+        /// Execute the wall-resolved (`y+_1 <= 1.0`) NASA TMR 2DZP turbulent flat-plate `k-omega SST` solver (`Re_unit=5e6`) comparing full viscous-sublayer-to-log-law `u+(log10 y+)` directly against raw TMR `flatplate_u+y+_sstv.dat`.
+        #[arg(long, default_value_t = false)]
+        run_flatplate_resolved: bool,
         /// Execute the Backward-Facing Step `k-omega SST` solver (`Re_H=36000`) and compare `xr/H` against locked Driver & Seegmiller raw experimental data (`6.2787`).
         #[arg(long, default_value_t = false)]
         run_bfs: bool,
@@ -298,6 +304,84 @@ enum Commands {
     Script {
         /// Path to the `.okscript` batch file.
         script_file: PathBuf,
+    },
+    /// Run a parametric 2D Finned Heat Sink CHT solve or multi-objective Pareto sweep (`R_th` vs `W_pump`).
+    Heatsink {
+        /// Execute a multi-material, multi-geometry Pareto front sweep (`Al 6061` vs `Copper`).
+        #[arg(long, default_value_t = false)]
+        pareto: bool,
+        /// Solid material ID from offline materials DB (`aluminum_6061`, `copper_pure`, `carbon_steel`, `stainless_304`).
+        #[arg(long, default_value = "aluminum_6061")]
+        solid: String,
+        /// Fluid material ID from offline materials DB (`water_20c`, `air_300k`, `ethylene_glycol_20c`).
+        #[arg(long, default_value = "water_20c")]
+        fluid: String,
+        /// Number of rectangular fins (`1..=10`).
+        #[arg(long, default_value_t = 4)]
+        n_fins: usize,
+        /// Fin height protruding into channel [m].
+        #[arg(long, default_value_t = 0.012)]
+        h_fin: f64,
+        /// Single fin thickness [m].
+        #[arg(long, default_value_t = 0.003)]
+        t_fin: f64,
+        /// Solid base plate thickness [m].
+        #[arg(long, default_value_t = 0.004)]
+        t_base: f64,
+        /// Uniform channel inlet velocity [m/s].
+        #[arg(long, default_value_t = 0.04)]
+        u_in: f64,
+        /// Applied base heat flux `q_base''` [W/m²] (ignored if `--t-base-k` is given).
+        #[arg(long, default_value_t = 25000.0)]
+        q_base: f64,
+        /// Optional fixed base temperature `T_base` [K] instead of fixed heat flux.
+        #[arg(long)]
+        t_base_k: Option<f64>,
+        /// Output directory for JSON, CSV, and offline FA/EN HTML reports.
+        #[arg(long, default_value = "tmp/heatsink")]
+        out_dir: PathBuf,
+    },
+    /// Run a one-click 3-grid Celik (2008) / Roache GCI study with Richardson extrapolation and offline SVG/HTML reports.
+    GciAuto {
+        /// Built-in benchmark (`poiseuille`, `pipe_axisym`, `cavity`, `de_vahl_davis`, `airfoil`, or `heatsink`).
+        #[arg(long, default_value = "poiseuille")]
+        case: String,
+        /// Three comma-separated grid sizes (`r >= 1.3`, e.g. `16,24,36`).
+        #[arg(long, default_value = "16,24,36")]
+        grids: String,
+        /// Output directory for `gci_auto.json`, `gci_auto.csv`, and FA/EN HTML reports.
+        #[arg(long, default_value = "tmp/gci_auto")]
+        out_dir: PathBuf,
+        /// Report language hint (`fa` or `en`; both HTML reports are always exported).
+        #[arg(long, default_value = "fa")]
+        lang: String,
+    },
+    /// Run a 2D Compressible Euler gas-dynamics preset (`wedge` oblique shock or `shock-reflection`).
+    Euler2d {
+        /// Preset (`wedge` or `shock-reflection`).
+        #[arg(long, default_value = "wedge")]
+        preset: String,
+        /// Freestream Mach number `M_inf` (`> 1.02`; defaults: `2.0` wedge, `2.9` reflection).
+        #[arg(long)]
+        mach: Option<f64>,
+        /// Deflection angle `theta` [deg] (defaults: `10.0` wedge, `10.94` reflection).
+        #[arg(long)]
+        theta: Option<f64>,
+        /// Streamwise cells `nx` (defaults: `100` wedge, `120` reflection).
+        #[arg(long)]
+        nx: Option<usize>,
+        /// Cross-stream cells `ny` (default: `50`).
+        #[arg(long)]
+        ny: Option<usize>,
+        /// Riemann flux function (`hllc` or `rusanov`).
+        #[arg(long, default_value = "hllc")]
+        flux: String,
+        /// Output directory for `euler2d_field.csv`, `euler2d_summary.json`, and FA/EN HTML reports.
+        #[arg(long, default_value = "tmp/euler2d")]
+        out_dir: PathBuf,
+        /// Report language hint (`fa` or `en`; both HTML reports are always exported).
+        #[arg(long, default_value = "fa")]
+        lang: String,
     },
     /// Display engine version, Clean-Room license, and workspace module status.
     Version,
@@ -463,6 +547,7 @@ fn main() -> ExitCode {
             dvd_n,
             dvd_beta,
             run_flatplate,
+            run_flatplate_resolved,
             run_bfs,
             bfs_n,
         } => validation_cmd::run_validate_tier2(
@@ -473,6 +558,7 @@ fn main() -> ExitCode {
             dvd_n,
             dvd_beta,
             run_flatplate,
+            run_flatplate_resolved,
             run_bfs,
             bfs_n,
         ),
@@ -530,14 +616,45 @@ fn main() -> ExitCode {
             lang,
         } => multiphysics_cmd::run_multiphysics_command(&preset, &out_dir, &lang),
         Commands::Script { script_file } => script_cmd::run_script_command(&script_file),
+        Commands::Heatsink {
+            pareto,
+            solid,
+            fluid,
+            n_fins,
+            h_fin,
+            t_fin,
+            t_base,
+            u_in,
+            q_base,
+            t_base_k,
+            out_dir,
+        } => heatsink_cmd::run_heatsink_command(
+            pareto, &solid, &fluid, n_fins, h_fin, t_fin, t_base, u_in, q_base, t_base_k, &out_dir,
+        ),
+        Commands::GciAuto {
+            case,
+            grids,
+            out_dir,
+            lang,
+        } => gci_auto_cmd::run_gci_auto_command(&case, &grids, &out_dir, &lang),
+        Commands::Euler2d {
+            preset,
+            mach,
+            theta,
+            nx,
+            ny,
+            flux,
+            out_dir,
+            lang,
+        } => euler2d_cmd::run_euler2d_command(&preset, mach, theta, nx, ny, &flux, &out_dir, &lang),
         Commands::Version => {
             println!("ok-cfd {OK_VERSION}");
             println!("license: {OK_LICENSE} (Clean-Room)");
             println!("schema_version: {SCHEMA_VERSION}");
             println!(
-                "phase: 25 / v1.0.0-rc8 (3D Orbit/Slice View, Undo/Redo, Case A vs B Compare, Safe .okscript, Extended Labs 07-10, Design by Osameh Karimi branding & CITATION.cff; builds on Phase 24 v1.0.0-rc7, Phase 23 v1.0.0-rc6, Phase 22 v1.0.0-rc5, Phase 21 v1.0.0-rc4, Phase 20 v1.0.0-rc3, Phase 19 v1.0.0-rc2, Phase 18 v1.0.0-rc1, Phase 17 v0.9.10-beta, Phase 16 v0.9.9-beta, Phase 15 v0.9.8-beta, Phase 14 v0.9.7-beta, Phase 13 v0.9.6-beta, Phase 12 v0.9.5-beta, Phase 11 v1.0.0-rc1, Phase 10 v0.9.4-rc1, Phase 9 v0.9.3-rc1, Phase 8 v0.9.2, Phase 7 v0.9.1)"
+                "phase: 26 / v1.0.0-rc9 (Finned Heat Sink CHT + Pareto, One-Click GCI, 2D Compressible Euler Oblique Shock & Reflection, NASA TMR y+ < 1, NACA SST farfield fix, De Laval RK4+IRS & MRF O(h^2); builds on Phase 25 v1.0.0-rc8, Phase 24 v1.0.0-rc7, Phase 23 v1.0.0-rc6, Phase 22 v1.0.0-rc5, Phase 21 v1.0.0-rc4, Phase 20 v1.0.0-rc3, Phase 19 v1.0.0-rc2, Phase 18 v1.0.0-rc1, Phase 17 v0.9.10-beta, Phase 16 v0.9.9-beta, Phase 15 v0.9.8-beta, Phase 14 v0.9.7-beta, Phase 13 v0.9.6-beta, Phase 12 v0.9.5-beta, Phase 11 v1.0.0-rc1, Phase 10 v0.9.4-rc1, Phase 9 v0.9.3-rc1, Phase 8 v0.9.2, Phase 7 v0.9.1)"
             );
-            println!("release_target: v1.0.0-rc8 (internal crate version 0.1.0 kept for frozen Phase 0 contract)");
+            println!("release_target: v1.0.0-rc9 (internal crate version 0.1.0 kept for frozen Phase 0 contract)");
             println!("modules:");
             println!("  ok-core   : implemented (schema, sha256, gci 2D/3D)");
             println!(

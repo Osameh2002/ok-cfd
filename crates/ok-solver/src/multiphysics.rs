@@ -1383,18 +1383,45 @@ pub fn solve_mrf_solid_body(
         },
     );
 
-    // Check residual relative velocity from unbalanced `grad(p) - S_MRF`
-    let wls_p = WlsGradient::new(&mesh, &vec![false; mesh.patches.len()]);
-    let (mut gp_x, mut gp_y, mut gp_z) = (vec![0.0; nc], vec![0.0; nc], vec![0.0; nc]);
-    wls_p.compute_with_mode(
-        &mesh,
-        &p_val,
-        |_| None,
-        &mut gp_x,
-        &mut gp_y,
-        &mut gp_z,
-        false,
-    );
+    // Compute second-order Green-Gauss pressure gradient honoring the exact physical Neumann
+    // wall condition `dp/dn = S_MRF . n` (`p_f = p_P + S_MRF(x_mid) . (x_f - x_P)`, equivalent
+    // to fixedFluxPressure in FVM) so boundary cells preserve O(h^2) force balance.
+    let (mut gp_x, mut gp_y) = (vec![0.0_f64; nc], vec![0.0_f64; nc]);
+    for f in 0..ni {
+        let p_id = owners[f];
+        let n_id = neighbors[f];
+        let w = mesh.weights[f];
+        let pf = w * p_val[p_id] + (1.0 - w) * p_val[n_id];
+        let sx = mesh.face_areas_x[f];
+        let sy = mesh.face_areas_y[f];
+        gp_x[p_id] += pf * sx;
+        gp_y[p_id] += pf * sy;
+        gp_x[n_id] -= pf * sx;
+        gp_y[n_id] -= pf * sy;
+    }
+    for patch in &mesh.patches {
+        for f in patch.start..patch.end {
+            let c = mesh.owner[f];
+            let sx = mesh.face_areas_x[f];
+            let sy = mesh.face_areas_y[f];
+            if sx == 0.0 && sy == 0.0 {
+                continue;
+            }
+            let cx = mesh.cell_centers_x[c];
+            let cy = mesh.cell_centers_y[c];
+            let fx = mesh.face_centers_x[f];
+            let fy = mesh.face_centers_y[f];
+            let s_mid = mrf_body_force(rho, omega_z, 0.5 * (cx + fx), 0.5 * (cy + fy), 0.0, 0.0);
+            let pf = p_val[c] + s_mid[0] * (fx - cx) + s_mid[1] * (fy - cy);
+            gp_x[c] += pf * sx;
+            gp_y[c] += pf * sy;
+        }
+    }
+    for c in 0..nc {
+        let inv_v = 1.0 / mesh.cell_volumes[c].max(1e-30);
+        gp_x[c] *= inv_v;
+        gp_y[c] *= inv_v;
+    }
     let mut max_rel_speed = 0.0_f64;
     let char_force = rho * omega_z * omega_z * r_out;
     for c in 0..nc {

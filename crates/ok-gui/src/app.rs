@@ -35,7 +35,7 @@ use crate::ui::outline_tree::{
 };
 use crate::ui::ribbon::{draw_ribbon, RibbonAction, RibbonState, RibbonTab};
 use crate::ui::status_bar::{draw_status_bar, StatusBarInput};
-use crate::ui::task_page::{draw_task_page, TaskPageAction, TaskPageState};
+use crate::ui::task_page::{draw_task_page, TaskPageState};
 use crate::ui::theme::{apply_theme, Palette, ThemeMode};
 use crate::ui::viewport_panel::{draw_interactive_viewport, ViewportAction, ViewportState};
 use crate::ui::welcome::{draw_welcome_overlay, WelcomePreset};
@@ -65,7 +65,7 @@ pub use crate::ui::viewport_panel::format_stale_contour_banner;
 mod app_actions;
 
 /// Official release label displayed in UI chrome and exported offline HTML reports.
-pub const RELEASE_LABEL: &str = "v1.0.0-rc8";
+pub const RELEASE_LABEL: &str = "v1.0.0-rc9";
 
 #[derive(Debug, Clone)]
 enum StatusState {
@@ -1481,28 +1481,6 @@ impl OkGuiApp {
         self.refresh_preset_preview();
         self.console
             .push(ConsoleLevel::Param, format!("{tag}: {}", s.label));
-    }
-
-    fn handle_task_action(&mut self, ctx: &egui::Context, act: TaskPageAction) {
-        if let Some(r) = act.to_ribbon_action() {
-            self.handle_ribbon_action(ctx, r);
-            return;
-        }
-        match act {
-            TaskPageAction::CoordChanged => {
-                self.project_dirty = true;
-                self.console.push(
-                    ConsoleLevel::Param,
-                    format!("Coord: {:?}", self.coord_system),
-                );
-            }
-            TaskPageAction::OpenWelcome => self.show_welcome = true,
-            TaskPageAction::ToggleCutLine => {
-                self.viewport.cut_line_open = !self.viewport.cut_line_open
-            }
-            TaskPageAction::SelectDockTab(t) => self.dock_tab = t,
-            _ => {}
-        }
     }
 
     fn handle_ribbon_action(&mut self, ctx: &egui::Context, act: RibbonAction) {

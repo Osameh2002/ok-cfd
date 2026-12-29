@@ -1,0 +1,25 @@
+{
+  "example_id": "euler2d_shock_reflection_m29",
+  "title_en": "2D Regular Oblique Shock Reflection (M=2.9, theta=10.94 deg, 3-Region Exact Benchmark)",
+  "title_fa": "بازتاب منظم موج ضربه‌ای مایل از دیواره تخت (M=2.9، زاویه 10.94 درجه)",
+  "designed_by": "Osameh Karimi",
+  "status": "AnalyticalEuler",
+  "cli_command": "ok-cfd euler2d --preset shock-reflection --mach 2.9 --theta 10.94 --nx 120 --ny 50 --flux hllc --out-dir tmp/euler2d_reflection",
+  "parameters": {
+    "preset": "shock-reflection",
+    "mach_inf": 2.9,
+    "theta_deg": 10.94,
+    "gamma": 1.4,
+    "nx": 120,
+    "ny": 50,
+    "flux": "hllc",
+    "limiter": "minmod"
+  },
+  "exact_three_region": {
+    "beta_incident_deg": 29.00,
+    "m2": 2.378,
+    "p2_over_p1": 2.139,
+    "m3": 1.9424,
+    "p3_over_p1": 4.1074
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "example_id": "euler2d_wedge_m2_10deg",
+  "title_en": "2D Supersonic Compression Wedge Oblique Shock (M=2.0, theta=10 deg, gamma=1.4)",
+  "title_fa": "موج ضربه‌ای مایل روی گوه فشاری مافوق صوت (M=2.0، زاویه 10 درجه)",
+  "designed_by": "Osameh Karimi",
+  "status": "AnalyticalEuler",
+  "cli_command": "ok-cfd euler2d --preset wedge --mach 2.0 --theta 10.0 --nx 100 --ny 50 --flux hllc --out-dir tmp/euler2d_wedge",
+  "parameters": {
+    "preset": "wedge",
+    "mach_inf": 2.0,
+    "theta_deg": 10.0,
+    "gamma": 1.4,
+    "nx": 100,
+    "ny": 50,
+    "flux": "hllc",
+    "limiter": "minmod"
+  },
+  "exact_theta_beta_m": {
+    "beta_deg": 39.314,
+    "m2": 1.6405,
+    "p2_over_p1": 1.7066,
+    "t2_over_t1": 1.1703,
+    "rho2_over_rho1": 1.4584,
+    "p02_over_p01": 0.98464
+  }
+}

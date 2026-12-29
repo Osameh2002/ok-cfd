@@ -891,6 +891,27 @@ impl SstSolver {
                 None,
                 &mut w_mat,
             );
+            // Physical inletOutlet treatment on non-wall FixedValue boundaries (e.g. C-grid
+            // farfield at nonzero AoA where m_dot > 0 leaves the domain): switch outflow faces
+            // from FixedValue to ZeroGradient outflow so M-matrix diagonal dominance holds and
+            // omega/k never blow up or clamp at farfield/outlet corners. Inflow-only patches
+            // (m_dot <= 0, e.g. FlatPlate/BFS) are bit-for-bit untouched.
+            for (pid, patch) in mesh.patches.iter().enumerate() {
+                if is_wall_patch[pid] {
+                    continue;
+                }
+                if let ScalarBoundaryCondition::FixedValue(phi_b) = w_bcs[pid] {
+                    for f in patch.start..patch.end {
+                        let m_dot = mass_flux[f];
+                        if m_dot > 0.0 {
+                            let c = mesh.owner[f];
+                            let a_b = gamma_w[c] * mesh.face_area_mag[f] / metrics.b_dist_n[f - ni];
+                            w_mat.diag[c] = (w_mat.diag[c] - a_b) + m_dot;
+                            w_mat.rhs[c] -= (a_b - m_dot) * phi_b;
+                        }
+                    }
+                }
+            }
             if let Some(prof) = inlet_profile {
                 if let Some((in_pid, in_patch)) = mesh
                     .patches
@@ -971,6 +992,23 @@ impl SstSolver {
                 None,
                 &mut k_mat,
             );
+            for (pid, patch) in mesh.patches.iter().enumerate() {
+                if is_wall_patch[pid] {
+                    continue;
+                }
+                if let ScalarBoundaryCondition::FixedValue(phi_b) = k_bcs[pid] {
+                    for f in patch.start..patch.end {
+                        let m_dot = mass_flux[f];
+                        if m_dot > 0.0 {
+                            let c = mesh.owner[f];
+                            let g_f = wall_k_gamma_override[f - ni].unwrap_or(gamma_k[c]);
+                            let a_b = g_f * mesh.face_area_mag[f] / metrics.b_dist_n[f - ni];
+                            k_mat.diag[c] = (k_mat.diag[c] - a_b) + m_dot;
+                            k_mat.rhs[c] -= (a_b - m_dot) * phi_b;
+                        }
+                    }
+                }
+            }
             if let Some(prof) = inlet_profile {
                 if let Some((in_pid, in_patch)) = mesh
                     .patches

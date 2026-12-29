@@ -104,6 +104,16 @@ fn check_openfoam_tier3() -> (String, String) {
 }
 
 fn build_flat_plate_mesh(nx: usize, ny: usize, lx: f64, ly: f64) -> Result<Mesh, String> {
+    build_flat_plate_mesh_with_ratio(nx, ny, lx, ly, 1.15)
+}
+
+fn build_flat_plate_mesh_with_ratio(
+    nx: usize,
+    ny: usize,
+    lx: f64,
+    ly: f64,
+    ratio: f64,
+) -> Result<Mesh, String> {
     let nxp = nx + 1;
     let nyp = ny + 1;
     let n_nodes = nxp * nyp;
@@ -121,7 +131,6 @@ fn build_flat_plate_mesh(nx: usize, ny: usize, lx: f64, ly: f64) -> Result<Mesh,
     for t in 1..=n_nodes {
         out.push_str(&format!("{t}\n"));
     }
-    let ratio = 1.15_f64;
     let sum_geom = (ratio.powi(ny as i32) - 1.0) / (ratio - 1.0);
     let dy0 = ly / sum_geom;
     let mut ys = Vec::with_capacity(nyp);
@@ -338,6 +347,100 @@ fn solve_flat_plate_sst(re_per_unit_len: f64, x_probe: f64) -> Result<FlatPlateR
     };
     let (sol, rep) = SstSolver::solve(&mesh, &bcs, &cfg, "flat_plate_tier2", "phase11")
         .map_err(|e| e.to_string())?;
+    let (x_pos, cf_sim) =
+        SstSolver::wall_cf_at(&mesh, "wall_bottom", x_probe, rho, mu, u_inf, &sol)
+            .ok_or("could not sample wall Cf")?;
+    let cf_profile = SstSolver::wall_cf_profile(&mesh, "wall_bottom", rho, mu, u_inf, &sol);
+    let u_plus_profile =
+        SstSolver::wall_normal_u_plus_y_plus(&mesh, "wall_bottom", x_probe, rho, mu, &sol)
+            .map_or_else(Vec::new, |(_, pts)| pts);
+    let re_x = rho * u_inf * x_pos / mu;
+    Ok(FlatPlateRun {
+        x_pos,
+        re_x,
+        cf_sim,
+        cf_profile,
+        u_plus_profile,
+        y_plus_min: rep.y_plus_min,
+        y_plus_max: rep.y_plus_max,
+        mass_imbalance: rep.mass_imbalance,
+        iters: rep.iterations,
+        converged: rep.converged,
+    })
+}
+
+/// Wall-resolved (`y+_1 <= 1.0`) NASA TMR 2DZP turbulent flat plate (`Re_unit = 5e6`, `L = 2.0`),
+/// resolving viscous sublayer (`y+ ~ 0.2`) through buffer and log-law (`y+ > 1000`) directly.
+fn solve_flat_plate_sst_resolved(
+    re_per_unit_len: f64,
+    x_probe: f64,
+) -> Result<FlatPlateRun, String> {
+    let nx = 72_usize;
+    let ny = 68_usize;
+    let lx = 2.0_f64;
+    let ly = 0.25_f64;
+    // ratio=1.155 over ny=68 gives dy0 ≈ 2.13e-6 m -> y_1 ≈ 1.06e-6 m -> y+_1 ≈ 0.20 at Re_unit=5e6
+    let mesh = build_flat_plate_mesh_with_ratio(nx, ny, lx, ly, 1.155)?;
+
+    let rho = 1.0_f64;
+    let mu = 1.0e-5_f64;
+    let u_inf = re_per_unit_len * mu / rho;
+    // NASA TMR 2DZP low-freestream turbulence inlet (Ti ≈ 0.039%, mu_t/mu ≈ 0.009)
+    let k_in = 1.5 * (0.01 * u_inf).powi(2);
+    let w_in = 5.0 * u_inf / lx;
+
+    let (mut vb, mut pb, mut tb) = (Vec::new(), Vec::new(), Vec::new());
+    for patch in &mesh.patches {
+        match patch.name.as_str() {
+            "inlet" => {
+                vb.push(VelocityBc::Fixed([u_inf, 0.0, 0.0]));
+                pb.push(PressureBc::ZeroGradient);
+            }
+            "outlet" => {
+                vb.push(VelocityBc::ZeroGradient);
+                pb.push(PressureBc::FixedValue(0.0));
+            }
+            "wall_bottom" => {
+                vb.push(VelocityBc::Fixed([0.0, 0.0, 0.0]));
+                pb.push(PressureBc::ZeroGradient);
+            }
+            _ => {
+                vb.push(VelocityBc::Symmetry);
+                pb.push(PressureBc::ZeroGradient);
+            }
+        }
+        tb.push(ThermalBc::Adiabatic);
+    }
+    let bcs = BoundarySet {
+        velocity: vb,
+        pressure: pb,
+        thermal: tb,
+    };
+    let cfg = SstConfig {
+        rho,
+        mu,
+        k_inlet: k_in,
+        omega_inlet: w_in,
+        max_iterations: 6000,
+        residual_tolerance: 1e-4,
+        urf_u: 0.55,
+        urf_p: 0.25,
+        urf_turb: 0.5,
+        initial_velocity: [u_inf, 0.0, 0.0],
+        wall_patches: vec!["wall_bottom".to_owned()],
+        log_every: None,
+    };
+    let (sol, rep) = SstSolver::solve_with_options(
+        &mesh,
+        &bcs,
+        &cfg,
+        ConvectionScheme::Upwind,
+        ConvectionScheme::Upwind,
+        Preconditioner::Amg,
+        "flat_plate_resolved_yplus1",
+        "phase26",
+    )
+    .map_err(|e| e.to_string())?;
     let (x_pos, cf_sim) =
         SstSolver::wall_cf_at(&mesh, "wall_bottom", x_probe, rho, mu, u_inf, &sol)
             .ok_or("could not sample wall Cf")?;
@@ -692,6 +795,7 @@ pub fn run_validate_tier2(
     dvd_n: Option<usize>,
     dvd_beta: Option<f64>,
     run_flatplate: bool,
+    run_flatplate_resolved: bool,
     run_bfs: bool,
     bfs_n: usize,
 ) -> ExitCode {
@@ -909,6 +1013,78 @@ pub fn run_validate_tier2(
             log_law_u_plus(5.0).unwrap_or(0.0),
             log_law_u_plus(100.0).unwrap_or(0.0)
         );
+    }
+
+    if run_flatplate_resolved {
+        let re_x_ref = TMR_FLATPLATE_RE_PER_UNIT_LEN * TMR_FLATPLATE_X_REF;
+        println!(
+            "\n=== Wall-Resolved Turbulent Flat Plate k-omega SST (y+_1 <= 1.0, Re_unit=5e6, L=2.0, mesh=72x68 r=1.155) ==="
+        );
+        match solve_flat_plate_sst_resolved(TMR_FLATPLATE_RE_PER_UNIT_LEN, TMR_FLATPLATE_X_REF) {
+            Ok(fp) => {
+                let re_x_mismatch_pct = 100.0 * (fp.re_x - re_x_ref).abs() / re_x_ref;
+                let cf_white = white_cf_turbulent(fp.re_x).unwrap_or(0.0);
+                let err_white = if cf_white > 0.0 {
+                    100.0 * (fp.cf_sim - cf_white).abs() / cf_white
+                } else {
+                    0.0
+                };
+                println!(
+                    "FLAT_PLATE_RESOLVED | x_sim={:.6} | x_ref={TMR_FLATPLATE_X_REF:.6} | Re_x_sim={:.3e} | Re_x_mismatch={re_x_mismatch_pct:.2}% | iters={} | conv={} | mass={:.2e} | y+=[{:.3},{:.3}]",
+                    fp.x_pos, fp.re_x, fp.iters, fp.converged, fp.mass_imbalance, fp.y_plus_min, fp.y_plus_max
+                );
+                println!(
+                    "  Cf_sim={:.6} | Cf_White={:.6} (err={err_white:.2}%) [SECONDARY_CORRELATION]",
+                    fp.cf_sim, cf_white
+                );
+                if let Some(ds) = &fp_locked_ds {
+                    let cmp = compare_code_to_code_scalar(
+                        ds,
+                        TMR_FLATPLATE_RE_PER_UNIT_LEN,
+                        "Cf_at_x_0.970084",
+                        fp.cf_sim,
+                        fp.re_x,
+                        re_x_ref,
+                        fp_locked_sha.as_deref(),
+                    );
+                    println!(
+                        "  vs NASA TMR FUN3D SST/SST-V (CODE_TO_CODE_PARITY): Cf_ref={} | err={}% | hash_verified={} | verdict={}",
+                        cmp.ref_value.map_or("N/A".to_owned(), |v| format!("{v:.6}")),
+                        cmp.pct_error.map_or("N/A".to_owned(), |v| format!("{v:.2}")),
+                        cmp.hash_verified,
+                        cmp.verdict
+                    );
+                }
+                let raw_dir = datasets_dir.join("raw");
+                let fp_sst_cf_path = raw_dir.join("FlatPlate__SST__cf_plate_sstv.dat");
+                if let Ok(raw_sst_cf) = fs::read_to_string(&fp_sst_cf_path) {
+                    if let Ok(fun3d_curve) = parse_tmr_flatplate_cf_zone(&raw_sst_cf, "FUN3D") {
+                        let pos_fun3d: Vec<[f64; 2]> =
+                            fun3d_curve.into_iter().filter(|&[x, _]| x > 0.05).collect();
+                        if let Ok(m) = compare_curve_in_overlap(&pos_fun3d, &fp.cf_profile) {
+                            println!(
+                                "  RESOLVED_CURVE Cf(x) vs TMR FUN3D SST/SST-V [CodeToCodeParity]: n_points={} x=[{:.3},{:.3}] RMSE={:.4e} L2_rel={:.2}% L_inf={:.4e}",
+                                m.n_points, m.x_min, m.x_max, m.rmse, m.l2_rel * 100.0, m.l_inf
+                            );
+                        }
+                    }
+                }
+                let fp_up_path = raw_dir.join("FlatPlate__SST__flatplate_u+y+_sstv.dat");
+                if let Ok(raw_up) = fs::read_to_string(&fp_up_path) {
+                    if let Ok(ref_up) = parse_tmr_flatplate_uplus_yplus(&raw_up) {
+                        if let Ok(m) = compare_curve_in_overlap(&ref_up, &fp.u_plus_profile) {
+                            let yp_lo = 10.0_f64.powf(m.x_min);
+                            let yp_hi = 10.0_f64.powf(m.x_max);
+                            println!(
+                                "  RESOLVED_CURVE U+(log10 y+) vs TMR SST/SST-V (x=0.97008) [CodeToCodeParity]: n_points={} log10(y+)=[{:.3},{:.3}] (y+=[{:.3},{:.1}]) RMSE={:.4} L2_rel={:.2}% L_inf={:.4}",
+                                m.n_points, m.x_min, m.x_max, yp_lo, yp_hi, m.rmse, m.l2_rel * 100.0, m.l_inf
+                            );
+                        }
+                    }
+                }
+            }
+            Err(e) => println!("FLAT_PLATE_RESOLVED ERROR: {e}"),
+        }
     }
 
     if run_bfs {

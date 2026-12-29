@@ -8,6 +8,8 @@ pub mod compare_panel;
 pub mod compressible_panel;
 pub mod console_dock;
 pub mod drawers;
+pub mod euler2d_panel;
+pub mod heatsink_panel;
 pub mod icons;
 pub mod materials_cht_panel;
 pub mod model_tree;
@@ -23,7 +25,8 @@ pub mod viewport_panel;
 pub mod welcome;
 
 /// Grouped floating coursework tool drawers (`Sweep`, `NACA Airfoil`, `Materials & CHT`,
-/// `Compressible`, `Multiphysics`, `Compare`, `3D View`, `About`, `Undo`) keeping `OkGuiApp` compact.
+/// `Compressible`, `Multiphysics`, `HeatSink`, `Euler2D`, `Compare`, `3D View`, `About`, `Undo`)
+/// keeping `OkGuiApp` compact.
 #[derive(Default)]
 pub struct ToolDrawers {
     pub sweep: sweep_panel::SweepDrawerState,
@@ -31,6 +34,8 @@ pub struct ToolDrawers {
     pub mat_cht: materials_cht_panel::MaterialsChtState,
     pub compressible: compressible_panel::CompressibleDrawerState,
     pub multiphysics: multiphysics_panel::MultiphysicsDrawerState,
+    pub heatsink: heatsink_panel::HeatSinkDrawerState,
+    pub euler2d: euler2d_panel::Euler2dDrawerState,
     pub compare: compare_panel::CompareDrawerState,
     pub view3d: view3d::View3dState,
     pub about_open: bool,
@@ -43,6 +48,8 @@ impl ToolDrawers {
         self.mat_cht.poll(ctx);
         self.compressible.poll(ctx);
         self.multiphysics.poll(ctx);
+        self.heatsink.poll(ctx);
+        self.euler2d.poll(ctx);
         self.airfoil.poll(ctx)
     }
 
@@ -86,6 +93,22 @@ impl ToolDrawers {
             workspace_root,
             release_label,
         );
+        heatsink_panel::draw_heatsink_drawer(
+            ctx,
+            lang,
+            pal,
+            &mut self.heatsink,
+            workspace_root,
+            release_label,
+        );
+        euler2d_panel::draw_euler2d_drawer(
+            ctx,
+            lang,
+            pal,
+            &mut self.euler2d,
+            workspace_root,
+            release_label,
+        );
         compare_panel::draw_compare_drawer(
             ctx,
             lang,
@@ -113,6 +136,8 @@ pub use console_dock::{
     ConsoleLog, MAX_CONSOLE_LINES,
 };
 pub use drawers::{draw_lab_manual_drawer, format_vv_tier3_footer};
+pub use euler2d_panel::{draw_euler2d_drawer, euler2d_raw_fa_labels, Euler2dDrawerState};
+pub use heatsink_panel::{draw_heatsink_drawer, heatsink_raw_fa_labels, HeatSinkDrawerState};
 pub use icons::{paint_icon, paint_icon_mono, paint_icon_themed, paint_ok_brand_logo, IconFamily};
 pub use model_tree::{
     compute_model_tree_nodes, compute_model_tree_nodes_with_skew, model_tree_raw_fa_labels,

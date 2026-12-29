@@ -7,14 +7,15 @@ use ok_core::sha256_file;
 use ok_io::save_okproj;
 use serde_json::json;
 
-use super::{OkGuiApp, StatusState};
+use super::{OkGuiApp, StatusState, RELEASE_LABEL};
 use crate::ai_hub::{spawn_approved_tool, spawn_byok_turn, ByokRequest};
 use crate::project_bridge::{build_okproj_from_gui, lab_okproj_path, BUILTIN_LABS};
 use crate::ui::console_dock::ConsoleLevel;
 use crate::ui::ribbon::RibbonTab;
+use crate::ui::task_page::TaskPageAction;
 use crate::worker::{
     build_case_spec_from_params, build_simple_from_custom_msh, default_custom_bcs_for_patches,
-    inspect_gmsh_for_gui, save_case_spec_json, CaseChoice,
+    inspect_gmsh_for_gui, run_gui_gci_study, save_case_spec_json, CaseChoice,
 };
 
 impl OkGuiApp {
@@ -284,5 +285,72 @@ impl OkGuiApp {
             pending,
             tx,
         );
+    }
+
+    pub(super) fn handle_task_action(&mut self, ctx: &egui::Context, act: TaskPageAction) {
+        if let Some(r) = act.to_ribbon_action() {
+            self.handle_ribbon_action(ctx, r);
+            return;
+        }
+        match act {
+            TaskPageAction::CoordChanged => {
+                self.project_dirty = true;
+                self.console.push(
+                    ConsoleLevel::Param,
+                    format!("Coord: {:?}", self.coord_system),
+                );
+            }
+            TaskPageAction::OpenWelcome => self.show_welcome = true,
+            TaskPageAction::ToggleCutLine => {
+                self.viewport.cut_line_open = !self.viewport.cut_line_open
+            }
+            TaskPageAction::ToggleHeatSinkDrawer => {
+                self.tools.heatsink.open = !self.tools.heatsink.open;
+            }
+            TaskPageAction::ToggleEuler2dDrawer => {
+                self.tools.euler2d.open = !self.tools.euler2d.open;
+            }
+            TaskPageAction::RunGciAuto => self.trigger_one_click_gci_auto(),
+            TaskPageAction::SelectDockTab(t) => self.dock_tab = t,
+            _ => {}
+        }
+    }
+
+    fn trigger_one_click_gci_auto(&mut self) {
+        if self.gci_running {
+            return;
+        }
+        let slug = match self.case_choice {
+            CaseChoice::Cavity => "cavity",
+            CaseChoice::DeVahlDavis => "de_vahl_davis",
+            CaseChoice::Bfs => "bfs",
+            CaseChoice::PipeAxisym => "pipe_axisym",
+            _ => "poiseuille",
+        };
+        let out_dir = std::path::PathBuf::from(&self.mcp_workspace_root)
+            .join("gci_auto")
+            .join(slug);
+        let _ = std::fs::create_dir_all(&out_dir);
+        let json_path = out_dir.join("gci_auto.json");
+        let case = self.case_choice;
+        let param = self.param_val;
+        let base_n = self.grid_n.max(16);
+        let (tx, rx) = mpsc::channel();
+        self.gci_running = true;
+        self.gci_rx = Some(rx);
+        self.console.push(
+            ConsoleLevel::Solver,
+            format!(
+                "One-Click GCI ({RELEASE_LABEL}): {slug} -> {}",
+                out_dir.display()
+            ),
+        );
+        self.status_state = StatusState::Bilingual {
+            en: format!("Running one-click 3-grid GCI ({slug})..."),
+            fa: format!("در حال اجرای مطالعهٔ GCI خودکار (۳ مش: {slug})..."),
+        };
+        std::thread::spawn(move || {
+            let _ = tx.send(run_gui_gci_study(case, param, base_n, &json_path));
+        });
     }
 }

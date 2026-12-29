@@ -1,0 +1,29 @@
+{
+  "example_id": "heatsink_al_vs_cu_water",
+  "title_en": "2D Finned Heat Sink CHT & Pareto Optimization (Aluminum 6061 vs Copper Pure in Water)",
+  "title_fa": "طراحی هیت‌سینک پره‌دار 2D CHT و بهینه‌سازی پارتو (آلومینیوم 6061 در برابر مس خالص با آب)",
+  "designed_by": "Osameh Karimi",
+  "cli_command": "ok-cfd heatsink --pareto --fluid water_20c --q-base 25000 --out-dir tmp/heatsink_demo",
+  "geometry": {
+    "channel_length_m": 0.10,
+    "channel_height_m": 0.020,
+    "t_base_m": 0.004,
+    "t_fin_m": 0.003,
+    "fin_counts_swept": [2, 4, 6],
+    "h_fin_fractions_swept": [0.40, 0.70]
+  },
+  "materials": {
+    "solids_compared": ["aluminum_6061", "copper_pure"],
+    "fluid": "water_20c",
+    "provenance": "SecondaryReference (Incropera & DeWitt / Cengel)"
+  },
+  "boundary_conditions": {
+    "u_in_swept_m_s": [0.025, 0.055],
+    "t_in_k": 300.0,
+    "base_heat_flux_w_m2": 25000.0
+  },
+  "objectives": {
+    "minimize_1": "R_th = (T_base_max - T_in) / Q_total [K/W]",
+    "minimize_2": "W_pump = delta_P * V_dot [W]"
+  }
+}

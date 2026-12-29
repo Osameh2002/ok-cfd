@@ -1,4 +1,4 @@
-# OK (`ok-cfd`) Verification & Validation Record (`v1.0.0-rc7`)
+# OK (`ok-cfd`) Verification & Validation Record (`v1.0.0-rc9`)
 
 This document preserves the complete numerical verification, code-to-code parity, and experimental validation tables moved out of `README.md` so the front page stays short while zero numbers or citations are lost.
 
@@ -194,3 +194,27 @@ MRF fix note (Phase 24): in `solve_mrf_solid_body`, boundary Neumann condition `
 - **Lab 04 (Internal `ΔP` & `K_L,total = ΔP/(0.5·ρ·U²)` at `Re_Dh=20`):** `Diffuser` `ΔP=1.3240`, `K_L,total=2.6481`; `90° Elbow` `ΔP=9.8960`, `K_L,total=19.7921` (`f·L_tot/D_h ≈ 19.54` friction + `~0.25` bend); `CD Nozzle` `ΔP=5.5618`, `K_L,total=11.1236`.
 - **Lab 05 (`BFS ER=1.125 O2(Venkat)+DevIn`):** `N=24` `iters=1109, conv=true, xr/H=6.0480 (3.67%)`; `N=36` `iters=2003, conv=true, xr/H=6.3376 (0.94%)` (`OutOfTolerance` vs `10%` `Cf`/`Cp`).
 - **Lab 06 (`Channel+Block Re=100`, `88×48`):** `Cd_mean=1.8230`, `Cl_amp=0.1985`, `St=0.1613`, `cycles=6`, `decay_ratio=1.020` (`SecondaryLitRange`).
+
+---
+
+## 9. Phase 26 Competitive Engineering Domains & Debt Resolutions (`v1.0.0-rc9`)
+
+### 9.1 Finned Heat Sink `2D CHT` & `R_th` vs `W_pump` Pareto Front (`heatsink.rs`)
+- Body-fitted monolithic harmonic-mean 2D CHT (`24` designs: `Al 6061` vs `Copper Pure` × `n_fins={2,4,6}` × `h_fin={8,14} mm` × `U_in={0.025, 0.055} m/s` in `water_20c`, `q_base''=25 kW/m²`).
+- Conservation: `e_imb = 2.55e-15 .. 3.44e-13` (`< 1e-6`), `flux_jump = 1.90e-13 .. 2.02e-11` (`< 1e-10`).
+- Physical ranking: Copper strictly lowers `R_th` and `T_base_max` relative to Aluminum at identical `W_pump` (e.g. `6 fins, 14 mm, 0.055 m/s`: Copper `R_th=0.012231 K/W, T_max=330.58 K` vs Aluminum `R_th=0.013441 K/W, T_max=333.60 K`); `6` non-dominated Pareto designs extracted.
+
+### 9.2 One-Click `Celik (2008) / Roache GCI` (`gci-auto`, `16,24,36`, `r_21 = r_32 = 1.5000`)
+- `poiseuille` (`f_dev`, exact `4.8000`): `p = 1.9847`, `φ_ext = 4.800057`, `GCI_fine = 0.1944%`, `GCI_coarse = 0.4355%`, `AR = 1.0019` (`PASS`).
+- `pipe_axisym` (`f_dev`, exact `3.2000`): `p = 2.2091`, `φ_ext = 3.199618`, `GCI_fine = 0.0814%`, `GCI_coarse = 0.1997%`, `AR = 1.0009` (`PASS`).
+
+### 9.3 2D Compressible Euler (`euler2d.rs`, `HLLC + MUSCL minmod`, `AnalyticalEuler`)
+- **Oblique Shock Wedge (`M=2.0, θ=10°`, `100×50`):** `β=39.327°` vs `39.314°` (`0.033%`), `M_2=1.6392` vs `1.6405` (`0.081%`), `p_2/p_1=1.7067` vs `1.7066` (`0.010%`), `T_2/T_1=1.1707` vs `1.1702` (`0.047%`), `ρ_2/ρ_1=1.4579` vs `1.4584` (`0.037%`), `p_02/p_01=0.98279` vs `0.98464` (`0.188%`).
+- **Oblique Shock Wedge (`M=3.0, θ=15°`, `100×50`):** `β=32.261°` vs `32.240°` (`0.065%`), `M_2=2.2541` vs `2.2549` (`0.035%`), `p_2/p_1=2.8220` vs `2.8216` (`0.015%`).
+- **Regular Shock Reflection (`M=2.9, θ=10.94°`, `120×50`):** `x_imp=1.8212` vs `1.8041` (`0.952%`), `M_3=1.9452` vs `1.9424` (`0.144%`), `p_3/p_1=4.1043` vs `4.1074` (`0.077%`), `T_3/T_1=1.5266` vs `1.5285` (`0.128%`), `ρ_3/ρ_1=2.6885` vs `2.6872` (`0.051%`), `p_03/p_01=0.93359` vs `0.93026` (`0.358%`).
+
+### 9.4 Wall-Resolved NASA TMR `2DZP` (`y+ < 1`) & Closed Scientific Debts
+- **Wall-Resolved Flat Plate (`72×68, r=1.155`, `Re_unit=5e6`):** `iters=3962`, `conv=true`, `mass=1.56e-15`, `y+=[0.190, 0.294]`; `Cf=0.002743` vs FUN3D `0.002717` (`0.93%`); `Cf(x)` `L2_rel=1.72%`; full `U+(log10 y+)` over `334` points (`y+=[0.273, 42035.9]`): `RMSE=0.2743`, `L2_rel=1.39%`, `L_inf=0.4361` (`CodeToCodeParity`).
+- **`NACA 2412 k-ω SST` farfield `inletOutlet` fix:** `Re=100,000, α=4°` now converges (`iters=691`, `conv=true`, `res_w=1.063e-7`, `Cl=0.56657`, `Cd=0.03293`); `Re=500,000` polar (`max_iters=2000`) converges cleanly at `α=-4°, 0°, 2°, 4°` (`conv=true`, `res_w=9.92e-9..3.16e-7`) and honestly reports trailing-edge separation (`conv=false`) at `α=6°, 8°`.
+- **`De Laval` Jameson 4-Stage RK + IRS:** `nozzle-subsonic N=120` (`9500` steps, `conv=true`, `m_dot err=0.222%`), `nozzle-shock N=200` (`1800` steps, `conv=true`, `E=1.44e-3`, `p02/p01=0.72151`) and `N=400` (`3800` steps, `conv=true`, `E=7.19e-4`, `p02/p01=0.72332`, `mass=1.57e-6`).
+- **`MRF Solid-Body` 2nd-order Neumann Green-Gauss gradient:** `p(r) L2_rel=0.069%`, `force_imb` reduced from `3.164e-2` to `5.892e-3` (`0.589% < 1%`).

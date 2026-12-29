@@ -51,7 +51,10 @@ pub enum TaskPageAction {
     ToggleMatChtDrawer,
     ToggleCompressibleDrawer,
     ToggleMultiphysicsDrawer,
+    ToggleHeatSinkDrawer,
+    ToggleEuler2dDrawer,
     ToggleCompareDrawer,
+    RunGciAuto,
     ToggleView3d,
     ToggleCutLine,
     SelectDockTab(ConsoleDockTab),
@@ -94,6 +97,9 @@ impl TaskPageAction {
             | Self::CoordChanged
             | Self::OpenWelcome
             | Self::ToggleCutLine
+            | Self::ToggleHeatSinkDrawer
+            | Self::ToggleEuler2dDrawer
+            | Self::RunGciAuto
             | Self::SelectDockTab(_) => return None,
         })
     }
@@ -458,6 +464,32 @@ pub fn draw_task_page(ui: &mut egui::Ui, st: &mut TaskPageState<'_>) -> TaskPage
                     .clicked()
                     {
                         act = TaskPageAction::ToggleMultiphysicsDrawer;
+                    }
+                    if icon_label_button(
+                        ui,
+                        IconKind::Cht,
+                        &l.t("Heat Sink + Pareto", "هیت‌سینک پره‌دار"),
+                        false,
+                        true,
+                        pal,
+                        None,
+                    )
+                    .clicked()
+                    {
+                        act = TaskPageAction::ToggleHeatSinkDrawer;
+                    }
+                    if icon_label_button(
+                        ui,
+                        IconKind::Compressible,
+                        &l.t("2D Euler Shock", "اویلر دوبعدی"),
+                        false,
+                        true,
+                        pal,
+                        None,
+                    )
+                    .clicked()
+                    {
+                        act = TaskPageAction::ToggleEuler2dDrawer;
                     }
                     if ui.button(l.t("Compare A / B", "مقایسه دو کیس")).clicked() {
                         act = TaskPageAction::ToggleCompareDrawer;
@@ -968,6 +1000,32 @@ pub fn draw_task_page(ui: &mut egui::Ui, st: &mut TaskPageState<'_>) -> TaskPage
                     {
                         act = TaskPageAction::ToggleMultiphysicsDrawer;
                     }
+                    if icon_label_button(
+                        ui,
+                        IconKind::Cht,
+                        &l.t("Heat Sink + Pareto", "هیت‌سینک پره‌دار"),
+                        false,
+                        true,
+                        pal,
+                        None,
+                    )
+                    .clicked()
+                    {
+                        act = TaskPageAction::ToggleHeatSinkDrawer;
+                    }
+                    if icon_label_button(
+                        ui,
+                        IconKind::Compressible,
+                        &l.t("2D Euler Shock", "اویلر دوبعدی"),
+                        false,
+                        true,
+                        pal,
+                        None,
+                    )
+                    .clicked()
+                    {
+                        act = TaskPageAction::ToggleEuler2dDrawer;
+                    }
                     if ui.button(l.t("Compare A / B", "مقایسه دو کیس")).clicked() {
                         act = TaskPageAction::ToggleCompareDrawer;
                     }
@@ -1034,6 +1092,17 @@ pub fn draw_task_page(ui: &mut egui::Ui, st: &mut TaskPageState<'_>) -> TaskPage
                             act = TaskPageAction::RunGci;
                         }
                     });
+                    if ui
+                        .add_enabled(
+                            !st.gci_running,
+                            egui::Button::new(
+                                l.t("Auto 3-Grid GCI Study", "مطالعهٔ GCI خودکار (۳ مش)"),
+                            ),
+                        )
+                        .clicked()
+                    {
+                        act = TaskPageAction::RunGciAuto;
+                    }
                     ui.horizontal_wrapped(|ui| {
                         if icon_label_button(
                             ui,

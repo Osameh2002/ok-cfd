@@ -10,7 +10,7 @@ use ok_io::{load_okscript_file, write_compare_outputs, ScriptCommandKind};
 
 use crate::{airfoil_cmd, cht_cmd, compressible_cmd, multiphysics_cmd, sweep_cmd};
 
-const RELEASE_LABEL: &str = "v1.0.0-rc8";
+const RELEASE_LABEL: &str = "v1.0.0-rc9";
 
 fn flag_val<'a>(args: &'a [String], key: &str) -> Option<&'a str> {
     let mut i = 0;
