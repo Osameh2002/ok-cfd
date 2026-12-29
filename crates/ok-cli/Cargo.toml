@@ -97,6 +97,10 @@ path = "../../tests/frozen/phase20_naca_airfoil_polar.rs"
 name = "phase21_materials_cht_airfoil_audit"
 path = "../../tests/frozen/phase21_materials_cht_airfoil_audit.rs"
 
+[[test]]
+name = "phase22_compressible_gas_dynamics"
+path = "../../tests/frozen/phase22_compressible_gas_dynamics.rs"
+
 [features]
 default = ["gpu", "gui"]
 gpu = ["ok-linalg/gpu", "ok-solver/gpu", "ok-mcp/gpu"]

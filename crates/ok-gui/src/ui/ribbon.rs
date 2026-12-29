@@ -99,6 +99,12 @@ pub fn ribbon_raw_fa_labels() -> Vec<&'static str> {
         "آلومینیوم",
         "مس",
         "فولاد ضدزنگ",
+        "جریان تراکم‌پذیر",
+        "لوله ضربه Sod",
+        "نازل همگرا-واگرا",
+        "موج ضربه‌ای قائم",
+        "عدد ماخ",
+        "فشار سکون",
         "نقشه کیفیت مش",
         "بررسی Ollama محلی",
         "کشیدگی دیواره",
@@ -154,6 +160,7 @@ pub enum RibbonAction {
     ToggleSweepDrawer,
     ToggleAirfoilDrawer,
     ToggleMatChtDrawer,
+    ToggleCompressibleDrawer,
     ToggleAiHub,
     ToggleTheme,
     ToggleLang,
@@ -921,6 +928,14 @@ pub fn draw_ribbon(ctx: &egui::Context, state: &mut RibbonState<'_>) -> RibbonAc
                                 egui::Slider::new(state.max_threads, 1..=state.logical_cpus)
                                     .text(l.t("Threads", "ترد CPU")),
                             );
+                        }
+
+                        ribbon_sep(ui, &pal, 24.0);
+                        if ui
+                            .button(l.t("Compressible Gas", "جریان تراکم‌پذیر"))
+                            .clicked()
+                        {
+                            action = RibbonAction::ToggleCompressibleDrawer;
                         }
 
                         if state.transient_selected {

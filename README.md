@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/release-v1.0.0--rc4-0EA5E9?style=flat-square" alt="Release v1.0.0-rc4" />
+  <img src="https://img.shields.io/badge/release-v1.0.0--rc5-0EA5E9?style=flat-square" alt="Release v1.0.0-rc5" />
   <img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-22C55E?style=flat-square" alt="License MIT OR Apache-2.0" />
   <img src="https://img.shields.io/badge/offline-100%25%20%7C%20~9%20MB%20ZIP-0284C7?style=flat-square" alt="100% Offline ~9 MB ZIP" />
   <img src="https://img.shields.io/badge/Rust-x86__64--pc--windows--gnu-F97316?style=flat-square&logo=rust&logoColor=white" alt="Rust" />
@@ -11,32 +11,32 @@
   <img src="https://img.shields.io/badge/Tier%202%20Validation-Partial%20%28BFS%20OutOfTolerance%29-D97706?style=flat-square" alt="Tier 2 Validation: Partial" />
 </p>
 
-**OK (`ok-cfd` `v1.0.0-rc4` — Student Edition)** is a **100% offline, ~9 MB self-contained ZIP, Clean-Room, single-binary** CAD/CFD workbench written in **Rust** (`f64` conservation core), dual-licensed under **`MIT OR Apache-2.0`**. Built so mechanical engineering students and researchers—especially on slow or restricted internet connections and everyday laptops—can solve real fluid mechanics, heat transfer, and aerodynamics coursework (*White / Incropera / Çengel / Anderson*) inside a familiar **SolidWorks / AutoCAD-style interface** (5-step Ribbon, left FeatureManager Model Tree, interactive CAD viewport with zoom/pan/fit/probe/boundary-picking/mesh-quality heatmap/RK2 streamlines/discrete contour bands/cut-line rake, parametric sweep drawer, **offline Engineering Materials DB (`6` fluids + `6` solids)**, **monolithic harmonic-mean `CHT` solver**, smoothed **`NACA 4-Digit C-grid` Airfoil polar module**, and dual `CAD Dark` / `Engineering Light` themes) without downloading gigabytes of proprietary or cracked software. Every release ZIP ships **self-contained** with `ok-cfd.exe`, `docs/VV_PLAN.md`, **`FULL_PACKAGE_SHA256.txt`**, **`examples/cht/`**, **`examples/airfoil/`**, **6 solved `.okproj` v1 offline labs (`SHA256`-checked)**, **printable Persian/English HTML handbooks**, **starter templates**, and **locked NASA TMR / TMBWG raw `.dat` reference files**—so extracting into any folder works immediately with **zero `FILE_MISSING`** and no Git repository.
+**OK (`ok-cfd` `v1.0.0-rc5` — Student Edition)** is a **100% offline, ~9.1 MB self-contained ZIP, Clean-Room, single-binary** CAD/CFD workbench written in **Rust** (`f64` conservation core), dual-licensed under **`MIT OR Apache-2.0`**. Built so mechanical engineering students and researchers—especially on slow or restricted internet connections and everyday laptops—can solve real fluid mechanics, heat transfer, aerodynamics, and gas dynamics coursework (*White / Incropera / Çengel / Anderson / Toro*) inside a familiar **SolidWorks / AutoCAD-style interface** (5-step Ribbon, left FeatureManager Model Tree, interactive CAD viewport with zoom/pan/fit/probe/boundary-picking/mesh-quality heatmap/RK2 streamlines/discrete contour bands/cut-line rake, parametric sweep drawer, **offline Engineering Materials DB (`6` fluids + `6` solids)**, **monolithic harmonic-mean `CHT` solver**, smoothed **`NACA 4-Digit C-grid` Airfoil polar module**, **1D/Quasi-1D Compressible Euler gas dynamics (`Sod Shock Tube` + `De Laval` nozzle normal shock)**, and dual `CAD Dark` / `Engineering Light` themes) without downloading gigabytes of proprietary or cracked software. Every release ZIP ships **self-contained** with `ok-cfd.exe`, `docs/VV_PLAN.md`, **`FULL_PACKAGE_SHA256.txt`**, **`examples/compressible/`**, **`examples/cht/`**, **`examples/airfoil/`**, **6 solved `.okproj` v1 offline labs (`SHA256`-checked)**, **printable Persian/English HTML handbooks**, **starter templates**, and **locked NASA TMR / TMBWG raw `.dat` reference files**—so extracting into any folder works immediately with **zero `FILE_MISSING`** and no Git repository.
 
-> **Honest Scope (`v1.0.0-rc4` — Student Edition):** *Educational / Student CFD Workbench (`2D Planar`, `2D Axisymmetric`, basic `3D` hexahedral laminar/steady, `Boussinesq`, monolithic `CHT`, `k-ω SST`, transient `PIMPLE/BDF2`, `NACA 4-Digit C-grid`). **NOT** certified for safety-critical or industrial multi-physics design.*
+> **Honest Scope (`v1.0.0-rc5` — Student Edition):** *Educational / Student CFD Workbench (`2D Planar`, `2D Axisymmetric`, basic `3D` hexahedral laminar/steady, `Boussinesq`, monolithic `CHT`, `k-ω SST`, transient `PIMPLE/BDF2`, `NACA 4-Digit C-grid`, `1D/Quasi-1D Compressible Euler`). **NOT** certified for safety-critical or industrial multi-physics design.*
 >
-> **Release Versioning Note (`v1.0.0-rc4` / `internal binary version 0.1.0`):** The internal Cargo/CLI binary version string intentionally remains **`0.1.0`** to preserve the frozen Phase 0 contract test (`tests/frozen/phase0_contract.rs` asserts `ok-cfd 0.1.0`). CLI metadata reports `release_target: v1.0.0-rc4` (preserving `v0.9.1` in the `phase:` lineage string for compatibility with `phase7_unified_ai_contract.rs`).
+> **Release Versioning Note (`v1.0.0-rc5` / `internal binary version 0.1.0`):** The internal Cargo/CLI binary version string intentionally remains **`0.1.0`** to preserve the frozen Phase 0 contract test (`tests/frozen/phase0_contract.rs` asserts `ok-cfd 0.1.0`). CLI metadata reports `release_target: v1.0.0-rc5` (preserving `v0.9.1` in the `phase:` lineage string for compatibility with `phase7_unified_ai_contract.rs`).
 >
-> **One Self-Contained Download (`ok-cfd-v1.0.0-rc4-windows-x64.zip`, ~9.1 MB):** Bundles **CPU (`f64`, `AMG`, `rayon`) + GPU (`wgpu` Vulkan/DX12) + SolidWorks/AutoCAD-Style Bilingual Desktop CFD Workbench (`OK` emblem) + CLI + MCP + `docs/` + `examples/` + `validation/`**:
+> **One Self-Contained Download (`ok-cfd-v1.0.0-rc5-windows-x64.zip`, ~9.1 MB):** Bundles **CPU (`f64`, `AMG`, `rayon`) + GPU (`wgpu` Vulkan/DX12) + SolidWorks/AutoCAD-Style Bilingual Desktop CFD Workbench (`OK` emblem) + CLI + MCP + `docs/` + `examples/` + `validation/`**:
 > - **Double-click (no arguments) or `OK CFD.lnk`:** detaches its own empty console (`FreeConsole`) and opens the **Offline Student CFD Workbench** GUI with the custom **Vortex & Streamlines `OK` icon**.
-> - **With subcommands (`run`, `cht`, `airfoil`, `sweep`, `gci`, `validate-tier2`, `mcp`, `validate`, `inspect-mesh`, `export-vtu`, `gpu-info`, `version`, `--smoke-test`):** stays natively on the Windows console subsystem for reliable `stdio` MCP pipes and PowerShell/CMD capture.
+> - **With subcommands (`run`, `compressible`, `cht`, `airfoil`, `sweep`, `gci`, `validate-tier2`, `mcp`, `validate`, `inspect-mesh`, `export-vtu`, `gpu-info`, `version`, `--smoke-test`):** stays natively on the Windows console subsystem for reliable `stdio` MCP pipes and PowerShell/CMD capture.
 > - **Smart Backend Routing:** In `--backend auto` (with or without `--gpu-first`), meshes with `n_cells < 50_000` run on fast **`CPU (f64, AMG)`**; meshes with `n_cells >= 50_000` route to **`GPU-Resident Jacobi-PCG` (`f32` VRAM + `f64` refinement)**. Pass `--backend gpu` to force GPU on any mesh. All CPU paths and GPU fallbacks default to **`AMG`**.
 
 ### Contents
 - [3-Minute Student Quickstart](#3-minute-student-quickstart)
 - [Clean-Room, Licensing & Key Security](#clean-room-licensing--key-security)
 - [Workspace Architecture (9 Crates)](#workspace-architecture-9-crates)
-- [What's New (`v0.9.5-beta` → `v1.0.0-rc4`)](#whats-new-v095-beta--v100-rc4)
-- [Honest Verification & Validation Matrix (`v1.0.0-rc4`)](#honest-verification--validation-matrix-v100-rc4)
+- [What's New (`v0.9.5-beta` → `v1.0.0-rc5`)](#whats-new-v095-beta--v100-rc5)
+- [Honest Verification & Validation Matrix (`v1.0.0-rc5`)](#honest-verification--validation-matrix-v100-rc5)
 - [Screenshots](#screenshots)
-- [Quick Start (CLI & MCP)](#quick-start-distv100-rc4--distcurrent)
-- [خلاصهٔ فارسی](#خلاصهٔ-فارسی-ok--ok-cfd--نسخهٔ-v100-rc4-student-edition)
+- [Quick Start (CLI & MCP)](#quick-start-distv100-rc5--distcurrent)
+- [خلاصهٔ فارسی](#خلاصهٔ-فارسی-ok--ok-cfd--نسخهٔ-v100-rc5-student-edition)
 
 ### 3-Minute Student Quickstart
-1. **Download & Extract** `ok-cfd-v1.0.0-rc4-windows-x64.zip` into any folder (e.g., `Downloads\ok-cfd\`) — no installer, no admin rights, no internet required.
+1. **Download & Extract** `ok-cfd-v1.0.0-rc5-windows-x64.zip` into any folder (e.g., `Downloads\ok-cfd\`) — no installer, no admin rights, no internet required.
 2. **Launch** by double-clicking **`ok-cfd.exe`** (switches cleanly between `EN`/`فارسی` and `CAD Dark`/`Engineering Light` in the top bar).
 3. **Open a Solved Lab** via **`Labs` / `آزمایشگاه‌ها`** (`Lab 01` .. `Lab 06`) — or inspect **`examples\lab_manual\lab_handbook_fa.html`** / **`lab_handbook_en.html`** (`Ctrl+P → Save as PDF`).
-4. **Solve & Export**: press **`Ctrl+R`** to run, explore **`Materials & CHT`**, **`NACA Airfoil`**, **`2. Mesh` Quality Map** (`Non-Orth`, `Skewness`, `Aspect Ratio`), and **`XY Plots`**, press **`Ctrl+S`** to save `.okproj`, and click **`HTML Report`** / **`CSV`** for submission.
+4. **Solve & Export**: press **`Ctrl+R`** to run, explore **`Compressible Gas`**, **`Materials & CHT`**, **`NACA Airfoil`**, **`2. Mesh` Quality Map** (`Non-Orth`, `Skewness`, `Aspect Ratio`), and **`XY Plots`**, press **`Ctrl+S`** to save `.okproj`, and click **`HTML Report`** / **`CSV`** for submission.
 
 ---
 
@@ -69,9 +69,40 @@
 | `crates/ok-gui` | Unified `eframe`/`egui 0.31.1` + `wgpu 24.0.5` modular SolidWorks/AutoCAD-style CFD Workbench (`ui/{theme,ribbon,model_tree,status_bar,viewport_panel,charts,drawers}.rs`, extracted **`worker_parametric.rs`**, dual `CAD Dark` / `Engineering Light` themes with WCAG `>= 7:1` contrast, 24 Clean-Room `egui::Painter` vector icons, 5-step Ribbon with **`2D Planar` / `2D Axisymmetric`** switch & **`Pipe (Hagen-Poiseuille)`** preset, fixed-`LEFT` FeatureManager Model Tree, interactive CAD viewport, `Advanced Settings`, `Geometry Builder`, `Vortex Shedding`, `Custom BC Editor` with **`Axis`**, `XY Plots`, CSV/HTML/VTU/PVD export, `V&V Matrix`, `Smart Advisor`, `AI & Agents` Hub) | Implemented |
 | `crates/ok-cli` | Unified `ok-cfd.exe` (`gui` on double-click via `FreeConsole`, `validate`, `validate-tier2`, `inspect-mesh`, `export-vtu`, `run --csv --report-html --lang`, `gci`, `mcp`, `gpu-info`, `version`, `--smoke-test`) + `windres` PE icon embedding | Implemented |
 
-## What's New (`v0.9.5-beta` → `v1.0.0-rc4`)
+## What's New (`v0.9.5-beta` → `v1.0.0-rc5`)
 
-### New in `v1.0.0-rc4` (Phase 21 — Offline Materials DB, Monolithic CHT Solver, Smoothed `C-grid` & `NACA 2412 SST` Audit)
+### New in `v1.0.0-rc5` (Phase 22 — Compressible Gas Dynamics, `Sod` `HLLC/MUSCL`, `De Laval` Normal Shock & `NACA SST α=4°` Audit)
+- **Clean-Room 1D & Quasi-1D Compressible Euler Core (`crates/ok-solver/src/compressible.rs`, CLI `ok-cfd compressible`, `examples/compressible/`, GUI `ui/compressible_panel.rs` — `AnalyticalEuler`):**
+  - **Ideal Gas SI Thermodynamics:** Configurable `gamma` (`air=1.4`, `helium/argon=1.667`, `co2=1.289`) & `r_gas`, exact `c_p`, `c_v`, `a`, `M`, `(T0, p0)`, strict rejection of non-physical values (`gamma <= 1`, `p <= 0`, `rho <= 0`, `NaN`).
+  - **1D `Sod Shock Tube` (`t_end = 0.20`, `γ = 1.4`, vs Exact Newton–Raphson Riemann Solver):** `FluxScheme::{Rusanov, Hllc}` (PVRS wave speeds) + `ReconScheme::{FirstOrder, Muscl}` (`vanLeer` + `SSP-RK2`, open-boundary impulse-adjusted momentum conservation `~1e-15`):
+
+| Scheme | `N` | `steps` | `ρ L1_rel` | `u L1_rel` | `p L1_rel` | `M L1_rel` | `(mass, mom, E)` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| `Rusanov + O1` | `200` | — | `2.9858%` | `5.8394%` | `2.6173%` | `8.2731%` | `(1.18e-15, 4.16e-16, 3.39e-15)` |
+| **`HLLC + MUSCL`** | `100` | `96` | `0.9572%` | `2.4515%` | `0.7681%` | `3.0103%` | `(1.38e-15, 1.39e-16, 1.61e-15)` |
+| **`HLLC + MUSCL`** | `200` | `194` | **`0.5115%`** | `1.2413%` | **`0.3835%`** | `1.6025%` | `(9.87e-16, 6.94e-16, 3.07e-15)` |
+| **`HLLC + MUSCL`** | `400` | `390` | **`0.2849%`** | `0.6461%` | **`0.1945%`** | `0.8709%` | `(1.20e-14, 6.94e-16, 1.07e-14)` |
+
+  - **Quasi-1D `De Laval` Nozzle (`A(x) = 1.0 + 1.2·((x−1.5)/1.5)²`, `L = 3.0 m`, non-reflecting Riemann characteristic BCs + local time stepping):**
+    - Quiescent patch test (`50` steps): **`max |u| = 8.599e-14`**.
+
+| Regime | `N` | `steps` / `conv` | `m_dot` (vs exact) | `x_s` (vs exact) | `p02/p01` (vs RH) | `M L2_rel` / `p L2_rel` |
+| --- | ---: | --- | --- | --- | --- | --- |
+| `nozzle-subsonic` (`pb/p0=0.97`) | `120` | `40000` / **`false`** *(slow acoustic damping)* | `182.6433` vs `183.0523` (`0.223%`) | — | — | `0.286%` / `0.071%` |
+| `nozzle-supersonic` | `120` | `2400` / **`true`** | `235.3459` vs `236.4239` (`0.456%`) | — | — | `0.072%` / `0.059%` |
+| **`nozzle-shock` (`pb/p0=0.65`)** | `160` | `6400` / **`true`** | **`236.4154` vs `236.4239` (`0.004%`)** | **`2.6250` vs `2.6248`** | `0.72061` vs `0.72514` | `0.595%` / `0.125%` |
+| **`nozzle-shock` CLI (`pb/p0=0.65`)** | `200` | `7400` / **`true`** | **`236.4185` vs `236.4239` (`0.002%`)** | **`2.6250` vs `2.6248`** | `0.72151` vs `0.72514` | `L1: M=0.060%, p=0.019%` |
+
+- **Phase 21 Residual Closures (`NACA 2412 SST α=4°` Audit + `C-grid` Skewness Trade-Off):**
+  - **`NACA 2412 k-ω SST`, `α = 4°`, `Re = 100,000` (uncensored residual breakdown in `AIRFOIL_RES`):**
+    - `1200` iters: `conv=false`, `res_u=4.362e-11`, `res_v=3.313e-10`, `res_p=1.377e-7`, `res_k=2.258e-4`, **`res_w=2.500e-1`**, `Cl=0.56652, Cd=0.03293, Cm_c4=-0.03834, L/D=17.204`
+    - `2000` iters: `conv=false`, `res_u=1.977e-11`, `res_v=2.799e-10`, `res_p=1.737e-7`, `res_k=2.085e-4`, **`res_w=2.500e-1`**, `Cl=0.56652, Cd=0.03293, Cm_c4=-0.03834, L/D=17.204`
+    - `3000` iters: `conv=false`, `res_u=5.145e-11`, `res_v=7.608e-10`, `res_p=5.909e-7`, `res_k=3.881e-2`, **`res_w=2.500e-1`**, `Cl=0.56652, Cd=0.03293, Cm_c4=-0.03834, L/D=17.204`
+    - *Root cause:* forces converge to 5 digits while `res_w` stays pinned at **`2.500e-1`** on the wall-cell `ω` row override (`sst_wall_omega` sensitivity to oscillating wall-adjacent `k` at buffer/log-law `y+ ∈ [9.6, 53.0]`). Left untouched in `turbulence_sst.rs` to protect frozen `phase20`/`phase21`/`BFS`.
+  - **`C-grid` Smoothing Trade-Off (explicit):** 4-pass normal smoothing cut `max_no` from **`67.13°–76.04°` → `37.69°–39.92°`**, with a moderate skewness trade-off: **`max_sk` increased from `0.3742–0.3882` → `0.4727–0.5822`** (still `< 0.7` warning threshold; `gauss = 8.88e-16`).
+- **GUI Modularity:** Grouped `Sweep`, `NACA Airfoil`, `Materials & CHT`, and `Compressible Gas` drawers into `ui::ToolDrawers`, **shrinking `app.rs` to `94,828` bytes** (`656 B` under the `95,484 B` ceiling!).
+
+### Previous Milestone (`v1.0.0-rc4` Phase 21 — Offline Materials DB, Monolithic CHT Solver, Smoothed `C-grid` & `NACA 2412 SST` Audit)
 - **Offline Engineering Materials DB (`crates/ok-core/src/materials.rs`, `SecondaryReference` — *Incropera / Çengel*):**
   - **6 SI Fluids:** `water_20c`, `air_300k`, `air_100c`, `engine_oil_40c`, `ethylene_glycol_20c`, `water_glycol_50_50_20c` (`rho`, `mu`, `cp`, `k`, derived `ν = μ/ρ`, `α = k/(ρc_p)`, `Pr = μc_p/k`, bilingual `EN`/`FA` names).
   - **6 SI Solids:** `aluminum_6061` (`k ≈ 167`), `copper_pure` (`401`), `carbon_steel` (`52`), `stainless_304` (`15`), `glass_soda_lime` (`1.05`), `polyurethane_foam` (`0.026`).
@@ -204,7 +235,7 @@
 - **Student Starter Templates (`examples/student_templates/`):** `01_pipe_channel_laminar.json`, `02_heated_cavity_natural_convection.json`, `03_backward_step_turbulent.json`, `04_custom_gmsh_starter.geo`, and bilingual `README.md`.
 - **Single-Source Exports & Raw Data Tracking:** One canonical `profiles.rs` feeds `_profile.csv`, GUI **`XY Plots`**, and offline printable HTML `<svg>` reports (zero `http://`/`https://`, real `dir="rtl"` for Persian). `.gitignore` unignores `!validation/datasets/raw/*.dat` so all 8 public NASA TMR/TMBWG `.dat` files (`~385 KB`) are Git-trackable.
 
-## Honest Verification & Validation Matrix (`v1.0.0-rc4`)
+## Honest Verification & Validation Matrix (`v1.0.0-rc5`)
 
 `Verification` (analytical/numerical/mesh checks) and `Code-to-Code Parity` are strictly separated from `Experimental Validation`. Tolerances are never loosened to manufacture a pass.
 
@@ -279,12 +310,16 @@ See [assets/screenshots/README.md](assets/screenshots/README.md) for placing ver
 ## Roadmap
 - **Future Validation:** Log-law turbulent channel inlet matching Driver & Seegmiller's measured upstream boundary layer (current `O2(Venkat)+DevIn` converges cleanly to `conv=true` with `xr/H err=0.94%`, while `Cf/Cp L2_rel` remain `17.65%/35.44%`), wider unconfined domain study for `St` vs `D/H=12.5%` blockage, and primary-source acquisition for Ghia (1982).
 
-## Quick Start (`dist/v1.0.0-rc4/` & `dist/current/`)
+## Quick Start (`dist/v1.0.0-rc5/` & `dist/current/`)
 
 ```powershell
 # Double-click OK CFD.lnk (or dist\current\ok-cfd.exe) to open the Offline Student Workbench, OR:
 .\dist\current\ok-cfd.exe gui
 .\dist\current\ok-cfd.exe --smoke-test
+
+# Compressible Euler gas dynamics (JSON, CSV, offline FA/EN HTML with exact-vs-numerical SVG)
+.\dist\current\ok-cfd.exe compressible --preset sod --flux hllc --scheme muscl --n 200 --out-dir tmp\comp_sod
+.\dist\current\ok-cfd.exe compressible --preset nozzle-shock --flux hllc --scheme muscl --n 200 --pb-ratio 0.65 --out-dir tmp\comp_nozzle
 
 # Monolithic CHT coursework presets (writes cht_summary.json, cht_profile.csv, offline FA/EN HTML)
 .\dist\current\ok-cfd.exe cht --preset composite-wall --solid carbon_steel --insulation polyurethane_foam --out-dir tmp\cht_wall
@@ -310,14 +345,18 @@ See [assets/screenshots/README.md](assets/screenshots/README.md) for placing ver
 .\dist\current\ok-cfd.exe validate-tier2 --run-dvd --dvd-profile benchmark --run-flatplate --run-bfs
 
 # Sync dist\current\, self-contained student ZIP (includes docs/, examples/, validation/, FULL_PACKAGE_SHA256.txt), and shortcuts
-.\scripts\deploy_current.ps1 -VersionDir "dist\v1.0.0-rc4" -ReleaseLabel "v1.0.0-rc4" -StageFromTarget -CreateZip
+.\scripts\deploy_current.ps1 -VersionDir "dist\v1.0.0-rc5" -ReleaseLabel "v1.0.0-rc5" -StageFromTarget -CreateZip
 
 # Start sandboxed MCP stdio server (exactly 7 tools)
 .\dist\current\ok-cfd.exe mcp --workspace-root .\ok-cfd-workspace
 ```
 
-## خلاصهٔ فارسی (`OK / ok-cfd` — نسخهٔ `v1.0.0-rc4` Student Edition)
-- **آپدیت فاز ۲۱ (`v1.0.0-rc4` — ۳ از ۸ فاز آفلاین تا انتشار GitHub):** کاملاً آفلاین، `~9.1 MB`، `MIT OR Apache-2.0`، `Cargo.lock` بدون تغییر (`0` بایت)، `COPYLEFT_HITS=0`، `TOKIO_HITS=0`، نسخهٔ داخلی باینری `0.1.0` و دقیقاً `7` ابزار `MCP`. *(صفر `git push`؛ پس از QA سبز یک `git commit` محلی امن ثبت می‌شود.)*
+## خلاصهٔ فارسی (`OK / ok-cfd` — نسخهٔ `v1.0.0-rc5` Student Edition)
+- **آپدیت فاز ۲۲ (`v1.0.0-rc5` — ۴ از ۸ فاز آفلاین تا انتشار GitHub):** کاملاً آفلاین، `~9.1 MB`، `MIT OR Apache-2.0`، `Cargo.lock` بدون تغییر (`0` بایت)، `COPYLEFT_HITS=0`، `TOKIO_HITS=0`، نسخهٔ داخلی باینری `0.1.0` و دقیقاً `7` ابزار `MCP`. *(صفر `git push`؛ پس از QA سبز یک `git commit` محلی امن ثبت می‌شود.)*
+- **تغییرات فاز ۲۲ (`v1.0.0-rc5`):**
+  - **جریان تراکم‌پذیر و گاز دینامیک ([compressible.rs](crates/ok-solver/src/compressible.rs)، دستور `ok-cfd compressible`، `examples/compressible/`، کشوی `جریان تراکم‌پذیر`):** گاز ایده‌آل SI (`air=1.4`, `helium/argon=1.667`, `co2=1.289`)، **`Sod Shock Tube`** با `HLLC`/`Rusanov` و `O1`/`MUSCL+SSP-RK2` در برابر حل تحلیلی دقیق ریمان (همگرایی یکنواخت `N=100: 0.957% → N=200: 0.511% → N=400: 0.285%` روی `ρ` با بقای جرم/مومنتوم/انرژی `~1e-15`) و نازل همگرا-واگرای **`De Laval`** (تست ساکن `max_u = 8.599e-14`؛ `nozzle-shock N=200`: **`m_dot err = 0.002%`**، مکان موج ضربه‌ای **`x_s = 2.6250`** در برابر مقدار تحلیلی **`2.6248`**، `M_L1 = 0.060%`؛ برچسب صادقانه `AnalyticalEuler`).
+  - **بده‌های فاز ۲۱:** ممیزی باقیمانده‌های تفکیکی `NACA 2412 SST α=4°` در `1200/2000/3000` تکرار نشان داد نیروها تا ۵ رقم ثابت (`Cl=0.56652, Cd=0.03293`) و `res_u~1e-11, res_v~1e-10, res_p~1e-7` هستند اما `res_w` روی **`2.500e-1`** قفل می‌ماند (حساسیت `sst_wall_omega` نزدیک دیواره در `y+ ∈ [9.6, 53.0]`). همچنین trade-off هموارسازی `C-grid` (`max_no: 67°–76° → 37.7°–39.9°` در مقابل `max_sk: 0.37–0.39 → 0.47–0.58`) صریح ثبت شد.
+  - **کنترل حجم `app.rs`:** کاهش بیشتر به **`94,828` بایت** (`656` بایت زیر سقف `95,484` بایت) با تجمیع ۴ کشوی ابزار در `ui::ToolDrawers`.
 - **تغییرات فاز ۲۱ (`v1.0.0-rc4`):**
   - **بانک مواد مهندسی آفلاین ([materials.rs](crates/ok-core/src/materials.rs)):** `6` سیال و `6` جامد استاندارد (*Incropera / Çengel* با برچسب `SecondaryReference`)، محاسبهٔ خودکار `Pr`, `ν`, `α` و نام دوزبانهٔ `EN`/`FA`.
   - **حلگر انتقال حرارت مزدوج مونولیتیک `CHT` ([cht.rs](crates/ok-solver/src/cht.rs)):** با رسانایی **میانگین همساز** در فصل مشترک، فرمول‌بندی دمای اضافی `θ = T − T_in` و حذف چاه مصنوعی ورودی: دیوار مرکب (`R_err = 4.79e-9%`)، لولهٔ استوانه‌ای متقارن‌محوری (`R_err = 1.48e-8%`)، و کانال آرام + اسلب جامد (آلومینیوم `Q = 5646.4 W`, `e_imb = 6.68e-12`, `dT_solid = 1.691 K` در برابر فوم `Q = 31.04 W`, `e_imb = 1.28e-12`, `dT_solid = 59.689 K`!). همراه با دستور `ok-cfd cht`، پوشهٔ `examples/cht/` و کشوی `مواد و انتقال حرارت مزدوج` در GUI (بدون دست‌زدن به `examples/lab_manual/`).

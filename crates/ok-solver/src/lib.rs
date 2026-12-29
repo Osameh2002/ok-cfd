@@ -8,6 +8,7 @@
 pub mod aerodynamics;
 pub mod cavity;
 pub mod cht;
+pub mod compressible;
 pub mod transient;
 pub mod turbulence_sst;
 
@@ -21,6 +22,12 @@ pub use cavity::{extract_cavity_metrics, CavityMetrics};
 pub use cht::{
     harmonic_mean_k, solve_channel_slab_cht, solve_composite_wall_cht, solve_cylindrical_pipe_cht,
     ChtPreset, ChtProfilePoint, ChtResult,
+};
+pub use compressible::{
+    exact_riemann_sample, exact_riemann_star, nozzle_area, riemann_flux,
+    run_nozzle_quiescent_patch_test, solve_de_laval_nozzle, solve_sod_shock_tube,
+    CompressiblePreset, CompressibleResult, CompressibleSample, FieldErrorPair, FluxScheme,
+    IdealGas, ReconScheme,
 };
 pub use transient::{
     PimpleSolver, PisoSolver, TimeScheme, TransientConfig, TransientKickConfig, TransientReport,

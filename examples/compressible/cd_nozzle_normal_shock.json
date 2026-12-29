@@ -1,0 +1,12 @@
+{
+  "preset": "nozzle-shock",
+  "description_en": "Quasi-1D De Laval nozzle with stationary normal shock (A_in=A_out=2.2, A*=1.0, p_b/p0=0.65)",
+  "description_fa": "نازل همگرا-واگرای De Laval شبه‌یک‌بعدی با موج ضربه‌ای قائم پایدار",
+  "flux": "hllc",
+  "scheme": "muscl",
+  "n_cells": 200,
+  "gamma": 1.4,
+  "r_gas": 287.058,
+  "pb_ratio": 0.65,
+  "status": "AnalyticalEuler"
+}

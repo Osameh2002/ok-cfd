@@ -1,0 +1,12 @@
+{
+  "preset": "sod",
+  "description_en": "Classic 1D Sod Shock Tube (rho_L=1.0, p_L=1.0, u_L=0.0 | rho_R=0.125, p_R=0.1, u_R=0.0, gamma=1.4, t_end=0.20)",
+  "description_fa": "لوله ضربه کلاسیک یک‌بعدی Sod با شار HLLC و بازسازی MUSCL + SSP-RK2",
+  "flux": "hllc",
+  "scheme": "muscl",
+  "n_cells": 200,
+  "gamma": 1.4,
+  "r_gas": 287.058,
+  "t_end": 0.2,
+  "status": "AnalyticalEuler"
+}

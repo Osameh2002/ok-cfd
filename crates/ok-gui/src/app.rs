@@ -32,24 +32,21 @@ use crate::project_bridge::{
     build_okproj_from_gui, lab_okproj_path, preset_id_to_case_choice, project_bcs_to_custom,
     str_to_backend, str_to_precond, BUILTIN_LABS,
 };
-use crate::ui::airfoil_panel::{draw_airfoil_drawer, AirfoilDrawerState};
 use crate::ui::charts::{draw_charts_panel, BottomChartTab};
 use crate::ui::drawers::{
     draw_ai_hub_drawer, draw_custom_bc_card, draw_geometry_builder_card, draw_lab_manual_drawer,
     draw_vv_drawer, load_vv_matrix, AiHubAction, AiHubView, AiTab, VvDatasetRow,
 };
-use crate::ui::materials_cht_panel::{
-    draw_materials_cht_drawer, MaterialsChtAction, MaterialsChtState,
-};
+use crate::ui::materials_cht_panel::MaterialsChtAction;
 use crate::ui::model_tree::{
     compute_model_tree_nodes_with_skew, draw_model_tree, ModelTreeEvent, ModelTreeNodeKind,
     ModelTreeStatusInput,
 };
 use crate::ui::ribbon::{draw_ribbon, RibbonAction, RibbonState, RibbonTab};
 use crate::ui::status_bar::{draw_status_bar, StatusBarInput};
-use crate::ui::sweep_panel::{draw_sweep_drawer, SweepDrawerState};
 use crate::ui::theme::{apply_theme, Palette, ThemeMode};
 use crate::ui::viewport_panel::{draw_interactive_viewport, ViewportAction, ViewportState};
+use crate::ui::ToolDrawers;
 use crate::viewport::FieldSnapshot;
 use crate::worker::{
     build_case_spec_from_params, build_parametric_mesh_for_gui_with_coord,
@@ -72,7 +69,7 @@ pub use crate::ui::status_bar::{format_finished_status, format_iter_label, forma
 pub use crate::ui::viewport_panel::format_stale_contour_banner;
 
 /// Official release label displayed in UI chrome and exported offline HTML reports.
-pub const RELEASE_LABEL: &str = "v1.0.0-rc4";
+pub const RELEASE_LABEL: &str = "v1.0.0-rc5";
 
 #[derive(Debug, Clone)]
 enum StatusState {
@@ -172,9 +169,7 @@ pub struct OkGuiApp {
     vv_drawer_open: bool,
     vv_entries: Vec<VvDatasetRow>,
     labs_drawer_open: bool,
-    sweep: SweepDrawerState,
-    airfoil: AirfoilDrawerState,
-    mat_cht: MaterialsChtState,
+    tools: ToolDrawers,
     ai_hub_open: bool,
     ai_tab: AiTab,
     mcp_workspace_root: String,
@@ -288,9 +283,7 @@ impl OkGuiApp {
             vv_drawer_open: false,
             vv_entries: Vec::new(),
             labs_drawer_open: false,
-            sweep: SweepDrawerState::default(),
-            airfoil: AirfoilDrawerState::default(),
-            mat_cht: MaterialsChtState::default(),
+            tools: ToolDrawers::default(),
             ai_hub_open: false,
             ai_tab: AiTab::McpConnect,
             mcp_workspace_root: default_ws,
@@ -1760,9 +1753,12 @@ impl OkGuiApp {
             RibbonAction::ToggleLabsDrawer => {
                 self.labs_drawer_open = !self.labs_drawer_open;
             }
-            RibbonAction::ToggleSweepDrawer => self.sweep.open = !self.sweep.open,
-            RibbonAction::ToggleAirfoilDrawer => self.airfoil.open = !self.airfoil.open,
-            RibbonAction::ToggleMatChtDrawer => self.mat_cht.open = !self.mat_cht.open,
+            RibbonAction::ToggleSweepDrawer => self.tools.sweep.open = !self.tools.sweep.open,
+            RibbonAction::ToggleAirfoilDrawer => self.tools.airfoil.open = !self.tools.airfoil.open,
+            RibbonAction::ToggleMatChtDrawer => self.tools.mat_cht.open = !self.tools.mat_cht.open,
+            RibbonAction::ToggleCompressibleDrawer => {
+                self.tools.compressible.open = !self.tools.compressible.open;
+            }
             RibbonAction::ToggleAiHub => self.ai_hub_open = !self.ai_hub_open,
             RibbonAction::ToggleTheme => {
                 self.theme.toggle();
@@ -1863,9 +1859,7 @@ impl OkGuiApp {
 impl eframe::App for OkGuiApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_workers(ctx);
-        self.sweep.poll(ctx);
-        self.mat_cht.poll(ctx);
-        if let Some(af_snap) = self.airfoil.poll(ctx) {
+        if let Some(af_snap) = self.tools.poll(ctx) {
             self.snapshot = Some(af_snap);
             self.viewport.is_preview_only = false;
             self.viewport.invalidate_texture();
@@ -1924,8 +1918,8 @@ impl eframe::App for OkGuiApp {
                 convergence_tab_active: self.bottom_tab == BottomChartTab::Convergence,
                 vv_open: self.vv_drawer_open,
                 labs_open: self.labs_drawer_open,
-                sweep_open: self.sweep.open,
-                airfoil_open: self.airfoil.open,
+                sweep_open: self.tools.sweep.open,
+                airfoil_open: self.tools.airfoil.open,
                 ai_open: self.ai_hub_open,
                 is_dirty: self.project_dirty,
                 transient_selected: self.transient_selected,
@@ -2220,30 +2214,10 @@ impl eframe::App for OkGuiApp {
                 self.load_lab_by_index(lab_idx);
             }
         }
-        draw_sweep_drawer(
-            ctx,
-            l,
-            &pal,
-            &mut self.sweep,
-            &self.mcp_workspace_root,
-            RELEASE_LABEL,
-        );
-        draw_airfoil_drawer(
-            ctx,
-            l,
-            &pal,
-            &mut self.airfoil,
-            &self.mcp_workspace_root,
-            RELEASE_LABEL,
-        );
-        if let MaterialsChtAction::ApplyFluid(fl, id) = draw_materials_cht_drawer(
-            ctx,
-            l,
-            &pal,
-            &mut self.mat_cht,
-            &self.mcp_workspace_root,
-            RELEASE_LABEL,
-        ) {
+        if let MaterialsChtAction::ApplyFluid(fl, id) =
+            self.tools
+                .draw(ctx, l, &pal, &self.mcp_workspace_root, RELEASE_LABEL)
+        {
             self.custom_fluid = fl;
             self.project_dirty = true;
             self.status_state = StatusState::Bilingual {

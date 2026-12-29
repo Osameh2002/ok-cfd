@@ -6,6 +6,7 @@ use std::time::Instant;
 
 mod airfoil_cmd;
 mod cht_cmd;
+mod compressible_cmd;
 mod gci_cmd;
 mod sweep_cmd;
 mod validation_cmd;
@@ -252,6 +253,33 @@ enum Commands {
         #[arg(long)]
         out_dir: PathBuf,
     },
+    /// Run a 1D/Quasi-1D Compressible Euler preset (`sod`, `nozzle-subsonic`, `nozzle-supersonic`, `nozzle-shock`).
+    Compressible {
+        /// Preset (`sod`, `nozzle-subsonic`, `nozzle-supersonic`, or `nozzle-shock`).
+        #[arg(long, default_value = "sod")]
+        preset: String,
+        /// Riemann flux function (`hllc` or `rusanov`).
+        #[arg(long, default_value = "hllc")]
+        flux: String,
+        /// Reconstruction scheme (`o1` or `muscl`).
+        #[arg(long, default_value = "muscl")]
+        scheme: String,
+        /// Cell count (`N`).
+        #[arg(long, default_value_t = 200)]
+        n: usize,
+        /// Specific heat ratio `gamma` (`> 1.0`).
+        #[arg(long, default_value_t = 1.4)]
+        gamma: f64,
+        /// End time for `sod` shock tube (`0 < t_end <= 0.24`).
+        #[arg(long, default_value_t = 0.2)]
+        t_end: f64,
+        /// Optional exit back-pressure ratio `p_b / p_0` for nozzle presets.
+        #[arg(long)]
+        pb_ratio: Option<f64>,
+        /// Output directory for JSON, CSV, and FA/EN HTML reports.
+        #[arg(long)]
+        out_dir: PathBuf,
+    },
     /// Display engine version, Clean-Room license, and workspace module status.
     Version,
 }
@@ -465,14 +493,26 @@ fn main() -> ExitCode {
             insulation,
             out_dir,
         } => cht_cmd::run_cht_command(&preset, &fluid, &solid, &insulation, &out_dir),
+        Commands::Compressible {
+            preset,
+            flux,
+            scheme,
+            n,
+            gamma,
+            t_end,
+            pb_ratio,
+            out_dir,
+        } => compressible_cmd::run_compressible_command(
+            &preset, &flux, &scheme, n, gamma, t_end, pb_ratio, &out_dir,
+        ),
         Commands::Version => {
             println!("ok-cfd {OK_VERSION}");
             println!("license: {OK_LICENSE} (Clean-Room)");
             println!("schema_version: {SCHEMA_VERSION}");
             println!(
-                "phase: 21 / v1.0.0-rc4 (Materials DB & Monolithic CHT: 6 fluids + 6 solids SecondaryReference, harmonic-mean composite-wall/cylindrical-pipe/channel-slab CHT, C-grid smoothing & NACA 2412 SST audit; builds on Phase 20 v1.0.0-rc3, Phase 19 v1.0.0-rc2, Phase 18 v1.0.0-rc1, Phase 17 v0.9.10-beta, Phase 16 v0.9.9-beta, Phase 15 v0.9.8-beta, Phase 14 v0.9.7-beta, Phase 13 v0.9.6-beta, Phase 12 v0.9.5-beta, Phase 11 v1.0.0-rc1, Phase 10 v0.9.4-rc1, Phase 9 v0.9.3-rc1, Phase 8 v0.9.2, Phase 7 v0.9.1)"
+                "phase: 22 / v1.0.0-rc5 (Compressible Gas Dynamics: IdealGas SI, Sod Shock Tube HLLC/Rusanov + MUSCL/SSP-RK2 vs Exact Riemann, Quasi-1D De Laval nozzle subsonic/supersonic/normal-shock vs isentropic+Rankine-Hugoniot, NACA 2412 SST aoa=4 residual audit; builds on Phase 21 v1.0.0-rc4, Phase 20 v1.0.0-rc3, Phase 19 v1.0.0-rc2, Phase 18 v1.0.0-rc1, Phase 17 v0.9.10-beta, Phase 16 v0.9.9-beta, Phase 15 v0.9.8-beta, Phase 14 v0.9.7-beta, Phase 13 v0.9.6-beta, Phase 12 v0.9.5-beta, Phase 11 v1.0.0-rc1, Phase 10 v0.9.4-rc1, Phase 9 v0.9.3-rc1, Phase 8 v0.9.2, Phase 7 v0.9.1)"
             );
-            println!("release_target: v1.0.0-rc4 (internal crate version 0.1.0 kept for frozen Phase 0 contract)");
+            println!("release_target: v1.0.0-rc5 (internal crate version 0.1.0 kept for frozen Phase 0 contract)");
             println!("modules:");
             println!("  ok-core   : implemented (schema, sha256, gci 2D/3D)");
             println!(

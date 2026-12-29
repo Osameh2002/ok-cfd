@@ -17,7 +17,7 @@ use ok_solver::{
     SstSolver,
 };
 
-const RELEASE_LABEL: &str = "v1.0.0-rc3";
+const RELEASE_LABEL: &str = "v1.0.0-rc5";
 
 #[derive(Debug, Clone)]
 struct AirfoilPolarRow {
@@ -31,6 +31,11 @@ struct AirfoilPolarRow {
     iters: usize,
     converged: bool,
     mass_imbalance: f64,
+    res_u: f64,
+    res_v: f64,
+    res_p: f64,
+    res_k: Option<f64>,
+    res_omega: Option<f64>,
     y_plus_min: Option<f64>,
     y_plus_max: Option<f64>,
     elapsed_ms: f64,
@@ -177,6 +182,11 @@ fn solve_one_aoa(
             iters: rep.iterations,
             converged: rep.converged,
             mass_imbalance: rep.mass_imbalance,
+            res_u: rep.res_u,
+            res_v: rep.res_v,
+            res_p: rep.res_p,
+            res_k: Some(rep.res_k),
+            res_omega: Some(rep.res_omega),
             y_plus_min: Some(rep.y_plus_min),
             y_plus_max: Some(rep.y_plus_max),
             elapsed_ms: t0.elapsed().as_secs_f64() * 1000.0,
@@ -226,6 +236,11 @@ fn solve_one_aoa(
             iters: rep.iterations,
             converged: rep.converged,
             mass_imbalance: rep.mass_imbalance,
+            res_u: rep.res_u,
+            res_v: rep.res_v,
+            res_p: rep.res_p,
+            res_k: None,
+            res_omega: None,
             y_plus_min: None,
             y_plus_max: None,
             elapsed_ms: t0.elapsed().as_secs_f64() * 1000.0,
@@ -507,6 +522,17 @@ pub fn run_airfoil_command(
                     r.mass_imbalance,
                     r.elapsed_ms
                 );
+                if let (Some(rk), Some(rw)) = (r.res_k, r.res_omega) {
+                    println!(
+                        "AIRFOIL_RES alpha={:.2} | res_u={:.3e} res_v={:.3e} res_p={:.3e} res_k={:.3e} res_w={:.3e}",
+                        r.aoa_deg, r.res_u, r.res_v, r.res_p, rk, rw
+                    );
+                } else {
+                    println!(
+                        "AIRFOIL_RES alpha={:.2} | res_u={:.3e} res_v={:.3e} res_p={:.3e}",
+                        r.aoa_deg, r.res_u, r.res_v, r.res_p
+                    );
+                }
                 rows.push(r);
             }
             Err(e) => {
