@@ -1,4 +1,4 @@
-# OK (`ok-cfd`) Verification & Validation Record (`v1.0.0-rc6`)
+# OK (`ok-cfd`) Verification & Validation Record (`v1.0.0-rc7`)
 
 This document preserves the complete numerical verification, code-to-code parity, and experimental validation tables moved out of `README.md` so the front page stays short while zero numbers or citations are lost.
 
@@ -16,10 +16,10 @@ Status rules follow **ASME V&V 20** and **Celik et al. (2008)** (see [VV_PLAN.md
 | Backward-Facing Step `ER=1.5` & `ER=1.125` (`Cf`/`Cp` vs NASA TMR raw exp) | **`OutOfTolerance`** | Strict `10%` curve threshold is kept unchanged. `O2(Venkat)+DevIn N=36` converges (`conv=true`, `xr/H=6.3376`, `err=0.94%`), but `Cf L2_rel=17.65%` and `Cp L2_rel=35.44%`. |
 | Lid-Driven Cavity (Ghia, Ghia & Shin 1982) | **`PENDING_PRIMARY_SOURCE`** | Paywalled JCP 1982 paper; zero memorized tables fabricated. |
 | Tier 3 External OpenFOAM Cross-Check | **`BLOCKED`** | OpenFOAM not found in `PATH` and WSL not installed on build host. |
-| `NACA 2412 k-ω SST`, `α=4°`, `Re=100,000` | `conv=false` (`res_w=0.2500`) | Forces settle to 5 digits (`Cl=0.56652`, `Cd=0.03293`), `res_u~1e-11`, `res_v~1e-10`, `res_p~1e-7`, `res_k=2.258e-4`, while `res_w` stays pinned at `2.500e-1` on wall-cell `ω` row override (`y+ ∈ [9.63, 53.00]`). |
+| `NACA 2412 k-ω SST`, `α=4°`, `Re=100,000` | `conv=false` (`res_w=0.2500`) | Forces settle to 5 digits (`Cl=0.56652`, `Cd=0.03293`), `res_u~1e-11`, `res_v~1e-10`, `res_p~1e-7`, `res_k=2.258e-4`, while `res_w` locks at exact algebraic plateau `urf_turb / (2 - urf_turb) = 0.4/1.6 = 0.2500` in **farfield/outlet corner cells `3263`/`3262` (`wall=false`)**, NOT wall cells (Section 4.3). |
 | `C-grid` 4-pass smoothing skewness trade-off | Trade-off noted | Non-orthogonality drops `67.13°–76.04° → 37.69°–39.92°` (`44–48%`), while `max_sk` rises `0.3742–0.3882 → 0.4727–0.5822` (still below `0.7` warning threshold; `gauss=8.88e-16`). |
 | `De Laval` `nozzle-subsonic` (`pb/p0=0.97`, `N=120`) | `conv=false` (slow damping) | Reaches `m_dot` error `0.223%`, `M L2_rel=0.286%`, `p L2_rel=0.071%` at `40000` steps without hitting residual target due to slow acoustic damping. |
-| `De Laval` `nozzle-shock` energy residual (`N=200`, CLI) | `E=1.44e-3` | Converges (`7400` steps, `m_dot err=0.002%`, `xs=2.6250` vs `2.6248`, `M L1=0.060%`, `p L1=0.019%`), with steady energy balance drift `E=1.44e-3` (`mass=6.29e-6`). |
+| `De Laval` `nozzle-shock` energy residual (`N=200→400`, CLI) | `E=1.44e-3` (`2.16e-3` @ `400`) | `N=200` converges (`7400` steps, `m_dot err=0.002%`, `xs=2.6250`, `M L1=0.060%`, `mass=6.29e-6`). At `N=400`, `p02/p01` improves (`0.72151 → 0.72344` vs `0.72514`) and `u/p/M L1` shrink, but explicit `SSP-RK2` hits `40000` steps (`conv=false`, `mass=1.26e-3`, `E=2.16e-3`). |
 | `BYOK Copilot` cloud API providers | **Mock-tested only** | Tested strictly against local `TcpListener` mock servers (string/object tool arguments, keyless Ollama, HTTP `401`/`404`/`429`/`500` secret redaction), not live paid cloud endpoints. |
 | `Channel+Block Re=100` Strouhal blockage | `SecondaryLitRange` | Self-sustained (`decay_ratio=1.020`, `cycles=6`), `St=0.1613` sits slightly above open-domain range `0.14–0.16` due to channel blockage `D/H = 1/8 = 12.5%`. |
 
@@ -120,7 +120,12 @@ Residual breakdown for `α = 4°` (`AIRFOIL_RES`):
 - `2000` iters: `res_u=1.977e-11`, `res_v=2.799e-10`, `res_p=1.737e-7`, `res_k=2.085e-4`, `res_w=2.500e-1`
 - `3000` iters: `res_u=5.145e-11`, `res_v=7.608e-10`, `res_p=5.909e-7`, `res_k=3.881e-2`, `res_w=2.500e-1`
 
-Root cause: wall-cell `ω` row override sensitivity to oscillating wall-adjacent `k` in buffer/log-law `y+ ∈ [9.6, 53.0]`. Left untouched in `turbulence_sst.rs` to preserve frozen `phase20`/`phase21`/`BFS`.
+**Root cause (Phase 24 empirical diagnosis, correcting Phase 22/23 hypothesis):**
+Running `OK_DIAG_W` on `iter = 1198..1200` disproved the earlier wall-cell `ω` row-override hypothesis:
+- Worst residual cells are **`cell=3263` (`wall=false`, `x=11.5589, y=9.1355`)** and **`cell=3262` (`wall=false`, `x=9.0214, y=9.1355`)** at the **farfield/outlet outer corner** of the `C-grid`, where `k = K_MIN = 1.0000e-15`.
+- `w_prev` at `cell=3263` decays cleanly as `2.110650e5 → 1.266396e5 → 7.598431e4` (exact ratio `0.600000 = 1 - urf_turb`, `airfoil_cmd.rs:146` sets `urf_turb = 0.4`).
+- At `turbulence_sst.rs:922` (`diag += beta * rho * w_prev * vol`) + `turbulence_sst.rs:924` (`apply_implicit_relaxation(&w_prev, urf_turb, None)`) + `ok-linalg/src/lib.rs:140-156` (`fvm_scaled_residual`), when quadratic destruction `a_P` dominates `rhs ≈ 0`, Patankar relaxation produces the exact algebraic plateau `|r|/ref = urf_turb / (2 - urf_turb) = 0.4 / 1.6 = 0.250000` (`2.499977e-1 → 2.499962e-1 → 2.499935e-1`).
+- Default `turbulence_sst.rs` is preserved untouched to avoid regressing frozen `phase4`/`phase16`/`phase20`/`phase21` and `BFS`.
 
 ---
 
@@ -157,11 +162,31 @@ Materials DB (`SecondaryReference` — *Incropera / Çengel*):
 | `nozzle-subsonic` (`pb/p0=0.97`) | `120` | `40000` / `false` | `182.6433` vs `183.0523` (`0.223%`) | — | — | `L2: 0.286% / 0.071%` |
 | `nozzle-supersonic` | `120` | `2400` / `true` | `235.3459` vs `236.4239` (`0.456%`) | — | — | `L2: 0.072% / 0.059%` |
 | `nozzle-shock` (`pb/p0=0.65`) | `160` | `6400` / `true` | `236.4154` vs `236.4239` (`0.004%`) | `2.6250` vs `2.6248` | `0.72061` vs `0.72514` | `L2: 0.595% / 0.125%` |
-| `nozzle-shock` CLI (`pb/p0=0.65`) | `200` | `7400` / `true` | `236.4185` vs `236.4239` (`0.002%`) | `2.6250` vs `2.6248` | `0.72151` vs `0.72514` | `L1: 0.060% / 0.019%` (`mass=6.29e-6, mom=0.00e0, E=1.44e-3`) |
+| `nozzle-shock` CLI (`pb/p0=0.65`) | `200` | `7400` / `true` | `236.4185` vs `236.4239` (`0.002%`) | `2.6250` vs `2.6248` | `0.72151` vs `0.72514` | `L1: ρ=0.016%, u=0.037%, p=0.019%, M=0.060%` (`mass=6.29e-6, mom=0.00e0, E=1.44e-3`) |
+| `nozzle-shock` CLI (`pb/p0=0.65`) | `400` | `40000` / `false` | `236.5720` vs `236.4239` (`0.063%`) | `2.6250` vs `2.6248` | `0.72344` vs `0.72514` | `L1: ρ=0.036%, u=0.024%, p=0.011%, M=0.048%` (`mass=1.26e-3, mom=0.00e0, E=2.16e-3`) |
+
+Note on `energy_cons_err` (Phase 24 audit): `compressible.rs:1244-1246` defines `E = |T0_out - T0_in| / T0_in` (stagnation temperature drift across the shock cell and area source term, not integral flux error). On `N=200 → 400`, `p02/p01` moves closer to the Rankine-Hugoniot value (`0.72151 → 0.72344` vs `0.72514`) and `u/p/M L1` shrink, while explicit local-time-stepping `SSP-RK2` reaches `max_steps=40000` before slow acoustic waves fully damp (same mechanism on `nozzle-subsonic N=120`: `rho_L1=0.038%, u_L1=0.265%, p_L1=0.054%, M_L1=0.274%, mass=3.04e-6, E=1.52e-3`). `compressible.rs` was kept untouched in Phase 24 (`phase22` remains `SKIPPED_UNCHANGED`).
 
 ---
 
-## 7. Six Bundled Offline Coursework Labs (`examples/lab_manual/`)
+## 7. Applied Multiphysics (`AnalyticalMultiphysics`, Phase 24)
+
+| Preset | Mesh / Regime | Key Accuracy Metrics | Conservation / Balance | Bounded / Status |
+| --- | --- | --- | --- | --- |
+| `species-1d` (`Pe = 1.0`) | `N = 64`, Power-Law FVM | `L2_rel = 0.000%` | `cons = 1.83e-15` | `bounded = true` (`PASS`) |
+| `species-1d` (`Pe = 20.0`) | `N = 64` (coarse `16` also bounded) | `L2_rel = 0.086%`, `Linf = 4.435e-4` | `cons = 6.05e-17` | `bounded = true` (`PASS`) |
+| `species-2d` (channel plume) | `24×14` (`336` cells, `D = 1e-3`) | `conv = true` | `mass_err = 1.273e-12` (`< 1e-6`) | `bounded = true` (`PASS`) |
+| `porous-darcy` (`C_F = 0.00`) | `K = 1.0e-6 m²`, `U = 0.002..0.1 m/s` | `max_rel_err = 9.095e-13` | Invalid `K<=0` / `C_F<0` rejected | `PASS` (`< 0.5%`) |
+| `porous-darcy` (`C_F = 0.55`) | `K = 1.0e-6 m²`, Forchheimer regime | `max_rel_err = 1.501e-13`, `Linf = 5.002e-11` | Implicit positive diagonal | `PASS` (`< 0.5%`) |
+| `porous-channel` (baffle) | `30×16`, `K = 1e-4`, `C_F = 0.55` | `dP_porous = 15.067` vs `dP_clear = 3.342 Pa` | `u_porous = 0.348 < u_open = 2.058 m/s` | Flow diversion `PASS` |
+| `taylor-couette` (`O-grid`) | `16×48` (`768` cells, `ω = 2.0 rad/s`) | `v_theta L2_rel = 1.01%`, `Linf = 6.954e-4` | `torque_imb = 2.72%` | `conv = true` (`PASS`) |
+| `mrf-solid-body` (`O-grid`) | `16×48` (`768` cells, `ω = 5.0 rad/s`) | `p(r) L2_rel = 0.069%` | `force_imb = 3.164e-2` | `conv = true` (`PASS`) |
+
+MRF fix note (Phase 24): in `solve_mrf_solid_body`, boundary Neumann condition `grad(p)·S_f = S_MRF·S_f` cancels identically between LHS and RHS in the finite-volume Gauss divergence form. Removing the redundant boundary `-flux_s` subtraction enforced global compatibility `sum(rhs) == 0` and dropped `p(r) L2_rel` from `2657.838%` to `0.069%`.
+
+---
+
+## 8. Six Bundled Offline Coursework Labs (`examples/lab_manual/`)
 
 - **Lab 01 (`Poiseuille 2D`, `50×20`):** `iters=103`, `mass=8.33e-16`, `u_max/U=1.4926`, `f_dev=4.7761` vs `96/Re_Dh=4.8000` (`err=0.50%`).
 - **Lab 02 (`Axisymmetric Pipe`, `60×24`):** `iters=605`, `mass=3.19e-14`, `u_max/U=1.9966`, `f_dev=3.1944` vs `64/Re_D=3.2000` (`err=0.17%`), `Nu_dev=4.3697` vs `48/11=4.3636` (`err=0.14%`).

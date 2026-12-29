@@ -1,7 +1,7 @@
-# OK (`ok-cfd`) Architecture & Phase History (`v1.0.0-rc6`)
+# OK (`ok-cfd`) Architecture & Phase History (`v1.0.0-rc7`)
 
 **License:** `MIT OR Apache-2.0` (strict Clean-Room)  
-**Internal crate/binary version:** `0.1.0` (kept for frozen Phase 0 contract; `release_target: v1.0.0-rc6`)  
+**Internal crate/binary version:** `0.1.0` (kept for frozen Phase 0 contract; `release_target: v1.0.0-rc7`)  
 **Dependency constraints:** `COPYLEFT_HITS = 0`, `TOKIO_HITS = 0`
 
 ---
@@ -11,14 +11,14 @@
 | Crate | Responsibility | Key Modules / Features |
 | --- | --- | --- |
 | `crates/ok-core` | Strict `CaseSpec` (`deny_unknown_fields`), SI checks, `SHA256` provenance, `RunVerdict`, Celik (2008) GCI (`2D`/`3D`), Tier 2 comparator, raw NASA TMR parsers (`Cf`, `Cp`, `U+`/`y+`), anti-fabrication guards | `materials.rs` (`6` SI fluids + `6` SI solids, *Incropera / Çengel*) |
-| `crates/ok-mesh` | SoA/LDU topology, CSR pattern, Gmsh v4.1 parser, `2D Axisymmetric` 1-radian wedge converter, 4 internal parametric 2D generators (`Nozzle/Diffuser`, `90° Elbow`, `Channel+Block`, `BFS ER=1.125`), smoothed `NACA 4-Digit C-grid`, in-plane 2D `aspect_ratio` fix, `CellQualityMap`, BVH wall distance (`rayon`) | `axisymmetric.rs`, `parametric.rs`, `airfoil.rs`, `quality.rs` |
+| `crates/ok-mesh` | SoA/LDU topology, CSR pattern, Gmsh v4.1 parser, `2D Axisymmetric` 1-radian wedge converter, 4 internal parametric 2D generators (`Nozzle/Diffuser`, `90° Elbow`, `Channel+Block`, `BFS ER=1.125`), smoothed `NACA 4-Digit C-grid`, seamless 360° concentric annular `O-grid`, in-plane 2D `aspect_ratio` fix, `CellQualityMap`, BVH wall distance (`rayon`) | `axisymmetric.rs`, `parametric.rs`, `airfoil.rs`, `ogrid.rs`, `quality.rs` |
 | `crates/ok-linalg` | Preallocated Owner–Neighbor LDU & CSR sparse matrices, `PCG`, `BiCGSTAB`, Jacobi/SGS, Smoothed Aggregation `AMG`, optional `wgpu` `GpuResidentContext` (`Jacobi-PCG` + `BiCGSTAB` WGSL, 1 GiB safe VRAM cap) | Zero-alloc hot loops verified in `--release` |
 | `crates/ok-fvm` | Collocated fields, WLS gradients (`rayon`), Barth–Jespersen & Venkatakrishnan limiters, Rhie–Chow flux | SoA storage |
-| `crates/ok-solver` | Steady `SIMPLE` (`2D Planar` + `2D Axisymmetric` gauge-shifted radial pressure + `+μ V_P / r_P²`), `Boussinesq`, `cp`-scaled `FixedHeatFlux(q'')`, transient `PISO`/`PIMPLE` (`BDF2`, `solve_with_kick`), Menter (2003) `k-ω SST` (`O1`/`O2`, `DevelopedInletProfile`), wind-axis airfoil analyzer, monolithic harmonic-mean `CHT`, 1D/Quasi-1D Compressible Euler (`Rusanov`/`HLLC`, `O1`/`MUSCL+SSP-RK2`, exact Riemann solver) | `aerodynamics.rs`, `cht.rs`, `compressible.rs` |
+| `crates/ok-solver` | Steady `SIMPLE` (`2D Planar` + `2D Axisymmetric` gauge-shifted radial pressure + `+μ V_P / r_P²`), `Boussinesq`, `cp`-scaled `FixedHeatFlux(q'')`, transient `PISO`/`PIMPLE` (`BDF2`, `solve_with_kick`), Menter (2003) `k-ω SST` (`O1`/`O2`, `DevelopedInletProfile`), wind-axis airfoil analyzer, monolithic harmonic-mean `CHT`, 1D/Quasi-1D Compressible Euler (`Rusanov`/`HLLC`, `O1`/`MUSCL+SSP-RK2`, exact Riemann solver), applied multiphysics (`Species`, `Darcy-Forchheimer`, `Taylor-Couette O-grid`, `MRF Solid-Body`) | `aerodynamics.rs`, `cht.rs`, `compressible.rs`, `multiphysics.rs` |
 | `crates/ok-io` | ParaView `.vtu`/`.pvd`, CSV (`_profile.csv`, `_forces.csv`), single-source `XY` extractor, offline printable HTML (`dir="rtl"` FA / `dir="ltr"` EN, inline `<svg>`, zero `http://`/`https://`), versioned `.okproj` v1 with `SHA256`, parametric sweep engine | `profiles.rs`, `project.rs`, `sweep.rs` |
 | `crates/ok-mcp` | Pure-Rust line-delimited JSON-RPC 2.0 MCP server over `stdio`, **exact 7 tools**, path sandbox guard | `validate_case`, `inspect_mesh`, `run_solver`, `solver_status`, `extract_qoi`, `run_gci_study`, `export_vtu` |
-| `crates/ok-gui` | Unified `eframe`/`egui 0.31.1` + `wgpu 24.0.5` desktop studio (`CAD Dark` / `Engineering Light`, WCAG `>= 7:1`, fixed `LEFT` sidebar in EN/FA, single-pass `fa_bidi`), Clean-Room Fluent-style workflow shell | `ui/{icons,outline_tree,task_page,console_dock,welcome,ribbon,model_tree,status_bar,viewport_panel,charts,drawers,sweep_panel,airfoil_panel,materials_cht_panel,compressible_panel,theme}.rs` |
-| `crates/ok-cli` | Single binary `ok-cfd.exe` (`FreeConsole` on GUI double-click; console subsystem for CLI & MCP pipes), `windres` PE icon embedding | `validate`, `validate-tier2`, `inspect-mesh`, `export-vtu`, `run`, `compressible`, `cht`, `airfoil`, `sweep`, `gci`, `mcp`, `gpu-info`, `gui`, `version`, `--smoke-test` |
+| `crates/ok-gui` | Unified `eframe`/`egui 0.31.1` + `wgpu 24.0.5` desktop studio (`CAD Dark` / `Engineering Light`, WCAG `>= 7:1`, fixed `LEFT` sidebar in EN/FA, single-pass `fa_bidi`), Clean-Room Fluent-style workflow shell | `ui/{icons,outline_tree,task_page,console_dock,welcome,ribbon,model_tree,status_bar,viewport_panel,charts,drawers,sweep_panel,airfoil_panel,materials_cht_panel,compressible_panel,multiphysics_panel,theme}.rs` |
+| `crates/ok-cli` | Single binary `ok-cfd.exe` (`FreeConsole` on GUI double-click; console subsystem for CLI & MCP pipes), `windres` PE icon embedding | `validate`, `validate-tier2`, `inspect-mesh`, `export-vtu`, `run`, `multiphysics`, `compressible`, `cht`, `airfoil`, `sweep`, `gci`, `mcp`, `gpu-info`, `gui`, `version`, `--smoke-test` |
 
 **Acyclic dependency flow:**
 ```text
@@ -76,3 +76,4 @@ Replaced the dense 3-row ribbon with a clean, familiar CFD workflow layout — 1
 - **Phases 17–19 (`v0.9.10-beta`–`v1.0.0-rc2`):** `.okproj` v1 format, 6 solved offline labs + handbooks, Mesh Quality Map, standalone `dist/` ZIP with `FULL_PACKAGE_SHA256.txt` and `docs/VV_PLAN.md`, in-plane 2D `aspect_ratio` fix, RK2 streamlines / contour bands / vorticity / cut-line rake / parametric sweep.
 - **Phases 20–22 (`v1.0.0-rc3`–`v1.0.0-rc5`):** `NACA 4-Digit` smoothed `C-grid` airfoil & wind-axis polar, offline Materials DB (`6+6`), monolithic harmonic-mean `CHT`, 1D/Quasi-1D Compressible Euler (`Sod` `HLLC/MUSCL` + `De Laval` nozzle normal shock), `NACA 2412 SST α=4°` residual audit.
 - **Phase 23 (`v1.0.0-rc6`):** Fluent-style Clean-Room UI (`OutlineTree`, `TaskPage`, `ConsoleDock`, `Welcome`), 36 multi-color vector icons, concise human `README.md`, `docs/VALIDATION.md`, and Two-Tier Fast Affected QA Gate in `AGENTS.md`.
+- **Phase 24 (`v1.0.0-rc7`):** Applied multiphysics (`species-1d`/`2d`, `porous-darcy`/`channel`, `taylor-couette` on seamless `O-grid`, `mrf-solid-body`), `ok-cfd multiphysics` CLI & GUI drawer, `examples/multiphysics/`, and empirical line-level audits of `NACA 2412 SST α=4° res_w=0.2500` (farfield/outlet corner cells `3263`/`3262`) and `De Laval nozzle-shock N=200→400`.

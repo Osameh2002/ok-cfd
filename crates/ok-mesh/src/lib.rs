@@ -9,6 +9,7 @@ pub mod axisymmetric;
 pub mod csr;
 pub mod geometry;
 pub mod gmsh;
+pub mod ogrid;
 pub mod parametric;
 pub mod quality;
 pub mod structured;
@@ -21,6 +22,7 @@ pub use axisymmetric::{
 };
 pub use csr::CsrPattern;
 pub use gmsh::parse_gmsh_v41;
+pub use ogrid::generate_annular_ogrid_2d;
 pub use parametric::{
     generate_channel_block_2d, generate_elbow_90_2d, generate_nozzle_diffuser_2d,
     generate_parametric_bfs_2d, ChannelBlockParams, Elbow90Params, NozzleDiffuserParams,

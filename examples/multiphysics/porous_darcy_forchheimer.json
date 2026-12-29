@@ -1,0 +1,10 @@
+{
+  "preset": "porous-darcy",
+  "description": "Darcy-Forchheimer porous bed verification (K = 1e-6 m^2, C_F = 0.55, water rho=1000 kg/m^3, mu=1e-3 Pa.s, L=1.0 m).",
+  "permeability_k_m2": 1e-6,
+  "forchheimer_cf": 0.55,
+  "rho_kg_m3": 1000.0,
+  "mu_pa_s": 0.001,
+  "length_m": 1.0,
+  "status_tag": "AnalyticalMultiphysics"
+}

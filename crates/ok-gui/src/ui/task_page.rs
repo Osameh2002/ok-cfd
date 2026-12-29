@@ -50,6 +50,7 @@ pub enum TaskPageAction {
     ToggleAirfoilDrawer,
     ToggleMatChtDrawer,
     ToggleCompressibleDrawer,
+    ToggleMultiphysicsDrawer,
     ToggleCutLine,
     SelectDockTab(ConsoleDockTab),
 }
@@ -84,6 +85,7 @@ impl TaskPageAction {
             Self::ToggleAirfoilDrawer => R::ToggleAirfoilDrawer,
             Self::ToggleMatChtDrawer => R::ToggleMatChtDrawer,
             Self::ToggleCompressibleDrawer => R::ToggleCompressibleDrawer,
+            Self::ToggleMultiphysicsDrawer => R::ToggleMultiphysicsDrawer,
             Self::None
             | Self::CoordChanged
             | Self::OpenWelcome
@@ -439,6 +441,19 @@ pub fn draw_task_page(ui: &mut egui::Ui, st: &mut TaskPageState<'_>) -> TaskPage
                     .clicked()
                     {
                         act = TaskPageAction::ToggleCompressibleDrawer;
+                    }
+                    if icon_label_button(
+                        ui,
+                        IconKind::Physics,
+                        &l.t("Multiphysics", "چندفیزیکی"),
+                        false,
+                        true,
+                        pal,
+                        None,
+                    )
+                    .clicked()
+                    {
+                        act = TaskPageAction::ToggleMultiphysicsDrawer;
                     }
                 }
                 TaskPageKind::Materials => {
@@ -925,6 +940,19 @@ pub fn draw_task_page(ui: &mut egui::Ui, st: &mut TaskPageState<'_>) -> TaskPage
                     .clicked()
                     {
                         act = TaskPageAction::ToggleCompressibleDrawer;
+                    }
+                    if icon_label_button(
+                        ui,
+                        IconKind::Physics,
+                        &l.t("Multiphysics", "چندفیزیکی"),
+                        false,
+                        true,
+                        pal,
+                        None,
+                    )
+                    .clicked()
+                    {
+                        act = TaskPageAction::ToggleMultiphysicsDrawer;
                     }
                 }
                 TaskPageKind::ReportsExport => {

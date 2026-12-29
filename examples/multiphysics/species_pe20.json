@@ -1,0 +1,8 @@
+{
+  "preset": "species-1d",
+  "description": "1D passive scalar advection-diffusion at Pe = 20.0 (Patankar Power-Law, strictly bounded 0 <= C <= 1) vs exact exponential Peclet profile.",
+  "peclet": 20.0,
+  "n_cells": 64,
+  "sc_t": 0.7,
+  "status_tag": "AnalyticalMultiphysics"
+}

@@ -1,11 +1,5 @@
-//! Thin `eframe`/`egui` + `wgpu` application coordinator (`OkGuiApp`) hosting the
-//! Clean-Room Fluent-style Outline Tree (`Setup / Solution / Results`), focused Task Page,
-//! interactive CAD/CFD Viewport, 3-tab Console Dock (`Residuals | XY & Polar | Console`),
-//! dismissible Quick-Start Welcome cards, vibrant multi-color vector icons, dual themes
-//! (`CAD Dark` / `Engineering Light`), Status Bar, and `AI & Agents Hub`.
-//!
-//! All public symbols previously exported from `ok_gui::app` are re-exported here
-//! so frozen regression tests (`phase7..phase22`) remain 100% source-compatible.
+//! Clean-Room Fluent-style `eframe`/`egui` + `wgpu` coordinator (`OkGuiApp`).
+//! Public symbols are re-exported here to preserve frozen tests (`phase7..phase23`).
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -70,7 +64,7 @@ pub use crate::ui::status_bar::{format_finished_status, format_iter_label, forma
 pub use crate::ui::viewport_panel::format_stale_contour_banner;
 
 /// Official release label displayed in UI chrome and exported offline HTML reports.
-pub const RELEASE_LABEL: &str = "v1.0.0-rc6";
+pub const RELEASE_LABEL: &str = "v1.0.0-rc7";
 
 #[derive(Debug, Clone)]
 enum StatusState {
@@ -1773,6 +1767,9 @@ impl OkGuiApp {
             RibbonAction::ToggleMatChtDrawer => self.tools.mat_cht.open = !self.tools.mat_cht.open,
             RibbonAction::ToggleCompressibleDrawer => {
                 self.tools.compressible.open = !self.tools.compressible.open;
+            }
+            RibbonAction::ToggleMultiphysicsDrawer => {
+                self.tools.multiphysics.open = !self.tools.multiphysics.open;
             }
             RibbonAction::ToggleAiHub => self.ai_hub_open = !self.ai_hub_open,
             RibbonAction::ToggleTheme => {

@@ -9,6 +9,7 @@ pub mod aerodynamics;
 pub mod cavity;
 pub mod cht;
 pub mod compressible;
+pub mod multiphysics;
 pub mod transient;
 pub mod turbulence_sst;
 
@@ -28,6 +29,13 @@ pub use compressible::{
     run_nozzle_quiescent_patch_test, solve_de_laval_nozzle, solve_sod_shock_tube,
     CompressiblePreset, CompressibleResult, CompressibleSample, FieldErrorPair, FluxScheme,
     IdealGas, ReconScheme,
+};
+pub use multiphysics::{
+    effective_species_gamma, exact_peclet_profile, exact_taylor_couette_vtheta,
+    generate_annular_ogrid_2d, mrf_body_force, run_multiphysics_preset, solve_mrf_solid_body,
+    solve_porous_channel_2d, solve_porous_darcy_verify, solve_species_1d, solve_species_2d,
+    solve_taylor_couette_ogrid, step_species_1d_transient, MultiphysicsPreset, MultiphysicsResult,
+    MultiphysicsSample, PorousParams, DEFAULT_SC_T,
 };
 pub use transient::{
     PimpleSolver, PisoSolver, TimeScheme, TransientConfig, TransientKickConfig, TransientReport,

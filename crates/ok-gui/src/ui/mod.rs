@@ -9,6 +9,7 @@ pub mod drawers;
 pub mod icons;
 pub mod materials_cht_panel;
 pub mod model_tree;
+pub mod multiphysics_panel;
 pub mod outline_tree;
 pub mod ribbon;
 pub mod status_bar;
@@ -26,6 +27,7 @@ pub struct ToolDrawers {
     pub airfoil: airfoil_panel::AirfoilDrawerState,
     pub mat_cht: materials_cht_panel::MaterialsChtState,
     pub compressible: compressible_panel::CompressibleDrawerState,
+    pub multiphysics: multiphysics_panel::MultiphysicsDrawerState,
 }
 
 impl ToolDrawers {
@@ -33,6 +35,7 @@ impl ToolDrawers {
         self.sweep.poll(ctx);
         self.mat_cht.poll(ctx);
         self.compressible.poll(ctx);
+        self.multiphysics.poll(ctx);
         self.airfoil.poll(ctx)
     }
 
@@ -68,6 +71,14 @@ impl ToolDrawers {
             workspace_root,
             release_label,
         );
+        multiphysics_panel::draw_multiphysics_drawer(
+            ctx,
+            lang,
+            pal,
+            &mut self.multiphysics,
+            workspace_root,
+            release_label,
+        );
         materials_cht_panel::draw_materials_cht_drawer(
             ctx,
             lang,
@@ -89,6 +100,7 @@ pub use model_tree::{
     compute_model_tree_nodes, compute_model_tree_nodes_with_skew, model_tree_raw_fa_labels,
     ModelTreeNode, ModelTreeNodeKind, ModelTreeStatusInput, NodeStatus,
 };
+pub use multiphysics_panel::multiphysics_raw_fa_labels;
 pub use outline_tree::{
     branch_status, draw_outline_tree, outline_raw_fa_labels, OutlineBranch, OutlineNodeKind,
     OutlineTreeEvent, OutlineTreeState, TaskPageKind,

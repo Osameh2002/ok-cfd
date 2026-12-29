@@ -1,0 +1,12 @@
+{
+  "preset": "taylor-couette",
+  "description": "Laminar concentric Taylor-Couette flow on a seamless 360-degree annular O-grid (r_in=0.05 m, r_out=0.10 m, omega_in=2.0 rad/s).",
+  "r_in_m": 0.05,
+  "r_out_m": 0.10,
+  "omega_in_rad_s": 2.0,
+  "nr": 16,
+  "ntheta": 48,
+  "rho_kg_m3": 1.0,
+  "mu_pa_s": 0.01,
+  "status_tag": "AnalyticalMultiphysics"
+}

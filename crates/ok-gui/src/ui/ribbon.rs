@@ -167,6 +167,7 @@ pub enum RibbonAction {
     ToggleAirfoilDrawer,
     ToggleMatChtDrawer,
     ToggleCompressibleDrawer,
+    ToggleMultiphysicsDrawer,
     ToggleAiHub,
     ToggleTheme,
     ToggleLang,
