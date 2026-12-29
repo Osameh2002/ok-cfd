@@ -9,6 +9,7 @@ mod cht_cmd;
 mod compressible_cmd;
 mod gci_cmd;
 mod multiphysics_cmd;
+mod script_cmd;
 mod sweep_cmd;
 mod validation_cmd;
 
@@ -293,6 +294,11 @@ enum Commands {
         #[arg(long, default_value = "fa")]
         lang: String,
     },
+    /// Execute a safe, allowlisted `.okscript` batch automation file (zero shell execution).
+    Script {
+        /// Path to the `.okscript` batch file.
+        script_file: PathBuf,
+    },
     /// Display engine version, Clean-Room license, and workspace module status.
     Version,
 }
@@ -523,14 +529,15 @@ fn main() -> ExitCode {
             out_dir,
             lang,
         } => multiphysics_cmd::run_multiphysics_command(&preset, &out_dir, &lang),
+        Commands::Script { script_file } => script_cmd::run_script_command(&script_file),
         Commands::Version => {
             println!("ok-cfd {OK_VERSION}");
             println!("license: {OK_LICENSE} (Clean-Room)");
             println!("schema_version: {SCHEMA_VERSION}");
             println!(
-                "phase: 24 / v1.0.0-rc7 (Applied Multiphysics: Species Transport 1D/2D Peclet, Porous Media Darcy-Forchheimer & baffle, Taylor-Couette 360 O-grid & MRF Solid-Body + Phase 22 debt diagnostics on NACA SST res_w and nozzle-shock E; builds on Phase 23 v1.0.0-rc6, Phase 22 v1.0.0-rc5, Phase 21 v1.0.0-rc4, Phase 20 v1.0.0-rc3, Phase 19 v1.0.0-rc2, Phase 18 v1.0.0-rc1, Phase 17 v0.9.10-beta, Phase 16 v0.9.9-beta, Phase 15 v0.9.8-beta, Phase 14 v0.9.7-beta, Phase 13 v0.9.6-beta, Phase 12 v0.9.5-beta, Phase 11 v1.0.0-rc1, Phase 10 v0.9.4-rc1, Phase 9 v0.9.3-rc1, Phase 8 v0.9.2, Phase 7 v0.9.1)"
+                "phase: 25 / v1.0.0-rc8 (3D Orbit/Slice View, Undo/Redo, Case A vs B Compare, Safe .okscript, Extended Labs 07-10, Design by Osameh Karimi branding & CITATION.cff; builds on Phase 24 v1.0.0-rc7, Phase 23 v1.0.0-rc6, Phase 22 v1.0.0-rc5, Phase 21 v1.0.0-rc4, Phase 20 v1.0.0-rc3, Phase 19 v1.0.0-rc2, Phase 18 v1.0.0-rc1, Phase 17 v0.9.10-beta, Phase 16 v0.9.9-beta, Phase 15 v0.9.8-beta, Phase 14 v0.9.7-beta, Phase 13 v0.9.6-beta, Phase 12 v0.9.5-beta, Phase 11 v1.0.0-rc1, Phase 10 v0.9.4-rc1, Phase 9 v0.9.3-rc1, Phase 8 v0.9.2, Phase 7 v0.9.1)"
             );
-            println!("release_target: v1.0.0-rc7 (internal crate version 0.1.0 kept for frozen Phase 0 contract)");
+            println!("release_target: v1.0.0-rc8 (internal crate version 0.1.0 kept for frozen Phase 0 contract)");
             println!("modules:");
             println!("  ok-core   : implemented (schema, sha256, gci 2D/3D)");
             println!(
@@ -550,6 +557,7 @@ fn main() -> ExitCode {
             println!(
                 "  ok-cli    : implemented (validate, inspect-mesh, export-vtu, run, gci, mcp, gpu-info, version)"
             );
+            println!("designed_by: Osameh Karimi");
             ExitCode::SUCCESS
         }
     }

@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl"><head><meta charset="utf-8"/>
+<title>دفترچه آزمایشگاه‌های تکمیلی ۰۷ تا ۱۰ — OK CFD (v1.0.0-rc8)</title>
+<style>body{font-family:"Vazirmatn","IRANSansX","Segoe UI","Tahoma",sans-serif;margin:24px;color:#0f172a;line-height:1.6}h1{color:#0b63ce;font-size:22px}.card{border:1px solid #cbd5e1;border-radius:8px;padding:12px 16px;margin:12px 0;background:#f8fafc}code{font-family:Consolas,monospace;direction:ltr;display:inline-block;background:#e2e8f0;padding:2px 6px;border-radius:4px}table{width:100%;border-collapse:collapse;font-size:13px}th,td{border:1px solid #cbd5e1;padding:6px 8px;text-align:center}th{background:#eff6ff}.num{font-family:monospace;direction:ltr}footer{margin-top:18px;padding-top:8px;border-top:1px solid #cbd5e1;font-size:12px;color:#475569}</style>
+</head><body>
+<h1>دفترچه آزمایشگاه‌های تکمیلی (۰۷ تا ۱۰) — OK CFD v1.0.0-rc8</h1>
+<p>این ۴ آزمایشگاه در پوشه جداگانه <code>examples/extended_labs/</code> نگهداری می‌شوند تا ۶ آزمایشگاه قفل‌شده <code>examples/lab_manual/</code> بدون تغییر بمانند. همه اعداد مستقیماً از اجراهای محلی ثبت شده‌اند.</p>
+<div class="card"><h2>آزمایشگاه ۰۷ — ایرفویل NACA 2412 (SecondaryTheory)</h2>
+<p>دستور: <code>ok-cfd airfoil --naca 2412 --aoa 4 --re 100000 --model sst --max-iters 1200 --out-dir tmp/lab07_naca2412</code></p>
+<p>در α=0°: <span class="num">Cl=0.23684, Cd=0.02776, conv=true</span> | در α=4°: <span class="num">Cl=0.56652, Cd=0.03293, L/D=17.204, conv=false (res_w=0.2500)</span> (گوشه دور farfield/outlet، سلول‌های 3263/3262).</p></div>
+<div class="card"><h2>آزمایشگاه ۰۸ — انتقال حرارت مزدوج CHT (آلومینیوم ۶۰۶۱ در برابر فوم)</h2>
+<table><tr><th>ماده جامد</th><th>Q [W]</th><th>T_int [K]</th><th>ΔT_solid [K]</th><th>flux_jump</th></tr>
+<tr><td>aluminum_6061</td><td class="num">5646.3856</td><td class="num">358.309</td><td class="num">1.691</td><td class="num">9.20e-13</td></tr>
+<tr><td>polyurethane_foam</td><td class="num">31.0367</td><td class="num">300.311</td><td class="num">59.689</td><td class="num">4.15e-13</td></tr></table></div>
+<div class="card"><h2>آزمایشگاه ۰۹ — نازل دِ لاوال با موج ضربه‌ای قائم (AnalyticalEuler)</h2>
+<p>دستور: <code>ok-cfd compressible --preset nozzle-shock --flux hllc --scheme muscl --n 200 --out-dir tmp/lab09_shock</code></p>
+<p>مش N=200: <span class="num">steps=7400, conv=true, m_dot=236.4185 (err=0.002%), xs=2.6250, p02/p01=0.72151, E=1.44e-3</span> | مش N=400: <span class="num">steps=40000, conv=false, p02/p01=0.72344, E=2.16e-3</span>.</p></div>
+<div class="card"><h2>آزمایشگاه ۱۰ — محیط متخلخل و جریان دوار (AnalyticalMultiphysics)</h2>
+<p>دارسی (<span class="num">C_F=0</span>): <span class="num">max_rel_err=9.095e-13</span> | فورشهیمر (<span class="num">C_F=0.55</span>): <span class="num">max_rel_err=1.501e-13</span> | Taylor-Couette (<span class="num">16x48</span>): <span class="num">L2_rel=1.01%, torque_imb=2.72%</span> | MRF: <span class="num">L2_rel=0.069%</span>.</p></div>
+<footer>تولیدشده با OK CFD — طراحی و توسعه: اسامه کریمی (Design by Osameh Karimi, MIT OR Apache-2.0)</footer>
+</body></html>

@@ -1,0 +1,17 @@
+{
+  "lab_id": "10_porous_darcy_taylor_couette",
+  "title_en": "Lab 10 — Darcy-Forchheimer Porous Bed & Taylor-Couette Annular O-grid",
+  "title_fa": "آزمایشگاه ۱۰ — محیط متخلخل دارسی-فورشهیمر و جریان دوار تیلور-کوئت",
+  "status": "AnalyticalMultiphysics",
+  "cli_commands": [
+    "ok-cfd multiphysics --preset porous-darcy --out-dir tmp/lab10_porous",
+    "ok-cfd multiphysics --preset taylor-couette --out-dir tmp/lab10_tc",
+    "ok-cfd multiphysics --preset mrf-solid-body --out-dir tmp/lab10_mrf"
+  ],
+  "verified_outputs": {
+    "porous_darcy_cf0": { "k_m2": 1.0e-6, "cf": 0.0, "max_rel_err": 9.095e-13 },
+    "porous_forchheimer": { "k_m2": 1.0e-6, "cf": 0.55, "max_rel_err": 1.501e-13 },
+    "taylor_couette_16x48": { "omega": 2.0, "v_theta_l2_rel_pct": 1.01, "torque_imbalance_pct": 2.72 },
+    "mrf_solid_body_16x48": { "omega": 5.0, "pressure_l2_rel_pct": 0.069, "force_imbalance": 3.164e-2 }
+  }
+}

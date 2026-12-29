@@ -8,22 +8,20 @@ use std::sync::Arc;
 
 use egui::{Margin, Stroke};
 use ok_core::sha256_file;
-use ok_io::{
-    extract_xy_profiles, load_okproj, save_okproj, ProfileExtractContext, XyCurve, XyPlotKind,
-};
+use ok_io::{extract_xy_profiles, load_okproj, ProfileExtractContext, XyCurve, XyPlotKind};
 use ok_mesh::CoordinateSystem;
 use ok_solver::{SolveProgress, VortexMetrics};
 use serde_json::{json, Value};
 
 use crate::ai_hub::{
-    default_workspace_root, spawn_approved_tool, spawn_byok_turn, spawn_ollama_check, AiWorkerMsg,
-    ByokProvider, ByokRequest, McpClientKind, OllamaCheckResult, PendingToolCall, SecretKey,
+    default_workspace_root, spawn_ollama_check, AiWorkerMsg, ByokProvider, McpClientKind,
+    OllamaCheckResult, PendingToolCall, SecretKey,
 };
 use crate::fa_bidi;
 use crate::i18n::{sidebar_is_left, Lang, FIXED_SIDEBAR_SIDE};
 use crate::project_bridge::{
-    build_html_report_data, build_okproj_from_gui, lab_okproj_path, preset_id_to_case_choice,
-    project_bcs_to_custom, str_to_backend, str_to_precond, BUILTIN_LABS,
+    build_html_report_data, preset_id_to_case_choice, project_bcs_to_custom, str_to_backend,
+    str_to_precond,
 };
 use crate::ui::console_dock::{draw_console_dock, ConsoleDockTab, ConsoleLevel, ConsoleLog};
 use crate::ui::drawers::{
@@ -47,7 +45,7 @@ use crate::worker::{
     build_case_spec_from_params, build_parametric_mesh_for_gui_with_coord,
     build_simple_from_custom_msh, default_custom_bcs_for_patches, export_forces_csv_companion,
     export_offline_html_report_with_xy, export_snapshot_csv, export_snapshot_vtu_pvd,
-    inspect_gmsh_for_gui, load_case_spec_json, run_gui_gci_study, save_case_spec_json,
+    inspect_gmsh_for_gui, load_case_spec_json, run_gui_gci_study,
     spawn_custom_msh_solver_job_with_coord, spawn_in_memory_mesh_solver_job_with_coord,
     spawn_solver_job_with_stretch, spawn_vortex_shedding_job, BackendChoice, CaseChoice,
     CustomBcKind, CustomFluidConfig, CustomMshSetup, CustomPatchBc, GuiGciSummary, LoadedMeshInfo,
@@ -63,8 +61,11 @@ pub use crate::ui::drawers::format_vv_tier3_footer;
 pub use crate::ui::status_bar::{format_finished_status, format_iter_label, format_tol_label};
 pub use crate::ui::viewport_panel::format_stale_contour_banner;
 
+#[path = "app_actions.rs"]
+mod app_actions;
+
 /// Official release label displayed in UI chrome and exported offline HTML reports.
-pub const RELEASE_LABEL: &str = "v1.0.0-rc7";
+pub const RELEASE_LABEL: &str = "v1.0.0-rc8";
 
 #[derive(Debug, Clone)]
 enum StatusState {
@@ -1400,286 +1401,15 @@ impl OkGuiApp {
         }
     }
 
-    fn save_project_to_path(&mut self, path: &std::path::Path) {
-        let tol = 10.0_f64.powf(self.residual_tol_exp);
-        let case_name = self
-            .snapshot
-            .as_ref()
-            .map_or_else(|| "ok_cfd_project".to_owned(), |s| s.case_label.clone());
-        let proj = build_okproj_from_gui(
-            self.case_choice,
-            self.transient_selected,
-            self.coord_system,
-            case_name,
-            self.grid_n,
-            self.param_val,
-            self.mesh_stretch_beta,
-            self.use_wall_stretch,
-            &self.custom_path,
-            &self.geo_state,
-            self.parametric_mesh.is_some(),
-            &self.custom_fluid,
-            &self.custom_patch_bcs,
-            self.backend_choice,
-            self.precond_choice,
-            self.max_iterations,
-            tol,
-            self.max_threads,
-            self.vortex_re,
-            self.vortex_dt,
-            self.vortex_steps,
-            self.outcome.as_ref(),
-            &self.history,
-            &self.vortex_samples,
-            &self.cached_xy_curves,
-            self.last_gci_summary.as_ref(),
-        );
-        match save_okproj(&proj, path) {
-            Ok(()) => {
-                self.workbench_error = None;
-                self.project_path = Some(path.to_path_buf());
-                self.project_dirty = false;
-                self.status_state = StatusState::Bilingual {
-                    en: format!("Project saved: {}", path.display()),
-                    fa: format!("پروژه ذخیره شد: {}", path.display()),
-                };
-            }
-            Err(e) => {
-                self.workbench_error = Some(e.to_string());
-                self.status_state = StatusState::Message(e.to_string());
-            }
-        }
-    }
-
-    fn trigger_save_case(&mut self, quick_if_known: bool) {
-        if quick_if_known {
-            if let Some(existing) = self.project_path.clone() {
-                self.save_project_to_path(&existing);
-                return;
-            }
-        }
-        if let Some(path) = rfd::FileDialog::new()
-            .set_file_name("ok_cfd_project.okproj")
-            .add_filter("OK-CFD Project (.okproj)", &["okproj"])
-            .add_filter("OK-CFD Case JSON (.json)", &["json"])
-            .save_file()
-        {
-            let ext = path
-                .extension()
-                .and_then(|s| s.to_str())
-                .unwrap_or("")
-                .to_ascii_lowercase();
-            if ext == "json" {
-                let tol = 10.0_f64.powf(self.residual_tol_exp);
-                let params = self.current_run_params(None, tol);
-                let spec_res = if let Some(info) = &self.loaded_mesh_info {
-                    ok_mesh::gmsh::parse_gmsh_v41_file(&info.path)
-                        .map_err(|e| e.to_string())
-                        .and_then(|m| {
-                            let cname = info
-                                .path
-                                .file_stem()
-                                .and_then(|s| s.to_str())
-                                .unwrap_or("custom_msh");
-                            build_simple_from_custom_msh(
-                                &m,
-                                &info.path,
-                                &self.custom_fluid,
-                                &self.custom_patch_bcs,
-                                self.max_iterations,
-                                tol,
-                                cname,
-                            )
-                            .map(|(_, _, s, _)| s)
-                        })
-                } else {
-                    let mesh_ref = if self.custom_path.to_ascii_lowercase().ends_with(".msh") {
-                        self.custom_path.clone()
-                    } else {
-                        "meshes/poiseuille_2d_medium.msh".to_owned()
-                    };
-                    Ok(build_case_spec_from_params(&params, &mesh_ref))
-                };
-                match spec_res.and_then(|spec| save_case_spec_json(&spec, &path)) {
-                    Ok(()) => {
-                        self.workbench_error = None;
-                        self.loaded_case_summary = Some(format!("Saved: {}", path.display()));
-                        self.status_state =
-                            StatusState::Message(format!("Case saved: {}", path.display()));
-                    }
-                    Err(e) => {
-                        self.workbench_error = Some(e);
-                    }
-                }
-            } else {
-                let target = if ext == "okproj" {
-                    path
-                } else {
-                    path.with_extension("okproj")
-                };
-                self.save_project_to_path(&target);
-            }
-        }
-    }
-
-    fn load_lab_by_index(&mut self, idx: usize) {
-        let Some(lab) = BUILTIN_LABS.get(idx).copied() else {
-            return;
-        };
-        self.show_welcome = false;
-        self.console
-            .push(ConsoleLevel::Info, format!("Loaded {}", lab.title_en));
-        if let Some(p) = lab_okproj_path(&lab) {
-            self.load_project_from_path(&p);
-            self.labs_drawer_open = false;
-            return;
-        }
-        self.transient_selected = lab.transient_vortex;
-        self.coord_system = lab.coord_system;
-        self.grid_n = lab.grid_n;
-        self.param_val = lab.param;
-        if let Some(dt) = lab.dt {
-            self.vortex_dt = dt;
-        }
-        if let Some(st) = lab.steps {
-            self.vortex_steps = st;
-        }
-        if let Some(shape) = lab.parametric_shape {
-            self.geo_state.shape = shape;
-            if shape == crate::worker::ParametricShape::Bfs {
-                self.geo_state.bfs = ok_mesh::ParametricBfsParams::compact_er1125(12);
-            }
-            self.build_and_load_parametric_mesh();
-        } else {
-            self.case_choice = lab.case_choice;
-            self.loaded_mesh_info = None;
-            self.parametric_mesh = None;
-            self.parametric_label = None;
-            self.refresh_preset_preview();
-        }
-        self.project_path = None;
-        self.project_dirty = false;
-        self.labs_drawer_open = false;
-        self.status_state = StatusState::Bilingual {
-            en: format!("Loaded {}", lab.title_en),
-            fa: format!("بارگذاری شد: {}", lab.title_fa),
-        };
-    }
-
-    fn load_msh_from_path(&mut self, path: &std::path::Path) {
-        match inspect_gmsh_for_gui(path) {
-            Ok((snap, info)) => {
-                self.case_choice = CaseChoice::CustomFile;
-                self.transient_selected = false;
-                self.custom_path = path.display().to_string();
-                self.status_state = StatusState::Message(format!(
-                    "MeshLoaded | {} cells | quality={}",
-                    info.n_cells, info.quality_status
-                ));
-                self.snapshot = Some(snap);
-                self.viewport.is_preview_only = true;
-                self.viewport.show_wireframe = true;
-                self.viewport.selected_patch = None;
-                self.viewport.invalidate_texture();
-                self.viewport.request_fit();
-                self.workbench_error = None;
-                self.loaded_case_summary = None;
-                self.outcome = None;
-                self.custom_patch_bcs = default_custom_bcs_for_patches(&info.patches);
-                self.parametric_mesh = None;
-                self.parametric_label = None;
-                self.project_dirty = true;
-                self.last_case_sha256 = sha256_file(path).ok();
-                self.last_case_source = Some(path.display().to_string());
-                self.loaded_mesh_info = Some(info);
-                self.active_tab = RibbonTab::PhysicsBcs;
-            }
-            Err(e) => {
-                self.workbench_error = Some(e);
-            }
-        }
-    }
-
-    fn trigger_load_msh(&mut self) {
-        if let Some(path) = rfd::FileDialog::new()
-            .add_filter("Gmsh v4.1 Mesh", &["msh"])
-            .pick_file()
-        {
-            self.load_msh_from_path(&path);
-        }
-    }
-
-    fn send_byok_message(&mut self, user_text: String) {
-        let trimmed = user_text.trim().to_owned();
-        if trimmed.is_empty() || self.byok_busy {
-            return;
-        }
-        if self.byok_provider.requires_key() && self.byok_key.is_empty() {
-            self.byok_chat.push((
-                "Error".to_owned(),
-                self.lang.t(
-                    "Enter an API key (RAM-only) or switch to Ollama (Local).",
-                    "کلید API را وارد کنید (فقط در RAM) یا Ollama محلی را انتخاب کنید.",
-                ),
-            ));
-            return;
-        }
-        self.byok_history
-            .push(json!({ "role": "user", "content": trimmed }));
-        self.byok_chat.push(("You".to_owned(), trimmed));
-        self.byok_prompt.clear();
-        self.pending_tool = None;
-        self.byok_busy = true;
-        let (tx, rx) = mpsc::channel();
-        self.byok_rx = Some(rx);
-        spawn_byok_turn(
-            ByokRequest {
-                base_url: self.byok_base_url.clone(),
-                model: self.byok_model.clone(),
-                api_key: self.byok_key.clone(),
-                requires_key: self.byok_provider.requires_key(),
-                workspace_root: self.mcp_workspace_root.clone(),
-                snapshot_json: self.live_snapshot_json(),
-                messages: self.byok_history.clone(),
-            },
-            tx,
-        );
-    }
-
-    fn approve_pending_tool(&mut self) {
-        let Some(pending) = self.pending_tool.take() else {
-            return;
-        };
-        self.byok_busy = true;
-        let (tx, rx) = mpsc::channel();
-        self.byok_rx = Some(rx);
-        spawn_approved_tool(
-            ByokRequest {
-                base_url: self.byok_base_url.clone(),
-                model: self.byok_model.clone(),
-                api_key: self.byok_key.clone(),
-                requires_key: self.byok_provider.requires_key(),
-                workspace_root: self.mcp_workspace_root.clone(),
-                snapshot_json: self.live_snapshot_json(),
-                messages: self.byok_history.clone(),
-            },
-            pending,
-            tx,
-        );
-    }
-
     fn handle_welcome_preset(&mut self, preset: WelcomePreset) {
         self.show_welcome = false;
-        match preset {
+        let (msg, node, prep) = match preset {
             WelcomePreset::PipeChannel => {
                 self.case_choice = CaseChoice::Poiseuille2D;
                 self.coord_system = CoordinateSystem::Planar2D;
                 self.grid_n = 20;
                 self.transient_selected = false;
-                self.outline.select(OutlineNodeKind::General);
-                self.refresh_preset_preview();
-                self.console
-                    .push(ConsoleLevel::Param, "Quick Start: Pipe & Channel (N=20).");
+                ("Pipe & Channel (N=20)", OutlineNodeKind::General, true)
             }
             WelcomePreset::HeatedCavity => {
                 self.case_choice = CaseChoice::DeVahlDavis;
@@ -1687,10 +1417,7 @@ impl OkGuiApp {
                 self.grid_n = 24;
                 self.param_val = 1e4;
                 self.transient_selected = false;
-                self.outline.select(OutlineNodeKind::Models);
-                self.refresh_preset_preview();
-                self.console
-                    .push(ConsoleLevel::Param, "Quick Start: Heated Cavity (Ra=1e4).");
+                ("Heated Cavity (Ra=1e4)", OutlineNodeKind::Models, true)
             }
             WelcomePreset::BackwardStep => {
                 self.case_choice = CaseChoice::Bfs;
@@ -1698,30 +1425,62 @@ impl OkGuiApp {
                 self.grid_n = 18;
                 self.param_val = 36_000.0;
                 self.transient_selected = false;
-                self.outline.select(OutlineNodeKind::Models);
-                self.refresh_preset_preview();
-                self.console
-                    .push(ConsoleLevel::Param, "Quick Start: Backward Step (SST).");
+                ("Backward Step (SST)", OutlineNodeKind::Models, true)
             }
             WelcomePreset::NacaAirfoil => {
                 self.tools.airfoil.open = true;
-                self.outline.select(OutlineNodeKind::PlotsCutLine);
-                self.console
-                    .push(ConsoleLevel::Info, "Opened NACA Airfoil module.");
+                ("NACA Airfoil", OutlineNodeKind::PlotsCutLine, false)
             }
             WelcomePreset::Cht => {
                 self.tools.mat_cht.open = true;
-                self.outline.select(OutlineNodeKind::Materials);
-                self.console
-                    .push(ConsoleLevel::Info, "Opened Materials & CHT.");
+                ("Materials & CHT", OutlineNodeKind::Materials, false)
             }
             WelcomePreset::DeLavalNozzle => {
                 self.tools.compressible.open = true;
-                self.outline.select(OutlineNodeKind::Models);
-                self.console
-                    .push(ConsoleLevel::Info, "Opened Compressible Gas module.");
+                ("Compressible Gas", OutlineNodeKind::Models, false)
             }
+        };
+        self.outline.select(node);
+        if prep {
+            self.refresh_preset_preview();
         }
+        self.console
+            .push(ConsoleLevel::Param, format!("Quick Start: {msg}"));
+    }
+
+    fn snap_case(&self, label: &str) -> crate::undo::CaseSnapshot {
+        crate::undo::CaseSnapshot {
+            case_choice: self.case_choice,
+            coord_system: self.coord_system,
+            grid_n: self.grid_n,
+            param_val: self.param_val,
+            use_wall_stretch: self.use_wall_stretch,
+            mesh_stretch_beta: self.mesh_stretch_beta,
+            fluid: self.custom_fluid.clone(),
+            backend_choice: self.backend_choice,
+            precond_choice: self.precond_choice,
+            max_iterations: self.max_iterations,
+            residual_tol_exp: self.residual_tol_exp,
+            label: label.to_owned(),
+        }
+    }
+
+    fn restore_case(&mut self, s: crate::undo::CaseSnapshot, tag: &str) {
+        self.case_choice = s.case_choice;
+        self.coord_system = s.coord_system;
+        self.grid_n = s.grid_n;
+        self.param_val = s.param_val;
+        self.use_wall_stretch = s.use_wall_stretch;
+        self.mesh_stretch_beta = s.mesh_stretch_beta;
+        self.custom_fluid = s.fluid;
+        self.backend_choice = s.backend_choice;
+        self.precond_choice = s.precond_choice;
+        self.max_iterations = s.max_iterations;
+        self.residual_tol_exp = s.residual_tol_exp;
+        self.project_dirty = true;
+        self.refresh_preset_preview();
+        self.console
+            .push(ConsoleLevel::Param, format!("{tag}: {}", s.label));
     }
 
     fn handle_task_action(&mut self, ctx: &egui::Context, act: TaskPageAction) {
@@ -1770,6 +1529,27 @@ impl OkGuiApp {
             }
             RibbonAction::ToggleMultiphysicsDrawer => {
                 self.tools.multiphysics.open = !self.tools.multiphysics.open;
+            }
+            RibbonAction::ToggleCompareDrawer => {
+                self.tools.compare.open = !self.tools.compare.open;
+            }
+            RibbonAction::ToggleAboutModal => {
+                self.tools.about_open = !self.tools.about_open;
+            }
+            RibbonAction::ToggleView3d => {
+                self.tools.view3d.enabled = !self.tools.view3d.enabled;
+            }
+            RibbonAction::Undo => {
+                let cur = self.snap_case("edit");
+                if let Some(p) = self.tools.undo.undo(cur) {
+                    self.restore_case(p, "Undo");
+                }
+            }
+            RibbonAction::Redo => {
+                let cur = self.snap_case("edit");
+                if let Some(n) = self.tools.undo.redo(cur) {
+                    self.restore_case(n, "Redo");
+                }
             }
             RibbonAction::ToggleAiHub => self.ai_hub_open = !self.ai_hub_open,
             RibbonAction::ToggleTheme => {
@@ -1824,15 +1604,19 @@ impl OkGuiApp {
             RibbonAction::SelectXyTab => self.dock_tab = ConsoleDockTab::XyPolar,
             RibbonAction::ToggleWelcome => self.show_welcome = !self.show_welcome,
             RibbonAction::CaseChanged => {
+                let s = self.snap_case("case");
+                self.tools.undo.push(s);
                 self.transient_selected = false;
                 self.loaded_mesh_info = None;
                 self.parametric_mesh = None;
                 self.parametric_label = None;
-                if matches!(self.case_choice, CaseChoice::PipeAxisym) {
-                    self.coord_system = CoordinateSystem::Axisymmetric2D;
+                self.coord_system = if matches!(self.case_choice, CaseChoice::PipeAxisym) {
+                    CoordinateSystem::Axisymmetric2D
                 } else if !matches!(self.case_choice, CaseChoice::CustomFile) {
-                    self.coord_system = CoordinateSystem::Planar2D;
-                }
+                    CoordinateSystem::Planar2D
+                } else {
+                    self.coord_system
+                };
                 self.project_dirty = true;
                 self.refresh_preset_preview();
             }
@@ -1847,23 +1631,36 @@ impl OkGuiApp {
     }
 
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {
-        let (ctrl_s, ctrl_o, ctrl_r) = ctx.input(|i| {
-            let ctrl = i.modifiers.ctrl || i.modifiers.command;
+        let (cs, co, cr, cz, cy) = ctx.input(|i| {
+            let c = i.modifiers.ctrl || i.modifiers.command;
+            let sh = i.modifiers.shift;
             (
-                ctrl && i.key_pressed(egui::Key::S),
-                ctrl && i.key_pressed(egui::Key::O),
-                ctrl && i.key_pressed(egui::Key::R),
+                c && i.key_pressed(egui::Key::S),
+                c && i.key_pressed(egui::Key::O),
+                c && i.key_pressed(egui::Key::R),
+                c && !sh && i.key_pressed(egui::Key::Z),
+                (c && i.key_pressed(egui::Key::Y)) || (c && sh && i.key_pressed(egui::Key::Z)),
             )
         });
-        if ctrl_s {
+        if cs {
             self.trigger_save_case(true);
-        } else if ctrl_o {
+        } else if co {
             self.trigger_open_case();
-        } else if ctrl_r && !self.running {
+        } else if cr && !self.running {
             if self.transient_selected {
                 self.start_vortex_run();
             } else {
                 self.start_run();
+            }
+        } else if cz {
+            let cur = self.snap_case("edit");
+            if let Some(p) = self.tools.undo.undo(cur) {
+                self.restore_case(p, "Undo");
+            }
+        } else if cy {
+            let cur = self.snap_case("edit");
+            if let Some(n) = self.tools.undo.redo(cur) {
+                self.restore_case(n, "Redo");
             }
         }
     }
@@ -1988,7 +1785,12 @@ impl eframe::App for OkGuiApp {
             },
         );
 
-        // 3. FIXED LEFT FeatureManager Model Tree + Contextual PropertyManager
+        if crate::ui::status_bar::take_status_about_click(ctx)
+            || crate::ui::welcome::take_welcome_about_click(ctx)
+        {
+            self.tools.about_open = true;
+        }
+        // 3. FIXED LEFT Outline Tree + Task Page
         debug_assert!(sidebar_is_left(l) && FIXED_SIDEBAR_SIDE == "LEFT");
         let patch_names: Vec<String> = self
             .snapshot
@@ -2131,38 +1933,46 @@ impl eframe::App for OkGuiApp {
         egui::CentralPanel::default()
             .frame(central_frame)
             .show(ctx, |ui| {
-                let vp_act = draw_interactive_viewport(
-                    ctx,
-                    ui,
-                    l,
-                    &pal,
-                    &mut self.viewport,
-                    self.snapshot.as_ref(),
-                    self.running,
-                    self.latest_iter.unwrap_or(0),
-                    self.max_iterations,
-                );
-                match vp_act {
-                    ViewportAction::None => {}
-                    ViewportAction::PickedPatch(pname) => {
-                        self.active_tab = RibbonTab::PhysicsBcs;
-                        self.outline.select(OutlineNodeKind::BoundaryConditions);
-                        self.console.push(
-                            ConsoleLevel::Info,
-                            format!("Selected boundary patch: {pname}"),
-                        );
-                        self.status_state = StatusState::Bilingual {
-                            en: format!("Selected boundary: {pname}"),
-                            fa: format!("مرز انتخاب شد: {pname}"),
-                        };
-                    }
-                    ViewportAction::CutLineCurves(curves) => {
-                        if let Some(first) = curves.first() {
-                            self.selected_xy_id = first.id.to_owned();
+                if self.tools.view3d.enabled {
+                    crate::ui::view3d::draw_view3d_canvas(
+                        ui,
+                        l,
+                        &pal,
+                        &mut self.tools.view3d,
+                        self.snapshot.as_ref(),
+                    );
+                } else {
+                    let vp_act = draw_interactive_viewport(
+                        ctx,
+                        ui,
+                        l,
+                        &pal,
+                        &mut self.viewport,
+                        self.snapshot.as_ref(),
+                        self.running,
+                        self.latest_iter.unwrap_or(0),
+                        self.max_iterations,
+                    );
+                    match vp_act {
+                        ViewportAction::None => {}
+                        ViewportAction::PickedPatch(pname) => {
+                            self.active_tab = RibbonTab::PhysicsBcs;
+                            self.outline.select(OutlineNodeKind::BoundaryConditions);
+                            self.console
+                                .push(ConsoleLevel::Info, format!("Picked: {pname}"));
+                            self.status_state = StatusState::Bilingual {
+                                en: format!("Selected boundary: {pname}"),
+                                fa: format!("مرز انتخاب شد: {pname}"),
+                            };
                         }
-                        self.cached_xy_curves.retain(|c| !c.id.starts_with("rake_"));
-                        self.cached_xy_curves.extend(curves);
-                        self.dock_tab = ConsoleDockTab::XyPolar;
+                        ViewportAction::CutLineCurves(curves) => {
+                            if let Some(first) = curves.first() {
+                                self.selected_xy_id = first.id.to_owned();
+                            }
+                            self.cached_xy_curves.retain(|c| !c.id.starts_with("rake_"));
+                            self.cached_xy_curves.extend(curves);
+                            self.dock_tab = ConsoleDockTab::XyPolar;
+                        }
                     }
                 }
                 ui.add_space(6.0);

@@ -51,6 +51,8 @@ pub enum TaskPageAction {
     ToggleMatChtDrawer,
     ToggleCompressibleDrawer,
     ToggleMultiphysicsDrawer,
+    ToggleCompareDrawer,
+    ToggleView3d,
     ToggleCutLine,
     SelectDockTab(ConsoleDockTab),
 }
@@ -86,6 +88,8 @@ impl TaskPageAction {
             Self::ToggleMatChtDrawer => R::ToggleMatChtDrawer,
             Self::ToggleCompressibleDrawer => R::ToggleCompressibleDrawer,
             Self::ToggleMultiphysicsDrawer => R::ToggleMultiphysicsDrawer,
+            Self::ToggleCompareDrawer => R::ToggleCompareDrawer,
+            Self::ToggleView3d => R::ToggleView3d,
             Self::None
             | Self::CoordChanged
             | Self::OpenWelcome
@@ -454,6 +458,9 @@ pub fn draw_task_page(ui: &mut egui::Ui, st: &mut TaskPageState<'_>) -> TaskPage
                     .clicked()
                     {
                         act = TaskPageAction::ToggleMultiphysicsDrawer;
+                    }
+                    if ui.button(l.t("Compare A / B", "مقایسه دو کیس")).clicked() {
+                        act = TaskPageAction::ToggleCompareDrawer;
                     }
                 }
                 TaskPageKind::Materials => {
@@ -862,6 +869,13 @@ pub fn draw_task_page(ui: &mut egui::Ui, st: &mut TaskPageState<'_>) -> TaskPage
                     {
                         act = TaskPageAction::FieldChanged;
                     }
+                    ui.separator();
+                    if ui
+                        .button(l.t("Toggle 2D / 3D View", "تغییر نمای 2D / سه‌بعدی"))
+                        .clicked()
+                    {
+                        act = TaskPageAction::ToggleView3d;
+                    }
                 }
                 TaskPageKind::PlotsCutLine => {
                     ui.horizontal_wrapped(|ui| {
@@ -953,6 +967,9 @@ pub fn draw_task_page(ui: &mut egui::Ui, st: &mut TaskPageState<'_>) -> TaskPage
                     .clicked()
                     {
                         act = TaskPageAction::ToggleMultiphysicsDrawer;
+                    }
+                    if ui.button(l.t("Compare A / B", "مقایسه دو کیس")).clicked() {
+                        act = TaskPageAction::ToggleCompareDrawer;
                     }
                 }
                 TaskPageKind::ReportsExport => {

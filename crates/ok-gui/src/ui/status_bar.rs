@@ -72,6 +72,17 @@ pub fn status_bar_raw_fa_labels() -> Vec<&'static str> {
     ]
 }
 
+/// Consume a click on the bottom-bar `Design by Osameh Karimi` credit link.
+#[must_use]
+pub fn take_status_about_click(ctx: &egui::Context) -> bool {
+    let id = egui::Id::new("ok_status_about_clicked");
+    let clicked = ctx.data(|d| d.get_temp::<bool>(id).unwrap_or(false));
+    if clicked {
+        ctx.data_mut(|d| d.insert_temp(id, false));
+    }
+    clicked
+}
+
 /// Draw the fixed bottom Status Bar spanning the full window width.
 pub fn draw_status_bar(ctx: &egui::Context, lang: Lang, pal: &Palette, inp: &StatusBarInput<'_>) {
     let frame = egui::Frame::new()
@@ -170,8 +181,27 @@ pub fn draw_status_bar(ctx: &egui::Context, lang: Lang, pal: &Palette, inp: &Sta
                         .color(pal.accent_text),
                 );
 
-                // Pinned right: SI units + V/V badges
+                // Pinned right: SI units + V/V badges + clickable Osameh Karimi credit
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let credit_lbl = match lang {
+                        Lang::En => "Design by Osameh Karimi",
+                        Lang::Fa => "Design by Osameh Karimi",
+                    };
+                    if ui
+                        .add(
+                            egui::Button::new(
+                                RichText::new(credit_lbl).small().color(pal.accent_text),
+                            )
+                            .frame(false),
+                        )
+                        .on_hover_text(lang.t("About OK CFD", "درباره OK CFD"))
+                        .clicked()
+                    {
+                        ctx.data_mut(|d| {
+                            d.insert_temp(egui::Id::new("ok_status_about_clicked"), true);
+                        });
+                    }
+                    status_sep(ui, pal);
                     let valid_bg = if inp.validation == "Validated" {
                         pal.badge_ok_bg
                     } else {

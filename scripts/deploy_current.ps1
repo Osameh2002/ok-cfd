@@ -68,6 +68,8 @@ function Sync-BundledAssets {
         @{ Rel = "examples\cht";               Patterns = @("*.json", "README.md") },
         @{ Rel = "examples\compressible";      Patterns = @("*.json", "README.md") },
         @{ Rel = "examples\multiphysics";      Patterns = @("*.json", "README.md") },
+        @{ Rel = "examples\extended_labs";     Patterns = @("*.json", "*.html") },
+        @{ Rel = "examples\scripts";           Patterns = @("*.okscript") },
         @{ Rel = "examples\lab_manual";        Patterns = @("*.okproj", "lab_handbook_fa.html", "lab_handbook_en.html") },
         @{ Rel = "examples\student_templates"; Patterns = @("*.json", "*.geo", "README.md") },
         @{ Rel = "validation";                 Patterns = @("README.md", "schema.json") },
@@ -101,7 +103,7 @@ if ($StageFromTarget -or -not (Test-Path -LiteralPath (Join-Path $VersionPath "o
     if (Test-Path -LiteralPath $IconSrc) {
         Copy-Item -LiteralPath $IconSrc -Destination (Join-Path $VersionPath "ok-cfd-icon.ico") -Force
     }
-    foreach ($lic in @("LICENSE", "LICENSE-MIT", "LICENSE-APACHE", "README.md")) {
+    foreach ($lic in @("LICENSE", "LICENSE-MIT", "LICENSE-APACHE", "README.md", "CITATION.cff")) {
         $src = Join-Path $ResolvedRepo $lic
         if (Test-Path -LiteralPath $src) {
             Copy-Item -LiteralPath $src -Destination (Join-Path $VersionPath $lic) -Force
@@ -122,7 +124,7 @@ $CurrentExe = Join-Path $CurrentPath "ok-cfd.exe"
 Assert-BinaryNotLocked -ExePath $CurrentExe
 
 # Build ordered list of root files to sync into dist\current (and hash for SHA256SUMS.txt).
-$SyncNames = @("ok-cfd.exe", "ok-cfd-icon.ico", "LICENSE", "LICENSE-MIT", "LICENSE-APACHE", "README.md")
+$SyncNames = @("ok-cfd.exe", "ok-cfd-icon.ico", "LICENSE", "LICENSE-MIT", "LICENSE-APACHE", "README.md", "CITATION.cff")
 $ExistingSync = @()
 foreach ($name in $SyncNames) {
     $srcFile = Join-Path $VersionPath $name

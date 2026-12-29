@@ -1,0 +1,12 @@
+{
+  "lab_id": "09_de_laval_normal_shock",
+  "title_en": "Lab 09 — Quasi-1D De Laval Nozzle Normal Shock (HLLC + MUSCL)",
+  "title_fa": "آزمایشگاه ۰۹ — نازل دِ لاوال با موج ضربه‌ای قائم (HLLC + MUSCL)",
+  "status": "AnalyticalEuler",
+  "cli_command": "ok-cfd compressible --preset nozzle-shock --flux hllc --scheme muscl --n 200 --out-dir tmp/lab09_shock",
+  "inputs": { "preset": "nozzle-shock", "flux": "hllc", "scheme": "muscl", "pb_over_p0": 0.65, "gamma": 1.4 },
+  "verified_outputs": {
+    "n_200": { "steps": 7400, "conv": true, "m_dot_num": 236.4185, "m_dot_exact": 236.4239, "shock_x_num": 2.6250, "shock_x_exact": 2.6248, "p02_over_p01": 0.72151, "p02_over_p01_rh": 0.72514, "mass_cons_err": 6.29e-6, "energy_t0_drift": 1.44e-3 },
+    "n_400": { "steps": 40000, "conv": false, "m_dot_num": 236.5720, "shock_x_num": 2.6250, "p02_over_p01": 0.72344, "mass_cons_err": 1.26e-3, "energy_t0_drift": 2.16e-3 }
+  }
+}

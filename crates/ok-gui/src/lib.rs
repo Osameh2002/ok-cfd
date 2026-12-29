@@ -9,6 +9,7 @@ pub mod postproc;
 pub mod project_bridge;
 pub mod smoke;
 pub mod ui;
+pub mod undo;
 pub mod viewport;
 pub mod worker;
 pub mod worker_parametric;

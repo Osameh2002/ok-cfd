@@ -1,0 +1,12 @@
+{
+  "lab_id": "08_cht_aluminum_vs_foam",
+  "title_en": "Lab 08 — Conjugate Heat Transfer: Aluminum 6061 vs Polyurethane Foam",
+  "title_fa": "آزمایشگاه ۰۸ — انتقال حرارت مزدوج: آلومینیوم ۶۰۶۱ در برابر فوم پلی‌یورتان",
+  "status": "SecondaryReference",
+  "cli_command": "ok-cfd cht --preset channel-slab --fluid water_20c --solid aluminum_6061 --out-dir tmp/lab08_al",
+  "inputs": { "preset": "channel-slab", "fluid": "water_20c", "solids": ["aluminum_6061", "polyurethane_foam"] },
+  "verified_outputs": {
+    "aluminum_6061": { "q_in_w": 5646.3856, "q_out_w": 5646.3856, "t_int_k": 358.309, "dt_solid_k": 1.691, "nu_avg": 32.389, "energy_imb": 6.68e-12, "flux_jump": 9.20e-13 },
+    "polyurethane_foam": { "q_in_w": 31.0367, "q_out_w": 31.0367, "t_int_k": 300.311, "dt_solid_k": 59.689, "nu_avg": 33.328, "energy_imb": 1.28e-12, "flux_jump": 4.15e-13 }
+  }
+}

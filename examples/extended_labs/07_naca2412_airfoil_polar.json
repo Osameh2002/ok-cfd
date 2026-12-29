@@ -1,0 +1,12 @@
+{
+  "lab_id": "07_naca2412_airfoil_polar",
+  "title_en": "Lab 07 — NACA 2412 Airfoil (Laminar & k-omega SST Audit)",
+  "title_fa": "آزمایشگاه ۰۷ — ایرفویل NACA 2412 (جریان آرام و ممیزی SST)",
+  "status": "SecondaryTheory",
+  "cli_command": "ok-cfd airfoil --naca 2412 --aoa 4 --re 100000 --model sst --max-iters 1200 --out-dir tmp/lab07_naca2412",
+  "inputs": { "naca": "2412", "re": 100000, "aoa_deg": [0.0, 4.0], "model": "sst" },
+  "verified_outputs": {
+    "aoa_0": { "cells": 2464, "iters": 617, "conv": true, "cl": 0.23684, "cd": 0.02776, "cm_c4": -0.05255, "l_over_d": 8.531, "mass_imbalance": 3.42e-12 },
+    "aoa_4": { "cells": 3264, "iters": 1200, "conv": false, "cl": 0.56652, "cd": 0.03293, "cm_c4": -0.03834, "l_over_d": 17.204, "res_w_plateau": 0.25, "res_w_root_cause": "farfield/outlet corner cells 3263/3262 (wall=false)" }
+  }
+}

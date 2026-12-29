@@ -3,13 +3,15 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/release-v1.0.0--rc7-0EA5E9?style=flat-square" alt="Release v1.0.0-rc7" />
+  <img src="https://img.shields.io/badge/release-v1.0.0--rc8-0EA5E9?style=flat-square" alt="Release v1.0.0-rc8" />
   <img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-22C55E?style=flat-square" alt="License MIT OR Apache-2.0" />
   <img src="https://img.shields.io/badge/offline-100%25%20%7C%20~9%20MB%20ZIP-0284C7?style=flat-square" alt="Offline ~9 MB ZIP" />
   <img src="https://img.shields.io/badge/Validation-Partial%20%28BFS%20OutOfTolerance%29-D97706?style=flat-square" alt="Validation Partial" />
 </p>
 
-# OK (`ok-cfd`) — `v1.0.0-rc7` (Student Edition)
+# OK (`ok-cfd`) — `v1.0.0-rc8` (Student Edition)
+
+Designed and engineered by Osameh Karimi.
 
 ## Why I built this
 
@@ -60,7 +62,7 @@ Full tables, raw error norms, and citations live in **[docs/VALIDATION.md](docs/
 
 ## Start in 3 Steps
 
-1. **Extract** `ok-cfd-v1.0.0-rc7-windows-x64.zip` anywhere on disk (no installer, no admin rights, works offline with `FULL_PACKAGE_SHA256.txt` and zero `FILE_MISSING`).
+1. **Extract** `ok-cfd-v1.0.0-rc8-windows-x64.zip` anywhere on disk (no installer, no admin rights, works offline with `FULL_PACKAGE_SHA256.txt` and zero `FILE_MISSING`).
 2. **Double-click `ok-cfd.exe`** (or the `OK CFD` desktop shortcut). Switch between `EN` / `فارسی` and `Light` / `Dark` on the top right.
 3. **Click any Quick Start card** (`Pipe & Channel`, `Heated Cavity`, `Backward Step`, `NACA Airfoil`, `CHT`, `De Laval Nozzle`) — or open **`Labs`** for the 6 pre-solved coursework labs and printable HTML handbooks.
 
@@ -97,6 +99,7 @@ Full tables, raw error norms, and citations live in **[docs/VALIDATION.md](docs/
 - **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** — 9-crate layout, SoA/LDU memory design, GPU strategy, Clean-Room UI modules, and phase history.
 - **[docs/VV_PLAN.md](docs/VV_PLAN.md)** — ASME V&V 20 status vocabulary and rules.
 - **[SECURITY.md](SECURITY.md)** & **[LICENSE](LICENSE)** — RAM-only key handling, sandbox rules, `MIT OR Apache-2.0`.
+- **[CITATION.cff](CITATION.cff)** — Standard academic citation metadata (`Osameh Karimi`, `MIT OR Apache-2.0`).
 - **Screenshots:** See [assets/screenshots/README.md](assets/screenshots/README.md).
 
 ---

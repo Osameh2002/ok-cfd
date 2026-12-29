@@ -168,6 +168,11 @@ pub enum RibbonAction {
     ToggleMatChtDrawer,
     ToggleCompressibleDrawer,
     ToggleMultiphysicsDrawer,
+    ToggleCompareDrawer,
+    ToggleAboutModal,
+    ToggleView3d,
+    Undo,
+    Redo,
     ToggleAiHub,
     ToggleTheme,
     ToggleLang,
@@ -396,6 +401,27 @@ pub fn draw_ribbon(ctx: &egui::Context, state: &mut RibbonState<'_>) -> RibbonAc
                         action = RibbonAction::ToggleAiHub;
                     }
 
+                    if ui
+                        .small_button("About")
+                        .on_hover_text(l.t("About OK CFD", "درباره OK CFD"))
+                        .clicked()
+                    {
+                        action = RibbonAction::ToggleAboutModal;
+                    }
+                    if ui
+                        .small_button("↷")
+                        .on_hover_text(l.t("Redo (Ctrl+Y)", "تکرار (Ctrl+Y)"))
+                        .clicked()
+                    {
+                        action = RibbonAction::Redo;
+                    }
+                    if ui
+                        .small_button("↶")
+                        .on_hover_text(l.t("Undo (Ctrl+Z)", "بازگشت (Ctrl+Z)"))
+                        .clicked()
+                    {
+                        action = RibbonAction::Undo;
+                    }
                     if icon_label_button(
                         ui,
                         IconKind::CheckOk,

@@ -1,8 +1,10 @@
 //! Modular Fluent-style Clean-Room UI layer for `ok-gui` (`icons`, `outline_tree`,
 //! `task_page`, `console_dock`, `welcome`, plus preserved `model_tree`/`ribbon`/`drawers`).
 
+pub mod about_modal;
 pub mod airfoil_panel;
 pub mod charts;
+pub mod compare_panel;
 pub mod compressible_panel;
 pub mod console_dock;
 pub mod drawers;
@@ -16,11 +18,12 @@ pub mod status_bar;
 pub mod sweep_panel;
 pub mod task_page;
 pub mod theme;
+pub mod view3d;
 pub mod viewport_panel;
 pub mod welcome;
 
 /// Grouped floating coursework tool drawers (`Sweep`, `NACA Airfoil`, `Materials & CHT`,
-/// `Compressible Gas Dynamics`) to keep `OkGuiApp` concise and modular.
+/// `Compressible`, `Multiphysics`, `Compare`, `3D View`, `About`, `Undo`) keeping `OkGuiApp` compact.
 #[derive(Default)]
 pub struct ToolDrawers {
     pub sweep: sweep_panel::SweepDrawerState,
@@ -28,6 +31,10 @@ pub struct ToolDrawers {
     pub mat_cht: materials_cht_panel::MaterialsChtState,
     pub compressible: compressible_panel::CompressibleDrawerState,
     pub multiphysics: multiphysics_panel::MultiphysicsDrawerState,
+    pub compare: compare_panel::CompareDrawerState,
+    pub view3d: view3d::View3dState,
+    pub about_open: bool,
+    pub undo: crate::undo::UndoStack<crate::undo::CaseSnapshot>,
 }
 
 impl ToolDrawers {
@@ -79,6 +86,15 @@ impl ToolDrawers {
             workspace_root,
             release_label,
         );
+        compare_panel::draw_compare_drawer(
+            ctx,
+            lang,
+            pal,
+            &mut self.compare,
+            workspace_root,
+            release_label,
+        );
+        about_modal::draw_about_modal(ctx, lang, pal, &mut self.about_open, release_label);
         materials_cht_panel::draw_materials_cht_drawer(
             ctx,
             lang,
@@ -90,6 +106,8 @@ impl ToolDrawers {
     }
 }
 
+pub use about_modal::{about_raw_fa_labels, draw_about_modal};
+pub use compare_panel::compare_raw_fa_labels;
 pub use console_dock::{
     console_dock_raw_fa_labels, draw_console_dock, ConsoleDockTab, ConsoleEntry, ConsoleLevel,
     ConsoleLog, MAX_CONSOLE_LINES,
@@ -111,6 +129,10 @@ pub use task_page::{draw_task_page, task_page_raw_fa_labels, TaskPageAction, Tas
 pub use theme::{
     apply_theme, contrast_ratio, icon_label_button, paint_status_glyph, relative_luminance,
     IconKind, Palette, StatusGlyph, ThemeMode,
+};
+pub use view3d::{
+    draw_view3d_canvas, extract_slice_samples, view3d_raw_fa_labels, OrbitCamera, SliceAxis,
+    SliceSample, View3dState,
 };
 pub use viewport_panel::{
     format_stale_contour_banner, update_cursor_probe, ViewportAction, ViewportState,

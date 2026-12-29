@@ -3,6 +3,7 @@ name = "ok-fvm"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+authors.workspace = true
 description = "Collocated FVM fields, WLS gradients, transport assembly, and Rhie-Chow for OK (ok-cfd)"
 
 [dependencies]

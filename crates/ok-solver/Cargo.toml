@@ -3,6 +3,7 @@ name = "ok-solver"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+authors.workspace = true
 description = "Clean-Room steady SIMPLE solver with Boussinesq thermal coupling for OK (ok-cfd)"
 
 [features]

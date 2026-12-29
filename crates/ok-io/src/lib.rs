@@ -1,17 +1,24 @@
 //! Clean-Room ParaView XML UnstructuredGrid (`.vtu`), collection (`.pvd`), CSV, and offline
 //! printable HTML report writers.
 
+pub mod compare;
 pub mod export;
+pub mod okscript;
 pub mod profiles;
 pub mod project;
 pub mod sweep;
 
+pub use compare::{
+    compare_case_files, render_compare_html, write_compare_outputs, CompareReport, CompareRow,
+    CompareSide,
+};
 pub use export::{
     forces_csv_path, profile_csv_path, render_offline_html_report,
     render_offline_html_report_with_xy, write_csv_with_profile, write_forces_csv,
     write_offline_html_report, write_offline_html_report_with_xy, HtmlReportData, ReportGciInfo,
     ReportLang, ResidualPoint,
 };
+pub use okscript::{load_okscript_file, parse_okscript, ScriptCommandKind, ScriptStep};
 pub use profiles::{
     extract_xy_profiles, select_centerline_and_wall, ProfileExtractContext, ProfileSelection,
     XyCurve, XyPlotKind,

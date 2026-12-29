@@ -92,6 +92,17 @@ pub fn welcome_raw_fa_labels() -> Vec<&'static str> {
     v
 }
 
+/// Consume a click on the Welcome overlay footer `Design by Osameh Karimi` credit link.
+#[must_use]
+pub fn take_welcome_about_click(ctx: &egui::Context) -> bool {
+    let id = egui::Id::new("ok_welcome_about_clicked");
+    let clicked = ctx.data(|d| d.get_temp::<bool>(id).unwrap_or(false));
+    if clicked {
+        ctx.data_mut(|d| d.insert_temp(id, false));
+    }
+    clicked
+}
+
 /// Draw the centered, dismissible Quick-Start Welcome overlay.
 /// Returns `Some(WelcomePreset)` when a card is clicked.
 pub fn draw_welcome_overlay(
@@ -213,6 +224,27 @@ pub fn draw_welcome_overlay(
                                 }
                             }
                         });
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui
+                                .add(
+                                    egui::Button::new(
+                                        RichText::new("Design by Osameh Karimi")
+                                            .small()
+                                            .color(pal.accent_text),
+                                    )
+                                    .frame(false),
+                                )
+                                .on_hover_text(lang.t("About OK CFD", "درباره OK CFD"))
+                                .clicked()
+                            {
+                                ctx.data_mut(|d| {
+                                    d.insert_temp(egui::Id::new("ok_welcome_about_clicked"), true);
+                                });
+                            }
+                        });
+                    });
                 });
         });
 

@@ -3,6 +3,7 @@ name = "ok-core"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+authors.workspace = true
 description = "Core case schema, SHA256 provenance, RunVerdict, and Celik (2008) GCI for OK (ok-cfd)"
 
 [dependencies]

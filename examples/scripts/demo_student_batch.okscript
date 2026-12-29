@@ -1,0 +1,7 @@
+# OK CFD reproducible batch demo (.okscript)
+# Zero arbitrary shell execution — only validated allowlist CFD commands.
+validate examples/student_templates/01_pipe_channel_laminar.json
+sweep --case poiseuille --param n --values 10,14 --out-dir tmp/batch_sweep
+cht --preset composite-wall --solid carbon_steel --insulation polyurethane_foam --out-dir tmp/batch_cht
+compressible --preset sod --flux hllc --scheme muscl --n 100 --out-dir tmp/batch_sod
+compare examples/lab_manual/01_poiseuille_channel.okproj examples/lab_manual/02_axisym_hagen_poiseuille.okproj --out tmp/batch_compare
