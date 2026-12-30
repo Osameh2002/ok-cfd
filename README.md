@@ -1,133 +1,170 @@
 <p align="center">
-  <img src="assets/ok-cfd-banner.svg" alt="OK (ok-cfd) — Offline Rust CFD Workbench" width="100%" />
+  <img src="assets/ok-cfd-banner.svg" alt="OK · ok-cfd — Clean-Room, Single-Binary, Offline-First Rust CFD Workbench" width="100%" />
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/release-v1.2.0-0EA5E9?style=flat-square" alt="Release v1.2.0" />
-  <img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-22C55E?style=flat-square" alt="License MIT OR Apache-2.0" />
-  <img src="https://img.shields.io/badge/offline-100%25%20%7C%20~11%20MB%20ZIP-0284C7?style=flat-square" alt="Offline ~11 MB ZIP" />
-  <img src="https://img.shields.io/badge/Validation-Partial%20%28BFS%20OutOfTolerance%29-D97706?style=flat-square" alt="Validation Partial" />
+  <a href="https://github.com/Osameh2002/ok-cfd/releases/latest"><img src="https://img.shields.io/badge/Download-Latest%20Release-16A34A?style=for-the-badge&logo=github&logoColor=white" alt="Download Latest Release" /></a>
+  <a href="https://github.com/Osameh2002/ok-cfd/releases"><img src="https://img.shields.io/github/v/release/Osameh2002/ok-cfd?include_prereleases&style=for-the-badge&color=0EA5E9&label=Release" alt="Latest Release" /></a>
 </p>
 
-# OK (`ok-cfd`) — `v1.2.0` (Student Edition)
+<p align="center">
+  <a href="https://github.com/Osameh2002/ok-cfd/stargazers"><img src="https://img.shields.io/github/stars/Osameh2002/ok-cfd?style=flat-square&color=EAB308" alt="GitHub stars" /></a>
+  <img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-22C55E?style=flat-square" alt="License MIT OR Apache-2.0" />
+  <img src="https://img.shields.io/badge/offline-100%25%20single%20binary-0284C7?style=flat-square" alt="100% Offline single binary" />
+  <img src="https://img.shields.io/badge/language-Rust-F97316?style=flat-square&logo=rust&logoColor=white" alt="Written in Rust" />
+</p>
 
-Designed and engineered by **Osameh Karimi** (Mechanical Engineering Student, University of Zabol).
-[Repository](https://github.com/Osameh2002/ok-cfd) · [Releases (`v1.2.0`)](https://github.com/Osameh2002/ok-cfd/releases/tag/v1.2.0) · [Documentation](https://github.com/Osameh2002/ok-cfd/tree/master/docs) · [Issues](https://github.com/Osameh2002/ok-cfd/issues)
+**Computational fluid dynamics shouldn't require a license server, a multi-gigabyte install, or a workstation cluster.**
 
-## Why I built this
+**OK (`ok-cfd`)** is a clean-room, single-binary CFD workbench written in Rust. It is built for mechanical engineering students, educators, and researchers who want fast, verifiable, offline-first simulation tools that run cleanly on everyday laptops—without vendor lock-in, copyleft friction, or slow downloads.
 
-Most mechanical and aerospace students who want to learn CFD face an annoying choice: download multi-gigabyte commercial installers (often through unreliable internet or sanctions barriers), or spend weeks debugging toolchains before solving a single pipe flow. I wanted one small, honest, **~11 MB offline binary** licensed under **`MIT OR Apache-2.0`** that runs on an ordinary laptop, solves real coursework problems (*White, Incropera & DeWitt, Çengel, Anderson, Toro, Menter, Celik*), and never hides what failed to converge or fell outside experimental tolerance.
+### Download & Run
 
-Everything is written clean-room in Rust from public textbooks and papers—no OpenFOAM (GPL-3.0) code, no ANSYS assets, zero copyleft crates (`COPYLEFT_HITS = 0`), and no `tokio` runtime (`TOKIO_HITS = 0`). The internal Cargo/CLI version stays **`0.1.0`** to keep the frozen Phase 0 contract test intact while `release_target` is **`v1.2.0`**.
+1. **Download** the archive from the [**Latest Release**](https://github.com/Osameh2002/ok-cfd/releases/latest) (or browse all releases and pre-releases on the [**Releases page**](https://github.com/Osameh2002/ok-cfd/releases)), along with `SHA256SUMS.txt` if you want to verify integrity.
+2. **Extract** the folder anywhere on your computer. The GUI workbench, CPU/GPU solvers, CLI, and MCP server all live inside one portable executable (`ok-cfd.exe`).
+3. **Launch `ok-cfd.exe`** with a double-click to open the bilingual **EN / FA** Studio interface, or invoke it from a terminal for headless scripts and automation.
 
 ---
 
-## Visual Showcase (`1280×720` Clean-Room Renders)
+### See It in Action
+
+<p align="center">
+  <img src="assets/ok-cfd-cavity-en.png" alt="ok-cfd Studio English interface showing lid-driven cavity flow (Re = 100) velocity contour, vectors, and live log10 convergence plot" width="95%" />
+  <br>
+  <sub><i>Lid-driven cavity flow (<code>Re = 100</code>) in <b>ok-cfd Studio</b> — velocity magnitude contour, vector overlay, and live log<sub>10</sub> convergence.</i></sub>
+</p>
+
+<details>
+<summary><b>More Studio Screenshots — Bilingual EN / FA &amp; Materials / CHT</b></summary>
+<br>
 
 <table>
   <tr>
-    <td width="50%"><img src="assets/showcase/07_euler2d_oblique_wedge.png" alt="2D Euler Oblique Shock Wedge vs Exact theta-beta-M" width="100%"/></td>
-    <td width="50%"><img src="assets/showcase/09_heatsink_pareto_cht.png" alt="Finned Heat Sink 2D CHT and Pareto Front Al vs Cu" width="100%"/></td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="assets/showcase/02_cavity_re100_smooth_vectors.png" alt="Lid-Driven Cavity Smooth Bilinear Contour and Scaled Vectors" width="100%"/></td>
-    <td width="50%"><img src="assets/showcase/10_tmr_flatplate_uplus.png" alt="Wall-Resolved NASA TMR 2DZP Flat Plate u+(log10 y+)" width="100%"/></td>
+    <td width="50%" align="center">
+      <img src="assets/ok-cfd-materials-en.png" alt="ok-cfd Studio English interface showing Materials and conjugate heat transfer dialog over a De Vahl Davis mesh" width="100%" />
+      <br><sub><b>English UI</b> — Materials &amp; CHT dialog over a De Vahl Davis mesh</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="assets/ok-cfd-bfs-fa.png" alt="ok-cfd Studio Persian interface showing backward-facing step k-omega SST flow (Re = 10000) with Materials dialog and live convergence" width="100%" />
+      <br><sub><b>Persian (فارسی) UI</b> — Backward-facing step <code>k-ω SST</code> (<code>Re = 10000</code>) with live convergence</sub>
+    </td>
   </tr>
 </table>
 
-All 10 `1280×720` showcase images live in `assets/showcase/` and can be regenerated offline with `ok-cfd render-showcase --out-dir assets/showcase`.
+</details>
 
 ---
 
-## What it actually does
+### Design Principles
 
-- **Flow & Thermal Solvers (`f64` conservation core):**
-  - Steady laminar `SIMPLE` (`2D Planar`, `2D Axisymmetric` 1-radian wedge, and basic `3D` hexahedral domains), `Boussinesq` natural convection, and constant heat flux (`q''`) energy transport.
-  - Menter (2003) `k-ω SST` turbulence (`O1`, `O2` Barth–Jespersen / Venkatakrishnan, optional `1/7` developed inlet) validated wall-resolved (`y+ < 1`) against raw NASA TMR `2DZP` data (`u+(log10 y+)` `L2_rel = 1.39%` over `334` points).
-  - Transient `PISO`/`PIMPLE` (`BDF2`) including vortex shedding behind a square block in a channel.
-  - Monolithic Conjugate Heat Transfer (`CHT`) with harmonic-mean interface conductivity, parametric **2D Finned Heat Sink (`1..=10` fins) + `R_th` vs `W_pump` Pareto optimizer** (First-Law `T_bulk_out` exact to `< 0.01%`), offline Materials DB (`6` SI fluids, `6` SI solids), and **Incropera Double-Pipe Heat Exchanger (`Parallel-Flow` vs `Counter-Flow`, `ok-cfd hx`)** verified to `< 0.001%` against `LMTD` & `ε-NTU`.
-  - `NACA 4-Digit` smoothed `C-grid` airfoils (`ok-cfd airfoil --wall-resolved`) with wind-axis `Cl`, `Cd`, `Cm,c/4`, `Cp/Cf(x/c)`, and explicit `UNCONVERGED / NOT FOR DESIGN` guards on any non-convergent point.
-  - 1D, Quasi-1D & **2D Compressible Euler** (`Sod`, `De Laval` RK4+IRS, **Oblique Shock Wedge `θ-β-M`**, **3-Region Shock Reflection**, **Prandtl–Meyer Expansion Fan**, and **Supersonic Diamond Airfoil Shock-Expansion Polar** with `HLLC`/`Rusanov` + `MUSCL` + `SSP-RK2`).
-  - **One-Click 3-Grid Celik (2008) / Roache `GCI` (`gci-auto`)** with Richardson extrapolation, asymptotic-range check, and offline `<svg>` convergence reports.
-  - Applied Multiphysics: passive scalar / species transport (`Pe = 1, 20`, 2D channel plume), `Darcy-Forchheimer` porous media, `Taylor-Couette` `O-grid`, and `MRF` rotating frame (`force_imb = 0.59%`).
-- **Hardware-Calibrated `ComputeGovernor`, Mixed-Precision `FP32-AMG / FP64-Outer`, `RCM` vs `Morton` & `ok-cfd bench`:**
-  - Replaces static cell thresholds with a cached micro-benchmark (`ok-cfd-workspace/hw_profile.json`), real physical VRAM detection (preserving ~1 GB OS margin), live `iter/s` + `cells/s` + `ETA` telemetry, `k-ω SST` CPU `f64 AMG` policy in `Auto`, and automatic runtime GPU-to-CPU fallback.
-  - Adds bandwidth-saving **`FP32` inner AMG V-cycle (`u32` indices) + `FP64` outer PCG** (zero inner heap allocations, exact `f64` residuals) and **`RCM` vs `Morton Z-order`** cell reordering plus binary zlib-compressed `.vtu`/snapshot I/O tuned for single-channel DDR4 laptops (see **[docs/BENCHMARKS.md](docs/BENCHMARKS.md)**).
-- **Redesigned Visual Identity & Fluent-Style Desktop UI (`eframe/egui` + `wgpu`):**
-  - Full-canvas engineered **Quick Start** landing page, vector `OK CFD` emblem matching the desktop icon, airy 3-zone top bar, non-overlapping 2-row viewport toolbar, single unified bottom `Convergence / XY & V&V / Console` dock, and slim bottom status bar.
-  - Fixed `LEFT` `Setup / Solution / Results` outline tree with subtle active rail in both `EN` and `FA`, single-pass `fa_bidi` Persian shaping, deep slate-navy `CAD Dark` & soft blueprint `Engineering Light` themes (`>= 7:1` contrast), and 38 pure-Rust vector icons.
-  - True nodal-averaged **bilinear `Smooth` contour rendering**, floating rounded Colorbar & CAD HUD, 4 scientific colormaps (`Turbo`, `Viridis`, `Plasma`, `Coolwarm`), manual `min/max` lock, labeled isolines, 3 velocity vector modes (`Scaled`, `Uniform + Color`, `Log-Scaled`), pill-toggled hover charts with live **NASA TMR Raw Data** overlay, and lowercase-SI Clean-Room **PNG export**.
-- **Coursework Package & Local MCP:**
-  - Tamper-evident `.okproj` v1 projects (`SHA256`), 6 pre-solved labs (`examples/lab_manual/`), 4 extended labs (`examples/extended_labs/` with upgraded FA/EN HTML handbooks), CSV/VTU/PVD/HTML/PNG exports, and a pure-Rust `stdio` MCP server exposing **7 sandboxed tools** (`ok-cfd mcp`).
+- **Offline-first &amp; self-contained:** Everything runs locally from a single binary. Built-in parametric 2D geometry and mesh generators remove the need for external meshers on standard cases, while still accepting external `.msh` files when you need them.
+- **Fast on everyday hardware:** Automatic CPU/GPU routing keeps smaller meshes on double-precision CPU solvers (`f64` with aggregation `AMG` and `rayon` parallelism) and offloads larger meshes to GPU-accelerated `wgpu` (`Vulkan` / `DX12`) solvers with safe VRAM limits.
+- **Verifiable by default:** Analytical `XY` profiles, CSV exports, and offline printable HTML reports (with inline SVG plots) are generated from a single source of truth—no drifting spreadsheets or hand-copied numbers.
+- **Honest about validation:** Benchmarks are reported transparently against primary public datasets (`NASA TMR` / literature) with strict tolerances and clear status labels (`PASS`, `CodeToCodeParity`, `OutOfTolerance`, `PENDING_PRIMARY_SOURCE`, or `BLOCKED`)—never inflated or hidden.
+- **Bilingual &amp; automation-ready:** Full **English / Persian (`EN / FA`)** desktop workbench (`egui` + `wgpu`), paired with a scriptable CLI and a sandboxed pure-Rust `stdio` **MCP server** for AI-assisted engineering workflows.
+- **Clean-room &amp; permissively licensed:** Written from scratch exclusively from public CFD textbooks and peer-reviewed papers under **`MIT OR Apache-2.0`**, with zero `GPL`/`LGPL`/`AGPL` dependencies and zero `tokio` in the dependency tree.
 
 ---
 
-## Honest Limitations (Read Before Using for Reports)
+### Technical Reference
 
-This is an **educational / student workbench**—not certified for safety-critical or industrial multi-physics design. Known gaps stay visible:
+<details>
+<summary><b>⚡ CLI, MCP &amp; Building from Source</b></summary>
+<br>
 
-- **BFS (`ER=1.5` & `ER=1.125`) is `OutOfTolerance`:** With `O2(Venkat)+DevIn` at `N=36`, reattachment `xr/H = 6.3376` is within `0.94%` of Driver & Seegmiller raw data (`6.2787`) and converges (`conv=true`), but `Cf L2_rel = 17.65%` and `Cp L2_rel = 35.44%` exceed our strict `10%` curve bar.
-- **Ghia et al. (1982) Cavity is `PENDING_PRIMARY_SOURCE`:** No memorized numbers replace the primary paper.
-- **Tier 3 OpenFOAM cross-comparison is `BLOCKED`:** OpenFOAM and WSL are not installed on the build machine.
-- **GPU vs CPU AMG honesty:** On our `Quadro P600` vs 12-core Intel CPU (`docs/BENCHMARKS.md`), `f64` CPU AMG-PCG (`10–12` iterations) beats `f32` GPU Jacobi-PCG (`247–506` iterations) across `25k–250k` 2D Poisson grids; `ComputeGovernor` reports this honestly instead of faking GPU speedups.
-- **`NACA 2412 k-ω SST` high-AoA:** `--wall-resolved` stabilizes `Re=500k` across `α=4°, 6°, 8°` (`conv=true`, `res_w < 5e-7`); on coarser default meshes where separation stalls convergence, every unconverged row is flagged **`UNCONVERGED / NOT FOR DESIGN`**.
-- **BYOK Copilot is mock-tested only:** Verified against local `TcpListener` mock servers and local `Ollama` probe, not live paid cloud APIs.
-
-Full raw tables and error norms live in **[docs/VALIDATION.md](docs/VALIDATION.md)**.
-
----
-
-## Start in 3 Steps
-
-1. **Extract** `ok-cfd-v1.2.0-windows-x64.zip` anywhere on disk (no installer, no admin rights, works offline with `FULL_PACKAGE_SHA256.txt` and zero `FILE_MISSING`).
-2. **Double-click `ok-cfd.exe`** (or the `OK CFD` desktop shortcut). Switch between `EN` / `فارسی` and `Light` / `Dark` on the top right.
-3. **Click any Quick Start card** or open **`Labs`** for the 6 pre-solved coursework labs and printable FA/EN handbooks.
-
-### Useful CLI Commands
+#### Common CLI Commands
 
 ```powershell
-# Launch GUI, headless smoke test, hardware benchmark, and 10 showcase PNGs
-.\dist\current\ok-cfd.exe gui
-.\dist\current\ok-cfd.exe --smoke-test
-.\dist\current\ok-cfd.exe bench --out docs\BENCHMARKS.md
-.\dist\current\ok-cfd.exe render-showcase --out-dir assets\showcase
+# Launch the Studio desktop workbench (or double-click ok-cfd.exe)
+.\ok-cfd.exe gui
+.\ok-cfd.exe --smoke-test
 
-# Supersonic 2D Euler (Wedge, Reflection, Prandtl-Meyer Fan, Diamond Airfoil Polar)
-.\dist\current\ok-cfd.exe euler2d --preset wedge --mach 2.0 --theta 10.0 --out-dir tmp\e2d_wedge
-.\dist\current\ok-cfd.exe euler2d --preset shock-reflection --mach 2.9 --theta 10.94 --out-dir tmp\e2d_refl
-.\dist\current\ok-cfd.exe euler2d --preset expansion-fan --mach 2.0 --theta 10.0 --out-dir tmp\e2d_exp
-.\dist\current\ok-cfd.exe euler2d --preset diamond-airfoil --mach 2.0 --tc 0.10 --polar 0,2,4 --out-dir tmp\e2d_dia
+# Run a case template with ParaView VTU, Excel-ready CSV, and offline HTML report
+.\ok-cfd.exe run examples\student_templates\01_pipe_channel_laminar.json `
+  --out tmp\channel.vtu --csv tmp\channel.csv --report-html tmp\channel_fa.html --lang fa
 
-# Incropera Double-Pipe Heat Exchanger, Finned Heat Sink Pareto, One-Click GCI, Wall-Resolved Airfoil
-.\dist\current\ok-cfd.exe hx --mode both --hot water_20c --cold water_20c --wall copper_pure --out-dir tmp\hx
-.\dist\current\ok-cfd.exe heatsink --pareto --out-dir tmp\hs_pareto
-.\dist\current\ok-cfd.exe gci-auto --case poiseuille --grids 16,24,36 --out-dir tmp\gci_pois
-.\dist\current\ok-cfd.exe airfoil --naca 2412 --polar 4,6,8 --re 500000 --model sst --wall-resolved --out-dir tmp\naca
+# Run benchmark validation and GCI audits
+.\ok-cfd.exe validate-tier2 --run-bfs
 
-# Offline case run with power profile, Tier 2 audit, and 7-tool MCP server
-.\dist\current\ok-cfd.exe run examples\student_templates\01_pipe_channel_laminar.json `
-  --profile balanced --out tmp\channel.vtu --csv tmp\channel.csv --report-html tmp\channel_fa.html --lang fa
-.\dist\current\ok-cfd.exe validate-tier2
-.\dist\current\ok-cfd.exe mcp --workspace-root .\ok-cfd-workspace
+# Start the sandboxed MCP stdio server
+.\ok-cfd.exe mcp --workspace-root .\ok-cfd-workspace
 ```
 
+Available subcommands include `gui`, `run`, `gci`, `validate-tier2`, `mcp`, `validate`, `inspect-mesh`, `export-vtu`, `gpu-info`, `version`, and `--smoke-test`. Double-clicking `ok-cfd.exe` without arguments opens the GUI directly without spawning an empty console window.
+
+#### Building from Source
+
+Requires a current Rust toolchain (`cargo`):
+
+```bash
+git clone https://github.com/Osameh2002/ok-cfd.git
+cd ok-cfd
+cargo build --release -p ok-cli
+```
+
+</details>
+
+<details>
+<summary><b>🧱 Architecture Overview</b></summary>
+<br>
+
+The workspace is split into focused Rust crates under `crates/`:
+
+| Crate | Role |
+| --- | --- |
+| `crates/ok-core` | Strict `CaseSpec` schema, SI unit checks, `SHA-256` provenance, `GCI` uncertainty estimation, and benchmark comparators |
+| `crates/ok-mesh` | SoA/LDU topology, Gmsh `.msh` parser, built-in parametric 2D meshers (`Nozzle/Diffuser`, `90° Elbow`, `Channel + Block`, `BFS`), and BVH wall distance |
+| `crates/ok-linalg` | Sparse linear algebra (`PCG`, `BiCGSTAB`, Jacobi/SGS, aggregation `AMG`) and optional `wgpu` GPU-resident solvers |
+| `crates/ok-fvm` | Collocated fields, weighted least-squares gradients, slope limiters (`Barth–Jespersen` / `Venkatakrishnan`), and Rhie–Chow flux |
+| `crates/ok-solver` | Steady `SIMPLE`, buoyancy (`Boussinesq`), transient `PISO`/`PIMPLE`, `k-ω SST` turbulence, and wall/profile extractors |
+| `crates/ok-io` | ParaView `.vtu`/`.pvd` export, CSV exports, single-source `XY` profile extractor, and offline printable HTML reports with inline SVG charts |
+| `crates/ok-mcp` | Pure-Rust JSON-RPC 2.0 MCP server over `stdio` with workspace path sandboxing |
+| `crates/ok-gui` | Bilingual (`EN` / `FA`) desktop Studio workbench built with `eframe`/`egui` and `wgpu` |
+| `crates/ok-cli` | Unified executable entry point bundling the GUI, CLI, and MCP server |
+
+</details>
+
+<details>
+<summary><b>🧪 Verification, Validation &amp; Security</b></summary>
+<br>
+
+- **Verification &amp; Benchmarks:** Rather than maintaining stale numbers in this README, live benchmark suites, reference data (`validation/datasets/`), and verification plans live directly in the repository (`docs/` and `validation/`). Run `ok-cfd validate-tier2` locally to reproduce current results against the tracked public-domain NASA TMR / TMBWG datasets.
+- **Honest Status Labeling:** Benchmarks that do not meet strict tolerances, rely on secondary literature, or lack a local external solver (such as OpenFOAM) are reported transparently as `OutOfTolerance`, `PENDING_PRIMARY_SOURCE`, or `BLOCKED` inside solver output and reports.
+- **Security &amp; RAM-Only API Keys:** Optional OpenAI-compatible API keys for the assistant hub stay strictly in RAM (masked input, redacted debug logs, never persisted to disk). See [SECURITY.md](SECURITY.md) for details.
+
+</details>
+
+<details>
+<summary><b>⚖️ Clean-Room Policy &amp; Literature References</b></summary>
+<br>
+
+Dual-licensed under **`MIT OR Apache-2.0`** ([LICENSE](LICENSE), [LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE)). No source code or configuration files are copied, translated, or ported from OpenFOAM (`GPL-3.0`) or commercial CFD solvers.
+
+All mathematical formulations derive exclusively from public literature:
+- *Moukalled, Darwish &amp; Mangani* — *The Finite Volume Method in Computational Fluid Dynamics*
+- *Ferziger &amp; Perić* — *Computational Methods for Fluid Dynamics*
+- *Versteeg &amp; Malalasekera* — *An Introduction to Computational Fluid Dynamics*
+- *Jasak* (1996) — *Error Analysis and Estimation for the Finite Volume Method*
+- *Vaněk, Mandel &amp; Brezina* (1996) — Smoothed Aggregation Algebraic Multigrid (`AMG`)
+- *Menter, Kuntz &amp; Langtry* (2003) — `k-ω SST` turbulence model
+- *Celik et al.* (2008) — Discretization Uncertainty Estimation (`GCI`)
+- *ASME V&amp;V 20* — *Standard for Verification and Validation in Computational Fluid Dynamics and Heat Transfer*
+
+</details>
+
+<details>
+<summary><b>🇮🇷 خلاصهٔ فارسی (<code>OK / ok-cfd</code>)</b></summary>
+<br>
+
+- **موتور CFD سبک، آفلاین و تک‌فایل با Rust:** مناسب دانشجویان، اساتید و پژوهشگران مهندسی مکانیک روی لپ‌تاپ‌های معمولی، بدون نیاز به سرور لایسنس یا نصب‌های سنگین.
+- **دانلود همیشه به‌روز:** آخرین نسخه و فایل‌های اجرایی همراه با `SHA256SUMS.txt` را از [**صفحه Releases**](https://github.com/Osameh2002/ok-cfd/releases/latest) دریافت کنید.
+- **امکانات اصلی:** مش‌سازهای پارامتریک دوبعدی داخلی (بدون نیاز به Gmsh)، محاسبات هوشمند `CPU (f64 / AMG)` و `GPU (wgpu)`، رابط کاربری دوزبانهٔ **فارسی و انگلیسی**، نمودارهای تحلیلی `XY` و گزارش‌های چاپی آفلاین `HTML`، به‌همراه CLI و سرور `MCP` برای اتوماسیون.
+- **صداقت علمی و لایسنس آزاد:** پیاده‌سازی کاملاً Clean-Room بر اساس منابع دانشگاهی عمومی با لایسنس دوگانهٔ `MIT OR Apache-2.0` و گزارش‌دهی شفاف وضعیت راستی‌آزمایی بنچمارک‌ها.
+
+</details>
+
 ---
 
-## Documentation & Academic Package
-
-- **[docs/PROFESSOR_BRIEF_FA.md](docs/PROFESSOR_BRIEF_FA.md)** & **[docs/PROFESSOR_BRIEF_EN.md](docs/PROFESSOR_BRIEF_EN.md)** — One-page academic brief for university faculty.
-- **[docs/OUTREACH_TEMPLATE_FA.md](docs/OUTREACH_TEMPLATE_FA.md)** — Ready-to-send Persian email/message draft.
-- **[docs/VALIDATION.md](docs/VALIDATION.md)** — Complete Tier 1/2 V&V tables, raw error norms, and honest limitations.
-- **[docs/BENCHMARKS.md](docs/BENCHMARKS.md)** — Real `CPU vs GPU` linear-solver timings (`25k`, `100k`, `250k`) and `ComputeGovernor` calibration.
-- **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** — 9-crate workspace layout, SoA/LDU memory design, and Clean-Room UI architecture.
-- **[CITATION.cff](CITATION.cff)**, **[SECURITY.md](SECURITY.md)**, **[LICENSE](LICENSE)** — Academic citation metadata (`Osameh Karimi`), RAM-only key policy, `MIT OR Apache-2.0`.
-
----
-
-## خلاصهٔ فارسی (از زبان سازنده)
-
-این پروژه را به‌عنوان دانشجوی مهندسی مکانیک دانشگاه زابل از سرِ یک نیاز واقعی در دروس مکانیک سیالات، انتقال حرارت و آیرودینامیک ساختم: دانشجویان ایرانی در شرایط تحریم و اینترنت ناپایدار نباید برای یادگیری CFD مجبور به دانلود فایل‌های چند گیگابایتی تجاری یا نسخه‌های کرک‌شده باشند. **`OK CFD v1.2.0`** یک بستهٔ حدود **۱۱ مگابایتی**، کاملاً آفلاین، بدون نیاز به نصب، دوزبانه (فارسی/انگلیسی) و با مجوز آزاد **`MIT OR Apache-2.0`** است.
-
-در نسخهٔ **`v1.2.0`** علاوه بر حلگرهای آرام، توربولانس `k-ω SST` دیواره‌حل‌شده (`y+ < 1` مقابل داده‌های خام `NASA TMR`)، هیت‌سینک پره‌دار `2D CHT` با بهینه‌سازی پارتو، مبدل حرارتی دولوله‌ای *Incropera* (`LMTD` و `ε-NTU`)، آیرودینامیک مافوق‌صوت `2D Euler`، مطالعهٔ تک‌کلیک `GCI` و بهینه‌سازی‌های سرعت و حافظه (`FP32-AMG / FP64-Outer`، بازمرتب‌سازی `RCM` و `Morton Z-order`، فشرده‌سازی باینری `VTU` و تشخیص واقعی VRAM)، **بازطراحی عمیق رابط گرافیکی (لندینگ‌پیج تمام‌قد، لوگوی یکپارچهٔ `OK`، رفع هم‌پوشانی نوار ابزار بوم، نوار تب واحد نمودارها، پالت عمیق `CAD Dark` و `Engineering Light`، و کانتورها/نمودارهای بازطراحی‌شده)** ارائه شده است.
-
-**شفافیت علمی:** این ابزار برای آموزش و پروژه‌های دانشگاهی ساخته شده و محدودیت‌های آن (از جمله `OutOfTolerance` در منحنی `Cf/Cp` پلهٔ پس‌رو، `PENDING_PRIMARY_SOURCE` برای `Ghia 1982`، `BLOCKED` برای `OpenFOAM Tier 3` و مقایسهٔ صادقانهٔ سرعت `CPU AMG` در برابر `GPU Jacobi-PCG`) به‌صورت کامل در **[docs/VALIDATION.md](docs/VALIDATION.md)** و **[docs/BENCHMARKS.md](docs/BENCHMARKS.md)** مستند شده‌اند.
+<p align="center">
+  <sub>Built by <a href="https://github.com/Osameh2002">Osameh Karimi (اسامه کریمی)</a> &middot; Issues, benchmarks, and ideas welcome · <a href="https://t.me/delovan2002">Telegram</a></sub>
+</p>
